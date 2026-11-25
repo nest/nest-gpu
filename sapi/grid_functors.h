@@ -35,15 +35,6 @@ template <Coordinate CoordT> struct GridTargetPositionShifts {
   GridDimensionalShifts<CoordT> position_dependent_shifts_;
 };
 
-template <Coordinate CoordT>
-inline GridTargetPositionShifts<CoordT> construct_grid_target_position_shifts(
-    GridShiftVector<CoordT> &&position_independent_shifts,
-    GridDimensionalShifts<CoordT> &&position_dependent_shifts) {
-  return {.position_independent_shifts_ =
-              std::move(position_independent_shifts),
-          .position_dependent_shifts_ = std::move(position_dependent_shifts)};
-}
-
 template <Coordinate CoordT> struct ShiftedOriginCreator {
   TILE_SHAPE shape_ = TILE_SHAPE::NULL_TS;
   std::vector<CoordT> helper_vectors_;
@@ -53,6 +44,27 @@ template <Coordinate CoordT> struct ShiftedOriginCreator {
       const CoordT &grid_origin, const GridPosition<CoordT> &grid_position,
       const GridPositionParity<CoordT> &grid_position_parity) const;
 };
+
+template <Coordinate CoordT> struct CachedTileCreator {
+  TILE_SHAPE shape_ = TILE_SHAPE::NULL_TS;
+  std::vector<space_t> side_lengths_;
+  std::vector<angle_t> angular_offsets_;
+
+  bool check_dimensions(const GridPosition<CoordT> &grid_dimensions) const;
+
+  Tile<CoordT>
+  create_tile(const CoordT &tile_origin,
+              const GridPositionParity<CoordT> &grid_position_parity) const;
+};
+
+template <Coordinate CoordT>
+inline GridTargetPositionShifts<CoordT> construct_grid_target_position_shifts(
+    GridShiftVector<CoordT> &&position_independent_shifts,
+    GridDimensionalShifts<CoordT> &&position_dependent_shifts) {
+  return {.position_independent_shifts_ =
+              std::move(position_independent_shifts),
+          .position_dependent_shifts_ = std::move(position_dependent_shifts)};
+}
 
 template <Coordinate CoordT>
 inline ShiftedOriginCreator<CoordT>
@@ -72,18 +84,6 @@ inline CoordT ShiftedOriginCreator<CoordT>::create_shifted_origin(
   return sapi::create_shifted_origin(grid_origin, grid_position,
                                      grid_position_parity, *this);
 }
-
-template <Coordinate CoordT> struct CachedTileCreator {
-  TILE_SHAPE shape_ = TILE_SHAPE::NULL_TS;
-  std::vector<space_t> side_lengths_;
-  std::vector<angle_t> angular_offsets_;
-
-  bool check_dimensions(const GridPosition<CoordT> &grid_dimensions) const;
-
-  Tile<CoordT>
-  create_tile(const CoordT &tile_origin,
-              const GridPositionParity<CoordT> &grid_position_parity) const;
-};
 
 template <Coordinate CoordT>
 inline CachedTileCreator<CoordT>

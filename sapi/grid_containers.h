@@ -65,8 +65,8 @@ using GridPositionParity = std::array<bool, CoordT::D>;
 // Row-major index of a grid position in any number of dimensions:
 // p0 + d0 * (p1 + d1 * (p2 + ...)), evaluated from the last dimension
 template <typename T, std::size_t N>
-constexpr inline T position_to_index(const std::array<T, N> &grid_position,
-                                     const std::array<T, N> &grid_dimensions) {
+constexpr T position_to_index(const std::array<T, N> &grid_position,
+                              const std::array<T, N> &grid_dimensions) {
   static_assert(0 < N);
   T index = grid_position[N - 1];
   for (std::size_t dim = N - 1; 0 < dim--;)
@@ -76,7 +76,7 @@ constexpr inline T position_to_index(const std::array<T, N> &grid_position,
 
 // Number of images of a tile under edge wrap: the tile shifted by each of the
 // IMAGE_SHIFTS along each dimension
-template <Coordinate CoordT> constexpr inline std::size_t max_tile_images() {
+template <Coordinate CoordT> constexpr std::size_t max_tile_images() {
   std::size_t images = 1;
   for (dim_t dim = 0; dim < CoordT::D; ++dim)
     images *= IMAGE_SHIFTS.size();

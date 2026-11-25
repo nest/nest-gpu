@@ -31,6 +31,12 @@
 #include "vp_interface.h"
 
 namespace sapi {
+// Storage for received indexed coord pairs
+// one storage is instantiated per rank
+template <Coordinate CoordT>
+using RemoteIndexedCoordCache =
+    std::forward_list<std::vector<std::pair<nodeidx_t, CoordT>>>;
+
 struct LeafPairInfo {
   tileidx_t source_index_;
   tileidx_t target_index_;
@@ -198,12 +204,6 @@ CommunicationInfo<CoordT>::operator==(const CommunicationInfo &ci) const {
   return compare_indexed_node_ptr_maps<CoordT>(filtered_coords_,
                                                ci.filtered_coords_);
 }
-
-// Storage for received indexed coord pairs
-// one storage is instantiated per rank
-template <Coordinate CoordT>
-using RemoteIndexedCoordCache =
-    std::forward_list<std::vector<std::pair<nodeidx_t, CoordT>>>;
 
 template <Coordinate CoordT> struct RankPairInfo {
   TileSetInfo<CoordT> tile_pairs_set_;

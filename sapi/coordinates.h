@@ -410,17 +410,6 @@ template <Coordinate CoordT> struct Displacement {
   bool operator==(const Displacement &) const;
 };
 
-// Defined here rather than in coordinate_geometry.h because Displacement
-// needs it and coordinate_geometry.h includes this header.
-template <Coordinate CoordT> inline space_t vector_norm2(const CoordT &vector) {
-  return (vector * vector).sum();
-}
-
-template <Coordinate CoordT>
-inline Displacement<CoordT> construct_displacement(CoordT &&vector) {
-  return {.distance2_ = vector_norm2(vector), .displacement_ = vector};
-}
-
 template <Coordinate CoordT>
 inline space_t Displacement<CoordT>::get_distance() const {
   return std::sqrt(distance2_);
@@ -453,6 +442,18 @@ template <Coordinate CoordT> struct CircumscribedRadius {
 
   bool operator==(const CircumscribedRadius &) const;
 };
+
+// Defined here rather than in coordinate_geometry.h because the member
+// functions of Displacement and CircumscribedRadius need it and
+// coordinate_geometry.h includes this header.
+template <Coordinate CoordT> inline space_t vector_norm2(const CoordT &vector) {
+  return (vector * vector).sum();
+}
+
+template <Coordinate CoordT>
+inline Displacement<CoordT> construct_displacement(CoordT &&vector) {
+  return {.distance2_ = vector_norm2(vector), .displacement_ = vector};
+}
 
 template <Coordinate CoordT>
 inline CircumscribedRadius<CoordT>

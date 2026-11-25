@@ -125,7 +125,7 @@ void copy_to_connection_vector(std::vector<conn_index_t>::iterator &source_it,
 } // namespace
 
 void ConnectionVectors::copy_from_procedural_connections(
-    std::vector<ProceduralConnectivityBlocks> &procedural_connections,
+    const std::vector<ProceduralConnectivityBlocks> &procedural_connections,
     const std::size_t total_procedural_connections, const bool inverted_pivot) {
   prepare_vectors(total_procedural_connections);
 
@@ -135,7 +135,7 @@ void ConnectionVectors::copy_from_procedural_connections(
   auto delay_it = connection_delays_.begin();
 
   if (inverted_pivot) {
-    for (auto &proc_bloc : procedural_connections) {
+    for (const auto &proc_bloc : procedural_connections) {
       if (proc_bloc.empty())
         continue;
 
@@ -143,7 +143,7 @@ void ConnectionVectors::copy_from_procedural_connections(
                                       proc_bloc, bounds_);
     }
   } else {
-    for (auto &proc_bloc : procedural_connections) {
+    for (const auto &proc_bloc : procedural_connections) {
       if (proc_bloc.empty())
         continue;
 
@@ -222,16 +222,19 @@ void consolidate_partitions(
       generate_connection_partitions<inverted_pivot>(procedural_connections);
 
   const auto num_threads = get_max_omp_threads();
-  const auto total_partitions = procedural_partitions.size();
-  assert(total_partitions < std::numeric_limits<nodeidx_t>::max());
-  consolidated_partitions.resize(total_partitions);
+  assert(procedural_partitions.size() < std::numeric_limits<nodeidx_t>::max());
+  const auto total_partitions =
+      static_cast<nodeidx_t>(procedural_partitions.size());
+  consolidated_partitions.resize(static_cast<std::size_t>(total_partitions));
 
 #pragma omp taskloop num_tasks(strict : num_threads) default(none)             \
     shared(procedural_partitions, consolidated_partitions)                     \
     firstprivate(total_partitions)
-  for (std::size_t p_index = 0; p_index < total_partitions; ++p_index) {
-    auto &procedural_partition = procedural_partitions[p_index];
-    auto &partition = consolidated_partitions[p_index];
+  for (nodeidx_t p_index = 0; p_index < total_partitions; ++p_index) {
+    auto &procedural_partition =
+        procedural_partitions[static_cast<std::size_t>(p_index)];
+    auto &partition =
+        consolidated_partitions[static_cast<std::size_t>(p_index)];
 
     assert(!procedural_partition.empty());
     partition.prepare_vectors(procedural_partition.size());

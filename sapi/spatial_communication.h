@@ -34,6 +34,13 @@
 #include "vp_interface.h"
 
 namespace sapi {
+#ifdef HAVE_MPI
+struct QueuedRequests {
+  std::unordered_set<vp_t> pending_ranks_;
+  std::unordered_set<vp_t> done_ranks_;
+};
+#endif
+
 // Forward definition to link with payload_preparation.h
 template <Coordinate CoordT>
 void reconstruct_received_info(CommunicationInfo<CoordT> &comm_info,
@@ -219,11 +226,6 @@ DistributedConnectionInfo compute_distributed_spatial_connections(
 }
 
 #ifdef HAVE_MPI
-struct QueuedRequests {
-  std::unordered_set<vp_t> pending_ranks_;
-  std::unordered_set<vp_t> done_ranks_;
-};
-
 template <Coordinate CoordT>
 void communicate_payload_async(
     QueuedRequests &request_queue,

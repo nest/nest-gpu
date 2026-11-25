@@ -21,6 +21,7 @@
  */
 
 #include "random_manager.h"
+#include "numerics.h"
 #include "rng_creators.h"
 #include "vp_interface.h"
 

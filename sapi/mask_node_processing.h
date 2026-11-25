@@ -176,15 +176,6 @@ void generate_connection_tasks(TaskQueue<CoordT> &task_queue,
   }
 }
 
-// Workload estimate of a connection task: every pivot node is checked
-// against every possible combination node
-template <Coordinate CoordT>
-inline std::size_t task_workload(const ConnectionTask<CoordT> &task) {
-  assert(0 <= task.total_possible_combinations_);
-  return task.pivot_view_->second.size() *
-         static_cast<std::size_t>(task.total_possible_combinations_);
-}
-
 template <Coordinate CoordT, bool inverted_source_target>
 void compute_displacement_checks_across_tile_pairs(
     RankConnectionInfo &rci, RankPairInfo<CoordT> &rpi,
@@ -231,8 +222,15 @@ void compute_displacement_checks_across_tile_pairs(
     // output slot: the output does not depend on the assignment
     std::vector<std::size_t> workloads;
     workloads.reserve(task_queue.size());
-    for (const auto &id_task_pair : task_queue)
-      workloads.push_back(task_workload(id_task_pair.second));
+    // Workload estimate of a task: every pivot node is checked against every
+    // possible combination node
+    for (const auto &id_task_pair : task_queue) {
+      const auto &task = id_task_pair.second;
+      assert(0 <= task.total_possible_combinations_);
+      workloads.push_back(
+          task.pivot_view_->second.size() *
+          static_cast<std::size_t>(task.total_possible_combinations_));
+    }
     const auto task_bins = balance_into_bins(
         workloads,
         std::min(static_cast<std::size_t>(num_threads), task_queue.size()));

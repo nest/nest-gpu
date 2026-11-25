@@ -25,6 +25,8 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
+#include <numbers>
 
 #include "config.h"
 
@@ -54,6 +56,11 @@ typedef uint64_t
 // Numerics constants
 constexpr static const uint8_t TOLERANCE = 2;
 constexpr static const uint8_t RELATIVE_TOLERANCE = 8;
+inline constexpr space_t SP_PI_180 = std::numbers::pi_v<space_t> / space_t(180);
+inline constexpr space_t SP_EPSILON =
+    std::numeric_limits<space_t>::epsilon() * TOLERANCE;
+inline constexpr space_t SP_RELATIVE_EPSILON =
+    space_t(1) / (SP_EPSILON * (1UL << RELATIVE_TOLERANCE));
 // Relative margin by which conservative mask filters (bounding disks, exact
 // tile tests) are widened: far above the rounding slack of the node-level
 // tests, far below any real gap, so a filter never rejects what the node test

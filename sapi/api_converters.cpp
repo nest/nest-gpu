@@ -189,22 +189,20 @@ void copy_to_tns_pair_array_from_dist_tns_map(
 
 void copy_to_timer_data_pair_array_from_timer_data_map(
     RecordedTimesArrayPair &ctimes, const RecordedTimes &times, GC &gc) {
-  const auto rank_times_pp = &ctimes.first_;
-  rank_times_pp->resize(times.rank_times_.size(), gc);
+  ctimes.first_.resize(times.rank_times_.size(), gc);
 
   std::size_t tix = 0;
   for (const auto &[name, time] : times.rank_times_) {
-    const auto timer_data_pp = &rank_times_pp->array_[tix++];
+    const auto timer_data_pp = &ctimes.first_.array_[tix++];
     copy_to_charray_from_string(timer_data_pp->first_, name, gc);
     timer_data_pp->second_ = time;
   }
 
-  const auto thread_times_pp = &ctimes.second_;
-  thread_times_pp->resize(times.thread_times_.size(), gc);
+  ctimes.second_.resize(times.thread_times_.size(), gc);
 
   tix = 0;
   for (const auto &[name, times] : times.thread_times_) {
-    const auto thread_arr_pp = &thread_times_pp->array_[tix++];
+    const auto thread_arr_pp = &ctimes.second_.array_[tix++];
     copy_to_charray_from_string(thread_arr_pp->first_, name, gc);
     copy_to_array_from_collection(thread_arr_pp->second_, times, gc);
   }

@@ -26,15 +26,19 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <stdexcept>
+#include <string>
 
 #include "sapi_config.h"
 
 namespace sapi {
-inline constexpr space_t SP_PI_180 = std::numbers::pi_v<space_t> / space_t(180);
-inline constexpr space_t SP_EPSILON =
-    std::numeric_limits<space_t>::epsilon() * TOLERANCE;
-inline constexpr space_t SP_RELATIVE_EPSILON =
-    space_t(1) / (SP_EPSILON * (1UL << RELATIVE_TOLERANCE));
+// Throws unless 0 <= rank < num_processes; for the classes that use both
+inline void check_rank_in_range(const vp_t rank, const vp_t num_processes) {
+  if (rank < 0 || num_processes <= rank)
+    throw std::invalid_argument("Invalid rank " + std::to_string(rank) +
+                                " for " + std::to_string(num_processes) +
+                                " processes");
+}
 
 constexpr inline bool positiveTix(const tileidx_t v) { return 0 < v; }
 

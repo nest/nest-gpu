@@ -55,7 +55,7 @@ template <Coordinate CoordT> struct LeafCreationJob {
 
 template <typename I>
   requires std::integral<std::remove_cvref_t<I>>
-constexpr DISTRIBUTION_MODE get_distribution_mode(I &&mode) {
+constexpr DISTRIBUTION_MODE get_distribution_mode(const I mode) {
   switch (mode) {
   case uint8_t(DISTRIBUTION_MODE::FREE):
     return DISTRIBUTION_MODE::FREE;
@@ -100,8 +100,7 @@ void aggregate_tiled_node_count_by_rank(
     assert(0 <= owner_rank);
     const auto rank_idx = static_cast<std::size_t>(owner_rank);
     node_counts_per_rank[rank_idx] += count;
-    tiled_node_counts_per_rank[rank_idx].emplace_back(
-        std::make_pair(tile_index, count));
+    tiled_node_counts_per_rank[rank_idx].emplace_back(tile_index, count);
   }
 }
 
@@ -124,6 +123,27 @@ void aggregate_tile_node_counts(
         grid_neighborhood, rng_manager);
   }
   assert(nc_it == node_counts_per_tile.cend());
+}
+
+// Aggregates the node counts of the tiles by owning rank, over the tiles of
+// tile_set if given and over all tiles otherwise
+template <bool balanced>
+void aggregate_node_counts_by_rank(
+    const std::optional<std::set<tileidx_t>> &tile_set,
+    const tileidx_t num_tiles, const NodeCountVector &node_counts_per_tile,
+    NodeCountVector &node_counts_per_rank,
+    RankTileIdxNodeCountPairs &tiled_node_counts_per_rank,
+    const GridNeighborhood &grid_neighborhood,
+    const RandomManager &rng_manager) {
+  if (tile_set.has_value())
+    aggregate_tile_node_counts<balanced>(
+        *tile_set, node_counts_per_tile, node_counts_per_rank,
+        tiled_node_counts_per_rank, grid_neighborhood, rng_manager);
+  else
+    aggregate_tile_node_counts<balanced>(
+        std::views::iota(tileidx_t{0}, num_tiles), node_counts_per_tile,
+        node_counts_per_rank, tiled_node_counts_per_rank, grid_neighborhood,
+        rng_manager);
 }
 
 // Checks the arguments of distribute_node_counts_in_grid without drawing
@@ -286,15 +306,10 @@ distribute_node_counts_in_grid(
     } else {
       dispatch_bools(
           [&]<bool balanced>() {
-            if (tile_set.has_value())
-              aggregate_tile_node_counts<balanced>(
-                  *tile_set, node_counts_per_tile, node_counts_per_rank,
-                  tiled_node_counts_per_rank, grid_neighborhood, rng_manager);
-            else
-              aggregate_tile_node_counts<balanced>(
-                  std::views::iota(tileidx_t{0}, tile_grid.num_tiles_),
-                  node_counts_per_tile, node_counts_per_rank,
-                  tiled_node_counts_per_rank, grid_neighborhood, rng_manager);
+            aggregate_node_counts_by_rank<balanced>(
+                tile_set, tile_grid.num_tiles_, node_counts_per_tile,
+                node_counts_per_rank, tiled_node_counts_per_rank,
+                grid_neighborhood, rng_manager);
           },
           mode == DISTRIBUTION_MODE::BALANCED);
     }
@@ -308,9 +323,8 @@ distribute_node_counts_in_grid(
 // from its tile and leaf, so the output does not depend on how the jobs are
 // grouped into tasks.
 template <Coordinate CoordT>
-inline void
-generate_leaf_jobs(const std::span<const LeafCreationJob<CoordT>> jobs,
-                   const RandomManager &rng_manager) {
+void generate_leaf_jobs(const std::span<const LeafCreationJob<CoordT>> &jobs,
+                        const RandomManager &rng_manager) {
   for (const auto &job : jobs) {
     assert(0 <= job.tile_index_ && 0 <= job.leaf_->index_);
     job.leaf_nodes_->emplace_back(job.leaf_->generate_coords_in_tile(

@@ -57,6 +57,7 @@ connection_generator.h
 dispatch.h
 task_helpers.h
 thread_aligned_array.h
+task_helpers.cpp
 tile2d_geometry.cpp
 type_erasure_helpers.h
 CMakeLists.txt

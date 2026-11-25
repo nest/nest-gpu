@@ -99,7 +99,7 @@ public:
 
   virtual std::pair<NodeCountVector, std::vector<space_t>>
   insert_positions_in_grid(const dim_t dimensions,
-                           const std::span<const space_t> coordinates) = 0;
+                           const std::span<const space_t> &coordinates) = 0;
 
   virtual std::size_t
   generate_nodes_in_tiles(const RankNodeSequenceMap &node_sequences_per_rank,
@@ -195,9 +195,9 @@ public:
       const std::optional<std::set<tileidx_t>> &target_tiles,
       const DISTRIBUTION_MODE distribution_mode) override;
 
-  std::pair<NodeCountVector, std::vector<space_t>>
-  insert_positions_in_grid(const dim_t dimensions,
-                           const std::span<const space_t> coordinates) override;
+  std::pair<NodeCountVector, std::vector<space_t>> insert_positions_in_grid(
+      const dim_t dimensions,
+      const std::span<const space_t> &coordinates) override;
 
   std::size_t
   generate_nodes_in_tiles(const RankNodeSequenceMap &node_sequences_per_rank,
@@ -420,7 +420,7 @@ NodeCountVector SpatialManager<CoordT>::distribute_nodes_in_grid(
 template <Coordinate CoordT>
 std::pair<NodeCountVector, std::vector<space_t>>
 SpatialManager<CoordT>::insert_positions_in_grid(
-    const dim_t dimensions, const std::span<const space_t> coordinates) {
+    const dim_t dimensions, const std::span<const space_t> &coordinates) {
   _throw_if_not_initialized();
 
   if (dimensions != CoordT::D || coordinates.size() % CoordT::D != 0)
@@ -444,8 +444,8 @@ SpatialManager<CoordT>::insert_positions_in_grid(
       insert_node_positions_in_grid(coords, tile_grid_, grid_neighborhood_,
                                     random_manager_);
 
-  temp_node_insertion_data_.emplace_front(std::make_pair(
-      std::move(tiled_node_counts_per_rank), std::move(tiled_coord_map)));
+  temp_node_insertion_data_.emplace_front(std::move(tiled_node_counts_per_rank),
+                                          std::move(tiled_coord_map));
 
   std::vector<space_t> leftovers(coords.size() * CoordT::D);
   auto lt_it = leftovers.begin();

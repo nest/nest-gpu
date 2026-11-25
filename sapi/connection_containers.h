@@ -97,7 +97,7 @@ struct ConnectionVectors {
   void prepare_vectors(const std::size_t size);
 
   void copy_from_procedural_connections(
-      std::vector<ProceduralConnectivityBlocks> &procedural_connections,
+      const std::vector<ProceduralConnectivityBlocks> &procedural_connections,
       const std::size_t total_procedural_connections,
       const bool inverted_pivot);
 };
@@ -161,17 +161,6 @@ template <Coordinate CoordT> struct PossibleConnections {
   FilteredLeafView<CoordT> possible_pairs_;
 };
 
-template <Coordinate CoordT>
-inline PossibleConnections<CoordT> construct_possible_connections(
-    const count_t used_displacements,
-    const std::vector<CoordT> *const image_displacements,
-    const FilteredLeafView<CoordT> possible_pairs) {
-  static_assert(std::is_trivially_copyable_v<FilteredLeafView<CoordT>>);
-  return {.used_displacements_ = used_displacements,
-          .image_displacements_ = image_displacements,
-          .possible_pairs_ = possible_pairs};
-}
-
 template <Coordinate CoordT> struct ConnectionTask {
   nodeidx_t total_possible_combinations_ = 0;
   const FilteredLeafView<CoordT> pivot_view_;
@@ -199,6 +188,17 @@ using TaskMap = std::unordered_map<combined_idx_t, ConnectionTask<CoordT> *>;
 
 template <Coordinate CoordT>
 using TaskQueue = std::deque<std::pair<combined_idx_t, ConnectionTask<CoordT>>>;
+
+template <Coordinate CoordT>
+inline PossibleConnections<CoordT> construct_possible_connections(
+    const count_t used_displacements,
+    const std::vector<CoordT> *const image_displacements,
+    const FilteredLeafView<CoordT> possible_pairs) {
+  static_assert(std::is_trivially_copyable_v<FilteredLeafView<CoordT>>);
+  return {.used_displacements_ = used_displacements,
+          .image_displacements_ = image_displacements,
+          .possible_pairs_ = possible_pairs};
+}
 } // namespace sapi
 
 #endif

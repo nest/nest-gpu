@@ -100,7 +100,7 @@ class RNGModel final : public RNGConcept<typename RNG::result_type> {
 public:
   using result_type = typename RNG::result_type;
 
-  RNGModel(RNG) noexcept;
+  RNGModel(const RNG &) noexcept;
 
   // Defined in rng_creators.cpp
   void seed(const std::initializer_list<rng_seed_t> &seeds) override;
@@ -115,7 +115,7 @@ protected:
 
 template <typename RNG>
   requires std::is_nothrow_copy_constructible_v<RNG>
-RNGModel<RNG>::RNGModel(RNG engine) noexcept : engine_(engine) {}
+RNGModel<RNG>::RNGModel(const RNG &engine) noexcept : engine_(engine) {}
 
 template <typename RNG>
   requires std::is_nothrow_copy_constructible_v<RNG>
@@ -136,7 +136,7 @@ public:
 
   template <typename RNG>
     requires std::same_as<typename RNG::result_type, RT>
-  AnyRNG_T(RNG);
+  AnyRNG_T(const RNG &);
 
   AnyRNG_T() = delete;
   AnyRNG_T(const AnyRNG_T &);
@@ -162,7 +162,7 @@ protected:
 template <RNGResult RT>
 template <typename RNG>
   requires std::same_as<typename RNG::result_type, RT>
-AnyRNG_T<RT>::AnyRNG_T(RNG engine)
+AnyRNG_T<RT>::AnyRNG_T(const RNG &engine)
     : rng_(std::make_unique<RNGModel<RNG>>(engine)), ptr_(rng_.get()) {}
 
 template <RNGResult RT>

@@ -124,13 +124,14 @@ void check_insert_node_coord_pairs(
 // Appends one queue to tiled_coords and one job per non-empty leaf of the
 // tile that overlaps the source mask; job_weights gets the leaf's node count
 template <Coordinate CoordT>
-inline void collect_slice_jobs(
-    std::deque<FilteringCoordQueue<CoordT>> &tiled_coords,
-    std::vector<LeafSliceJob<CoordT>> &jobs,
-    std::vector<nodeidx_t> &job_weights, const tileidx_t tile_index,
-    const NodeSequence filtering_sequence, const TileGrid<CoordT> &tile_grid,
-    const GridNodeCollection<CoordT> &grid_node_col,
-    const TAArray<MaskCollection<CoordT>> &mc_array) {
+void collect_slice_jobs(std::deque<FilteringCoordQueue<CoordT>> &tiled_coords,
+                        std::vector<LeafSliceJob<CoordT>> &jobs,
+                        std::vector<nodeidx_t> &job_weights,
+                        const tileidx_t tile_index,
+                        const NodeSequence filtering_sequence,
+                        const TileGrid<CoordT> &tile_grid,
+                        const GridNodeCollection<CoordT> &grid_node_col,
+                        const TAArray<MaskCollection<CoordT>> &mc_array) {
   const auto tile_nc_it = grid_node_col.cbegin() + tile_index;
   const auto tile_pos_it = tile_grid.positions_.cbegin() + tile_index;
   assert(tile_nc_it != grid_node_col.cend() &&
@@ -160,8 +161,8 @@ inline void collect_slice_jobs(
 
 // Slices the leaves of the given jobs, each into its own queue
 template <Coordinate CoordT, bool filtered>
-inline void slice_leaf_jobs(const std::span<const LeafSliceJob<CoordT>> jobs,
-                            const TAArray<MaskCollection<CoordT>> &mc_array) {
+void slice_leaf_jobs(const std::span<const LeafSliceJob<CoordT>> &jobs,
+                     const TAArray<MaskCollection<CoordT>> &mc_array) {
   const auto mask_collection = mc_array.get_local_thread_item();
   for (const auto &job : jobs) {
     if (mask_collection->has_source_mask())
@@ -178,10 +179,9 @@ inline void slice_leaf_jobs(const std::span<const LeafSliceJob<CoordT>> jobs,
 // Groups the slice jobs into chunk tasks of similar node count, since one
 // task per leaf costs more than the slicing itself when leaves hold few nodes
 template <Coordinate CoordT, bool filtered>
-inline void
-slice_jobs_in_chunks(const std::vector<LeafSliceJob<CoordT>> &jobs,
-                     const std::vector<nodeidx_t> &job_weights,
-                     const TAArray<MaskCollection<CoordT>> &mc_array) {
+void slice_jobs_in_chunks(const std::vector<LeafSliceJob<CoordT>> &jobs,
+                          const std::vector<nodeidx_t> &job_weights,
+                          const TAArray<MaskCollection<CoordT>> &mc_array) {
   if (jobs.empty())
     return;
 

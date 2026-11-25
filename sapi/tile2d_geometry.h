@@ -38,50 +38,10 @@ namespace sapi {
 // shape (the same conditions the tile vertices are built under, see
 // initialize_vertices_2D and initialize_hexagon_vertices). Returns the angular
 // offset, 0 when none is given.
-inline angle_t
+angle_t
 validate_tile_parameters_2D(const TILE_SHAPE shape,
                             const std::vector<space_t> &side_lengths,
-                            const std::vector<angle_t> &angular_offsets) {
-  if (1 < angular_offsets.size())
-    throw std::invalid_argument("Invalid offsets for tile 2D");
-  const auto lengths = side_lengths.size();
-
-  switch (shape) {
-  case TILE_SHAPE::RECTANGLE:
-    if (lengths < 1 || 2 < lengths)
-      throw std::invalid_argument("Invalid rectangle length vector");
-    break;
-
-  case TILE_SHAPE::TRIANGLE:
-    if (lengths < 1 || 2 < lengths)
-      throw std::invalid_argument("Invalid triangle length vector");
-    break;
-
-  case TILE_SHAPE::HEXAGON:
-    if (lengths != 1)
-      throw std::invalid_argument("Invalid hexagon length vector");
-    break;
-
-  default:
-    throw std::invalid_argument("Invalid tile shape");
-  }
-
-  for (const auto side : side_lengths)
-    if (almost_zero(side * side) || std::signbit(side))
-      throw std::invalid_argument(shape == TILE_SHAPE::HEXAGON
-                                      ? "Invalid hexagon side length"
-                                      : "Invalid 2D side length");
-
-  // Circumscribed radius of a rectangle or triangle: half its diagonal
-  if (shape != TILE_SHAPE::HEXAGON) {
-    const auto half_width = side_lengths[0] / 2;
-    const auto half_height = 1 < lengths ? side_lengths[1] / 2 : half_width;
-    if (almost_zero(half_width * half_width + half_height * half_height))
-      throw std::invalid_argument("Invalid 2D radius");
-  }
-
-  return angular_offsets.empty() ? angle_t(0) : angular_offsets[0];
-}
+                            const std::vector<angle_t> &angular_offsets);
 
 void initialize_vertices_2D(std::vector<Coord2D> &vertices,
                             CircumscribedRadius<Coord2D> &c_radius,

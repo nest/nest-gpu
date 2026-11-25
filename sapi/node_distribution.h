@@ -40,6 +40,7 @@ namespace sapi {
 
 // Leaf index from the partition taken at each split level, most significant
 // first; the same mixed-radix numbering the tile split assigns to leaves.
+// Hot (once per drawn node): kept inline in the header
 inline tileidx_t
 collapse_dimensions(const std::vector<split_t> &branch_sequence,
                     const std::vector<split_t> &split_sequence) {
@@ -72,42 +73,6 @@ NodeCountVector safe_convert_vector(std::vector<I> &&count_vector) {
 
     return output_copy;
   }
-}
-
-template <typename I, bool balanced>
-  requires std::integral<std::remove_cvref_t<I>>
-inline I balance_node_counts_by_bins(I &num_nodes, const tileidx_t num_bins) {
-  if constexpr (balanced) {
-    const auto balancing = std::div(num_nodes, static_cast<I>(num_bins));
-    num_nodes = balancing.rem;
-    return balancing.quot;
-  }
-
-  return 0;
-}
-
-template <typename I>
-  requires std::integral<std::remove_cvref_t<I>>
-inline std::pair<I, I>
-batch_node_counts_by_thread_count(const I num_nodes, const vp_t num_threads) {
-  // Batch tile index drawing with steps equal to the total number of threads
-  I full_batches = 0, partial_batches = 0;
-
-  // Only batch if running in multithreaded environment
-  if (1 < num_threads) {
-    const auto batch_steps = std::div(num_nodes, static_cast<I>(num_threads));
-    full_batches = batch_steps.quot;
-    partial_batches = batch_steps.rem;
-  }
-
-  if (full_batches < static_cast<I>(BATCHING_THRESHOLD)) {
-    full_batches = 0;
-    partial_batches = num_nodes;
-  }
-
-  assert((full_batches * num_threads + partial_batches) == num_nodes);
-
-  return {full_batches, partial_batches};
 }
 
 // Adds a drawn bin to a dense histogram, or records it (sparse histogram)
@@ -279,8 +244,23 @@ uniform_histogram(const I num_nodes, const tileidx_t num_bins, const I init_val,
                   const RandomManager &rng_manager, const DistT &distribution,
                   const BoundsT &bounds) {
   const auto num_threads = get_max_omp_threads();
-  auto [full_batches, partial_batches] =
-      batch_node_counts_by_thread_count(num_nodes, num_threads);
+
+  // Batch tile index drawing with steps equal to the total number of threads
+  I full_batches = 0, partial_batches = 0;
+
+  // Only batch if running in multithreaded environment
+  if (1 < num_threads) {
+    const auto batch_steps = std::div(num_nodes, static_cast<I>(num_threads));
+    full_batches = batch_steps.quot;
+    partial_batches = batch_steps.rem;
+  }
+
+  if (full_batches < static_cast<I>(BATCHING_THRESHOLD)) {
+    full_batches = 0;
+    partial_batches = num_nodes;
+  }
+
+  assert((full_batches * num_threads + partial_batches) == num_nodes);
 
   std::vector<I> count_vec;
   if (0 < full_batches)
@@ -312,8 +292,12 @@ uniform_distribute_node_counts(I num_nodes, const tileidx_t num_bins,
     return safe_convert_vector(std::vector<I>{num_nodes});
 
   const auto bins = static_cast<std::size_t>(num_bins);
-  const auto init_val =
-      balance_node_counts_by_bins<I, balanced>(num_nodes, num_bins);
+  I init_val = 0;
+  if constexpr (balanced) {
+    const auto balancing = std::div(num_nodes, static_cast<I>(num_bins));
+    num_nodes = balancing.rem;
+    init_val = balancing.quot;
+  }
   if (num_nodes == 0)
     return safe_convert_vector(std::vector<I>(bins, init_val));
 

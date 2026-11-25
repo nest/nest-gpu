@@ -262,7 +262,7 @@ template <bool allow_multiplicity, bool has_kernel>
 void compute_fixed_connections(
     AnyRNG &rng, std::deque<ConnectionInfo> &selected_connections,
     std::deque<ConnectionInfo> &possible_connections,
-    std::deque<conn_param_t> &connection_probabilities,
+    const std::deque<conn_param_t> &connection_probabilities,
     const count_t connection_counts) {
   assert(selected_connections.empty());
 

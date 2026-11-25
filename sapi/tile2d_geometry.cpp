@@ -34,6 +34,51 @@
 #include "type_erasure_helpers.h"
 
 namespace sapi {
+angle_t
+validate_tile_parameters_2D(const TILE_SHAPE shape,
+                            const std::vector<space_t> &side_lengths,
+                            const std::vector<angle_t> &angular_offsets) {
+  if (1 < angular_offsets.size())
+    throw std::invalid_argument("Invalid offsets for tile 2D");
+  const auto lengths = side_lengths.size();
+
+  switch (shape) {
+  case TILE_SHAPE::RECTANGLE:
+    if (lengths < 1 || 2 < lengths)
+      throw std::invalid_argument("Invalid rectangle length vector");
+    break;
+
+  case TILE_SHAPE::TRIANGLE:
+    if (lengths < 1 || 2 < lengths)
+      throw std::invalid_argument("Invalid triangle length vector");
+    break;
+
+  case TILE_SHAPE::HEXAGON:
+    if (lengths != 1)
+      throw std::invalid_argument("Invalid hexagon length vector");
+    break;
+
+  default:
+    throw std::invalid_argument("Invalid tile shape");
+  }
+
+  for (const auto side : side_lengths)
+    if (almost_zero(side * side) || std::signbit(side))
+      throw std::invalid_argument(shape == TILE_SHAPE::HEXAGON
+                                      ? "Invalid hexagon side length"
+                                      : "Invalid 2D side length");
+
+  // Circumscribed radius of a rectangle or triangle: half its diagonal
+  if (shape != TILE_SHAPE::HEXAGON) {
+    const auto half_width = side_lengths[0] / 2;
+    const auto half_height = 1 < lengths ? side_lengths[1] / 2 : half_width;
+    if (almost_zero(half_width * half_width + half_height * half_height))
+      throw std::invalid_argument("Invalid 2D radius");
+  }
+
+  return angular_offsets.empty() ? angle_t(0) : angular_offsets[0];
+}
+
 void initialize_vertices_2D(std::vector<Coord2D> &vertices,
                             CircumscribedRadius<Coord2D> &c_radius,
                             const std::vector<space_t> &side_lengths,
@@ -177,12 +222,12 @@ void split_rectangle(std::vector<Tile<Coord2D>> &sub_tiles,
         vertices[vix], vertices[static_cast<std::size_t>((vix + 1) % 4)]);
 
   for (split_t partition = 0; partition < branches; ++partition) {
-    sub_tiles.emplace_back(Tile<Coord2D>(
+    sub_tiles.emplace_back(
         TILE_SHAPE::RECTANGLE,
         construct_circumscribed_radius(
             midpoint(c_radius.origin_, vertices[partition]), radius2),
-        {vertices[partition], midpoints[partition], c_radius.origin_,
-         midpoints[(partition + 3) % 4]}));
+        std::vector<Coord2D>{vertices[partition], midpoints[partition],
+                             c_radius.origin_, midpoints[(partition + 3) % 4]});
   }
 
 #pragma omp taskloop num_tasks(strict : 4)                                     \
@@ -224,12 +269,12 @@ void split_triangle(std::vector<Tile<Coord2D>> &sub_tiles,
   const Coord2D coordD(midpoint(sorted_coords[0], sorted_coords[1]));
 
   std::vector<Coord2D> left = {sorted_coords[2], coordD, sorted_coords[0]};
-  sub_tiles.emplace_back(Tile<Coord2D>(
-      TILE_SHAPE::TRIANGLE, compute_c_radius(left), std::move(left)));
+  sub_tiles.emplace_back(TILE_SHAPE::TRIANGLE, compute_c_radius(left),
+                         std::move(left));
 
   std::vector<Coord2D> right = {sorted_coords[2], coordD, sorted_coords[1]};
-  sub_tiles.emplace_back(Tile<Coord2D>(
-      TILE_SHAPE::TRIANGLE, compute_c_radius(right), std::move(right)));
+  sub_tiles.emplace_back(TILE_SHAPE::TRIANGLE, compute_c_radius(right),
+                         std::move(right));
 
 #pragma omp taskloop num_tasks(strict : 2)                                     \
     mergeable final(rem_splits < 5) default(none)                              \
@@ -264,13 +309,14 @@ void split_hexagon(std::vector<Tile<Coord2D>> &sub_tiles,
   for (split_t partition = 0; partition < branches; ++partition) {
     const split_t next_partition = static_cast<split_t>((partition + 1) % 6);
 
-    sub_tiles.emplace_back(Tile<Coord2D>(
+    sub_tiles.emplace_back(
         TILE_SHAPE::TRIANGLE,
         construct_circumscribed_radius(
             (c_radius.origin_ / 3) +
                 ((vertices[partition] + vertices[next_partition]) / 3),
             radius2),
-        {c_radius.origin_, vertices[partition], vertices[next_partition]}));
+        std::vector<Coord2D>{c_radius.origin_, vertices[partition],
+                             vertices[next_partition]});
   }
 
 #pragma omp taskloop num_tasks(strict : 3)                                     \
@@ -354,12 +400,12 @@ generate_coords_in_rectangle(const nodeidx_t first_index,
   for (nodeidx_t idx = 0; idx < coord_count; ++idx) {
     m0 = static_cast<space_t>(dist(rng));
     m1 = static_cast<space_t>(dist(rng));
-    vec.emplace_back(std::make_pair(
+    vec.emplace_back(
         first_index + idx,
         construct_coord_2D(vertices[1].x_ + helper_vectors[0].x_ * m0 +
                                helper_vectors[1].x_ * m1,
                            vertices[1].y_ + helper_vectors[0].y_ * m0 +
-                               helper_vectors[1].y_ * m1)));
+                               helper_vectors[1].y_ * m1));
   }
 
   return vec;
@@ -382,11 +428,11 @@ generate_coords_in_triangle(const nodeidx_t first_index,
     m0 = weights[0];
     m1 = weights[1];
     m2 = weights[2];
-    vec.emplace_back(std::make_pair(
+    vec.emplace_back(
         first_index + idx,
         construct_coord_2D(
             vertices[0].x_ * m0 + vertices[1].x_ * m1 + vertices[2].x_ * m2,
-            vertices[0].y_ * m0 + vertices[1].y_ * m1 + vertices[2].y_ * m2)));
+            vertices[0].y_ * m0 + vertices[1].y_ * m1 + vertices[2].y_ * m2));
   }
 
   return vec;
@@ -414,14 +460,13 @@ generate_coords_in_hexagon(const nodeidx_t first_index,
     m1 = weights[1];
     m2 = weights[2];
     hex_idx = static_cast<vertidx_t>(partition_dist(rng));
-    vec.emplace_back(std::make_pair(
+    vec.emplace_back(
         first_index + idx,
         construct_coord_2D(
             c_radius.origin_.x_ * m0 + vertices[hex_idx].x_ * m1 +
                 vertices[static_cast<std::size_t>((hex_idx + 1) % 6)].x_ * m2,
             c_radius.origin_.y_ * m0 + vertices[hex_idx].y_ * m1 +
-                vertices[static_cast<std::size_t>((hex_idx + 1) % 6)].y_ *
-                    m2)));
+                vertices[static_cast<std::size_t>((hex_idx + 1) % 6)].y_ * m2));
   }
 
   return vec;

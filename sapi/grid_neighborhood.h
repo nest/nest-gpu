@@ -31,6 +31,7 @@
 #include <string>
 #include <utility>
 
+#include "numerics.h"
 #include "sapi_forward_declarations.h"
 #include "tile_grid.h"
 #include "vp_interface.h"

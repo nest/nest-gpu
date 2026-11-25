@@ -48,11 +48,11 @@ template <Coordinate CoordT> struct Tile {
   Tile(Tile &&) noexcept;
   ~Tile() noexcept = default;
 
-  Tile(const TILE_SHAPE shape, const CoordT origin,
+  Tile(const TILE_SHAPE shape, const CoordT &origin,
        const std::vector<space_t> &side_lengths,
        const std::vector<angle_t> &angular_offsets);
 
-  Tile(TILE_SHAPE &&shape, CircumscribedRadius<CoordT> &&c_radius,
+  Tile(const TILE_SHAPE shape, CircumscribedRadius<CoordT> &&c_radius,
        std::vector<CoordT> &&vertices) noexcept;
 
   Tile &operator=(const Tile &) = delete;
@@ -85,7 +85,7 @@ template <Coordinate CoordT> struct Tile {
 };
 
 template <Coordinate CoordT>
-Tile<CoordT>::Tile(const TILE_SHAPE shape, const CoordT origin,
+Tile<CoordT>::Tile(const TILE_SHAPE shape, const CoordT &origin,
                    const std::vector<space_t> &side_lengths,
                    const std::vector<angle_t> &angular_offsets)
     : shape_(shape) {
@@ -100,7 +100,8 @@ Tile<CoordT>::Tile(const TILE_SHAPE shape, const CoordT origin,
 }
 
 template <Coordinate CoordT>
-Tile<CoordT>::Tile(TILE_SHAPE &&shape, CircumscribedRadius<CoordT> &&c_radius,
+Tile<CoordT>::Tile(const TILE_SHAPE shape,
+                   CircumscribedRadius<CoordT> &&c_radius,
                    std::vector<CoordT> &&vertices) noexcept
     : shape_(shape), c_radius_(std::move(c_radius)),
       vertices_(std::move(vertices)) {}

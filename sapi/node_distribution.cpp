@@ -28,9 +28,24 @@
 #include <utility>
 
 #include "grid_neighborhood.h"
+#include "node_containers.h"
 #include "node_distribution.h"
 
 namespace sapi {
+// Leaf index from the partition taken at each split level, most significant
+// first; the same mixed-radix numbering the tile split assigns to leaves.
+
+// Number of nodes the rank holds over all its tiles (0 for a rank without
+// nodes)
+largenodeidx_t count_rank_nodes(const DistributedTiledNodeSequenceMap &dist_tns,
+                                const vp_t rank) {
+  largenodeidx_t nodes = 0;
+  if (const auto rank_it = dist_tns.find(rank); rank_it != dist_tns.end())
+    for (const auto &tile_sequence : rank_it->second)
+      nodes += tile_sequence.second.second;
+  return nodes;
+}
+
 DistributedTiledNodeSequenceMap consolidate_node_sequences_per_tile_per_rank(
     const RankNodeSequenceMap &node_sequences_per_rank,
     const RankTileIdxNodeCountPairs &node_counts_per_tile_per_rank) {
