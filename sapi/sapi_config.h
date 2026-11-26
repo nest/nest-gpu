@@ -66,6 +66,11 @@ inline constexpr space_t SP_RELATIVE_EPSILON =
 // tests, far below any real gap, so a filter never rejects what the node test
 // accepts
 constexpr static const space_t EXACT_FILTER_REL_TOL = 0x1p-30;
+// Relative rounding of products of edge vectors (squared lengths, dot
+// products, determinants) computed from rounded coordinates: a few rounding
+// errors per edge (edge_product_tolerance)
+constexpr static const space_t EDGE_PRODUCT_REL_TOL =
+    16 * std::numeric_limits<space_t>::epsilon();
 // Iteration cap of the GJK intersection query (convex_intersection.h):
 // polygons finish in a few iterations, curved shapes converge geometrically;
 // a query that reaches the cap reports an intersection (conservative)

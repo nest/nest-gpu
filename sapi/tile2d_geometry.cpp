@@ -112,7 +112,7 @@ void initialize_vertices_2D(std::vector<Coord2D> &vertices,
   }
 
   c_radius.radius2_ = distance2(c_radius.origin_, vertices[0]);
-  assert(!almost_zero(c_radius.radius2_));
+  assert(0 < c_radius.radius2_);
 }
 
 void initialize_hexagon_vertices(std::vector<Coord2D> &vertices,
@@ -147,7 +147,7 @@ void initialize_helpers_2D(std::vector<Coord2D> &helper_vectors,
   helper_scalars.resize(1, cell_determinant<Coord2D>(
                                CellEdges<Coord2D>(helper_vectors.data(), 2)));
 
-  assert(!almost_zero(helper_scalars[0]));
+  assert(helper_scalars[0] != 0);
 }
 
 void initialize_hexagon_helpers(std::vector<Coord2D> &helper_vectors,
@@ -169,7 +169,7 @@ void initialize_hexagon_helpers(std::vector<Coord2D> &helper_vectors,
   helper_scalars.resize(1, cell_determinant<Coord2D>(
                                CellEdges<Coord2D>(helper_vectors.data(), 2)));
 
-  assert(!almost_zero(helper_scalars[0]));
+  assert(helper_scalars[0] != 0);
 }
 
 namespace {
@@ -214,7 +214,7 @@ void split_rectangle(std::vector<Tile<Coord2D>> &sub_tiles,
   sub_tiles.reserve(branches);
   const split_t rem_splits = splits - 1;
   const space_t radius2 = c_radius.radius2_ / 4;
-  assert(!almost_zero(radius2));
+  assert(0 < radius2);
 
   Coord2D midpoints[4];
   for (vertidx_t vix = 0; vix < 4; ++vix)
@@ -304,7 +304,7 @@ void split_hexagon(std::vector<Tile<Coord2D>> &sub_tiles,
   sub_tiles.reserve(branches);
   const split_t rem_splits = splits - 1;
   const space_t radius2 = c_radius.radius2_ / 3;
-  assert(!almost_zero(radius2));
+  assert(0 < radius2);
 
   for (split_t partition = 0; partition < branches; ++partition) {
     const split_t next_partition = static_cast<split_t>((partition + 1) % 6);

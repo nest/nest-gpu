@@ -343,6 +343,21 @@ inline space_t cell_determinant(const CellEdges<CoordT> edges) {
     return triple_product(edges[0], edges[1], edges[2]);
 }
 
+// Whether the 2D cell spanned by the edges, with determinant det, is flat: the
+// sign of det is not reliable (the sine of the angle between the edges is
+// within the rounding of their products, EDGE_PRODUCT_REL_TOL), or det lies
+// within the absolute snapping of the cell test
+// (algebraic_projection_comparison), where both of its snaps fire. Thin cells
+// above these bounds are valid: the cell test's boundary does not drift with
+// the angle.
+inline bool flat_cell(const space_t det, const Coord2D &edge0,
+                      const Coord2D &edge1) {
+  return std::islessequal(std::fabs(det), 2 * SP_EPSILON) ||
+         std::islessequal(det * det,
+                          EDGE_PRODUCT_REL_TOL * EDGE_PRODUCT_REL_TOL *
+                              vector_norm2(edge0) * vector_norm2(edge1));
+}
+
 // Whether the displacement from the corner lies in the closed parallelotope
 // (simplex: in the simplex) spanned by the edges; det is their
 // cell_determinant
@@ -398,25 +413,40 @@ inline Coord3D circumscribed_center(const Coord3D &a, const Coord3D &b,
                  (2 * triple_product(u, v, w));
 }
 
+// The vertices ABC with AB the base (the hypotenuse of a right triangle, the
+// base of an isosceles one, else the largest edge), the edge vectors and
+// squared lengths in that order, the number of equal lengths and the
+// tolerance of edge products (edge_product_tolerance) the lengths were
+// compared with
 template <Coordinate CoordT>
 std::tuple<vertidx_t, std::array<CoordT, 3>, std::array<CoordT, 3>,
-           std::array<space_t, 3>>
+           std::array<space_t, 3>, space_t>
 sort_triangular_vertices(const std::vector<CoordT> &coord_in) {
   assert(coord_in.size() == 3);
 
-  vertidx_t A_vix = 0, B_vix = 0, C_vix = 0, vix_next = 0, equal_lengths = 0;
-  space_t largest_length = 0, prev_length = 0;
+  vertidx_t A_vix = 0, B_vix = 0, C_vix = 0, equal_lengths = 0;
+  space_t largest_length = 0, prev_length = 0, max_coord2 = 0;
 
   CoordT indexed_vectors[3];
   space_t indexed_lengths[3];
   bool almost_equal_lengths[3] = {false};
   for (vertidx_t vix = 0; vix < 3; ++vix) {
-    vix_next = static_cast<vertidx_t>((vix + 1) % 3);
-    indexed_vectors[vix] = coord_in[vix_next] - coord_in[vix];
+    indexed_vectors[vix] =
+        coord_in[static_cast<vertidx_t>((vix + 1) % 3)] - coord_in[vix];
     indexed_lengths[vix] = vector_norm2(indexed_vectors[vix]);
-    assert(!almost_zero(indexed_lengths[vix]));
+    assert(0 < indexed_lengths[vix]);
+    max_coord2 = std::fmax(max_coord2, vector_norm2(coord_in[vix]));
+  }
+  const space_t tolerance = edge_product_tolerance(
+      std::fmax(indexed_lengths[0],
+                std::fmax(indexed_lengths[1], indexed_lengths[2])),
+      max_coord2);
 
-    if (0 < vix && almost_equal(prev_length, indexed_lengths[vix])) {
+  for (vertidx_t vix = 0; vix < 3; ++vix) {
+    const vertidx_t vix_next = static_cast<vertidx_t>((vix + 1) % 3);
+    if (0 < vix &&
+        std::islessequal(std::fabs(prev_length - indexed_lengths[vix]),
+                         tolerance)) {
       almost_equal_lengths[vix - 1] = true;
       ++equal_lengths;
     } else if (0 == vix || std::isless(largest_length, indexed_lengths[vix])) {
@@ -427,7 +457,8 @@ sort_triangular_vertices(const std::vector<CoordT> &coord_in) {
 
     prev_length = indexed_lengths[vix];
   }
-  almost_equal_lengths[2] = almost_equal(prev_length, indexed_lengths[0]);
+  almost_equal_lengths[2] =
+      std::islessequal(std::fabs(prev_length - indexed_lengths[0]), tolerance);
   equal_lengths += almost_equal_lengths[2];
   C_vix = static_cast<vertidx_t>((B_vix + 1) % 3);
 
@@ -464,7 +495,8 @@ sort_triangular_vertices(const std::vector<CoordT> &coord_in) {
       std::array<CoordT, 3>{indexed_vectors[A_vix], indexed_vectors[B_vix],
                             indexed_vectors[C_vix]},
       std::array<space_t, 3>{indexed_lengths[A_vix], indexed_lengths[B_vix],
-                             indexed_lengths[C_vix]});
+                             indexed_lengths[C_vix]},
+      tolerance);
 }
 
 template <Coordinate CoordT>
@@ -474,8 +506,8 @@ compute_c_radius(const std::vector<CoordT> &coords) {
 
   CircumscribedRadius<CoordT> c_radius;
 
-  const auto [equal_lengths, sorted_coords, sorted_vectors, sorted_lengths] =
-      sort_triangular_vertices(coords);
+  const auto [equal_lengths, sorted_coords, sorted_vectors, sorted_lengths,
+              tolerance] = sort_triangular_vertices(coords);
 
   const CoordT base_vertices_add(sorted_coords[0] + sorted_coords[1]);
 
@@ -494,9 +526,13 @@ compute_c_radius(const std::vector<CoordT> &coords) {
     // coefficient / 2 ) with coefficient == 2 / 3 we have apex / 3 + base edge
     // / 3
     c_radius.origin_ = (sorted_coords[2] / 3) + (base_vertices_add / 3);
-  } else if (almost_zero(vector_dot(sorted_vectors[1], sorted_vectors[2]))) {
+  } else if (std::islessequal(
+                 std::fabs(vector_dot(sorted_vectors[1], sorted_vectors[2])),
+                 tolerance)) {
     // Right triangle case, circumscribed center is the midpoint of the
-    // hypotenuse hypotenuse == base and radius == | base | / 2
+    // hypotenuse hypotenuse == base and radius == | base | / 2. The angle is
+    // right within rounding only (an absolute test would take small acute
+    // triangles for right ones, whose apex then lies outside this disk).
     c_radius.origin_ = base_vertices_add / 2;
     c_radius.radius2_ = sorted_lengths[0] / 4;
   } else if (equal_lengths == 1) {
@@ -525,7 +561,7 @@ compute_c_radius(const std::vector<CoordT> &coords) {
     c_radius.radius2_ = distance2(c_radius.origin_, sorted_coords[0]);
   }
 
-  assert(std::isfinite(c_radius.radius2_) && !almost_zero(c_radius.radius2_));
+  assert(std::isfinite(c_radius.radius2_) && 0 < c_radius.radius2_);
 
   return c_radius;
 }

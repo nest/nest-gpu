@@ -29,6 +29,10 @@
 #include "mask2d_geometry.h"
 
 namespace sapi {
+// The size checks below (radii, axes, vector lengths) stay absolute: the node
+// tests compare squared distances with an absolute floor of SP_EPSILON
+// (leq_test), so a mask with a squared size below it would accept nodes far
+// beyond its boundary, relative to its size.
 void initialize_circular_mask_helpers(Mask<Coord2D> &mask,
                                       const std::vector<space_t> &mask_params) {
   if (mask_params.size() != 1)
@@ -113,7 +117,8 @@ void initialize_parallelogram_mask_helpers(
   mask.helper_scalars_.resize(1, cell_determinant<Coord2D>(CellEdges<Coord2D>(
                                      mask.helper_vectors_.data() + 1, 2)));
 
-  if (almost_zero(mask.helper_scalars_[0]))
+  if (flat_cell(mask.helper_scalars_[0], mask.helper_vectors_[1],
+                mask.helper_vectors_[2]))
     throw std::invalid_argument("Invalid parallelogram mask vectors");
 
   mask.bounding_disk_.origin_ = mask.anchor_;
@@ -176,7 +181,8 @@ void initialize_triangular_mask_helpers(
   mask.helper_scalars_.resize(1, cell_determinant<Coord2D>(CellEdges<Coord2D>(
                                      mask.helper_vectors_.data(), 2)));
 
-  if (almost_zero(mask.helper_scalars_[0]))
+  if (flat_cell(mask.helper_scalars_[0], mask.helper_vectors_[0],
+                mask.helper_vectors_[1]))
     throw std::invalid_argument("Invalid triangular mask vectors");
 
   // Bounding disk centered on the triangle {0, a0, a1} (relative to the

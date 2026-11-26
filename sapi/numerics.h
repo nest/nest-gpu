@@ -92,6 +92,24 @@ constexpr inline bool leq_test(const space_t smaller, const space_t bigger) {
   return std::isless(smaller, bigger) || almost_equal(smaller, bigger);
 }
 
+// Tolerance of comparisons between products of edge vectors (squared lengths,
+// dot products) of a shape with edges up to sqrt(max_length2) long and
+// vertices up to sqrt(max_coord2) from the origin. Computing a product of
+// coordinate differences rounds it by about 3 ulps of its size (Ozaki,
+// Bünger, Ogita, Oishi, Rump, Simple floating-point filters for the
+// two-dimensional orientation problem, BIT Numer. Math. 56:729-749, 2016,
+// https://doi.org/10.1007/s10543-015-0574-9), and the vertices themselves
+// (midpoints of split tiles, rotated corners) are rounded by a few ulps of
+// their coordinates, which moves the product by a few ulps of
+// coordinate * length. The tolerance follows the shape's size and distance
+// from the origin, so equal lengths and right angles are found at every scale
+// and false ones only within rounding.
+inline space_t edge_product_tolerance(const space_t max_length2,
+                                      const space_t max_coord2) {
+  const space_t length = std::sqrt(max_length2);
+  return EDGE_PRODUCT_REL_TOL * (length + std::sqrt(max_coord2)) * length;
+}
+
 constexpr inline space_t determinant3x3(const space_t a, const space_t b,
                                         const space_t c, const space_t d,
                                         const space_t e, const space_t f,
