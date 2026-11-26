@@ -71,6 +71,7 @@ coordinate3d_test.cpp
 convex_intersection3d_test.cpp
 circle_filter_margin_test.cpp
 degeneracy_checks_test.cpp
+cell_tolerance_test.cpp
 )
 
 set( sapi_tests )

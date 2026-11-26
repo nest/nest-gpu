@@ -472,6 +472,8 @@ void test_projection_comparison_lattice() {
                   BE = to_c3(scale(k[2], 6));
     const space_t det = triple_product(BC, BD, BE);
     require(det == 216 * det3(k[0], k[1], k[2]), "lattice determinant");
+    const space_t tol = cell_tolerance<Coord3D>(
+        CellEdges<Coord3D>(std::array<Coord3D, 3>{BC, BD, BE}), Coord3D());
 
     for (int ns = -2; ns <= 8; ++ns)
       for (int nt = -2; nt <= 8; ++nt)
@@ -481,10 +483,10 @@ void test_projection_comparison_lattice() {
           const bool in_box =
               0 <= ns && ns <= 6 && 0 <= nt && nt <= 6 && 0 <= nu && nu <= 6;
           const bool in_tet = in_box && ns + nt + nu <= 6;
-          const bool par = algebraic_projection_comparison<false>(to_c3(ba), BC,
-                                                                  BD, BE, det);
-          const bool tet =
-              algebraic_projection_comparison<true>(to_c3(ba), BC, BD, BE, det);
+          const bool par = algebraic_projection_comparison<false>(
+              to_c3(ba), BC, BD, BE, det, tol);
+          const bool tet = algebraic_projection_comparison<true>(
+              to_c3(ba), BC, BD, BE, det, tol);
           const std::string what = " at weights " + std::to_string(ns) + " " +
                                    std::to_string(nt) + " " +
                                    std::to_string(nu) + " (sixths)";
@@ -541,6 +543,9 @@ void test_projection_comparison_random() {
     const Coord3D BC = to_c3(cell.edges[0]), BD = to_c3(cell.edges[1]),
                   BE = to_c3(cell.edges[2]);
     const space_t det = triple_product(BC, BD, BE);
+    const space_t tol = cell_tolerance<Coord3D>(
+        CellEdges<Coord3D>(std::array<Coord3D, 3>{BC, BD, BE}),
+        to_c3(cell.corner));
 
     // A random point, classified by the inverse matrix (columns are the edges)
     const V3 w = random_v3(rng, -0.4, 1.4);
@@ -558,8 +563,8 @@ void test_projection_comparison_random() {
     if (clear) {
       const bool in_box = 0 <= x[0] && x[0] <= 1 && 0 <= x[1] && x[1] <= 1 &&
                           0 <= x[2] && x[2] <= 1;
-      require(algebraic_projection_comparison<false>(to_c3(ba), BC, BD, BE,
-                                                     det) == in_box,
+      require(algebraic_projection_comparison<false>(to_c3(ba), BC, BD, BE, det,
+                                                     tol) == in_box,
               "random point against the parallelepiped");
       inside_par += in_box;
       outside_par += !in_box;
@@ -579,8 +584,8 @@ void test_projection_comparison_random() {
     if (clear) {
       const bool in_tet =
           0 <= xt[0] && 0 <= xt[1] && 0 <= xt[2] && xt[0] + xt[1] + xt[2] <= 1;
-      require(algebraic_projection_comparison<true>(to_c3(bat), BC, BD, BE,
-                                                    det) == in_tet,
+      require(algebraic_projection_comparison<true>(to_c3(bat), BC, BD, BE, det,
+                                                    tol) == in_tet,
               "random point against the tetrahedron");
       inside_tet += in_tet;
       outside_tet += !in_tet;
@@ -597,30 +602,30 @@ void test_projection_comparison_random() {
     const V3 inner{uniform(rng, m, 0.3), uniform(rng, m, 0.3),
                    uniform(rng, m, 0.3)};
     require(algebraic_projection_comparison<false>(point_at(inner), BC, BD, BE,
-                                                   det) &&
+                                                   det, tol) &&
                 algebraic_projection_comparison<true>(point_at(inner), BC, BD,
-                                                      BE, det),
+                                                      BE, det, tol),
             "interior point is inside");
     for (std::size_t axis = 0; axis < 3; ++axis) {
       V3 low = inner, high = inner;
       low[axis] = -m;
       high[axis] = 1 + m;
       require(!algebraic_projection_comparison<false>(point_at(low), BC, BD, BE,
-                                                      det) &&
+                                                      det, tol) &&
                   !algebraic_projection_comparison<false>(point_at(high), BC,
-                                                          BD, BE, det) &&
+                                                          BD, BE, det, tol) &&
                   !algebraic_projection_comparison<true>(point_at(low), BC, BD,
-                                                         BE, det) &&
+                                                         BE, det, tol) &&
                   !algebraic_projection_comparison<true>(point_at(high), BC, BD,
-                                                         BE, det),
+                                                         BE, det, tol),
               "point pushed out of a face is outside");
     }
     // Inside the box but past the slanted tetrahedron face
     const V3 beyond{0.4, 0.4, 0.4 + m};
     require(algebraic_projection_comparison<false>(point_at(beyond), BC, BD, BE,
-                                                   det) &&
+                                                   det, tol) &&
                 !algebraic_projection_comparison<true>(point_at(beyond), BC, BD,
-                                                       BE, det),
+                                                       BE, det, tol),
             "point beyond the slanted face is in the box only");
   }
   require(0 < inside_par && 0 < outside_par && 0 < inside_tet &&
@@ -1384,14 +1389,17 @@ void test_cells() {
     require(det3 == triple_product(e3[0], e3[1], e3[2]), "3D cell determinant");
     if (std::fabs(det3) < 0.1)
       continue;
+    const space_t tol3 =
+        cell_tolerance<Coord3D>(CellEdges<Coord3D>(e3), Coord3D());
     const Coord3D p = to_c3(random_v3(rng, -3, 3));
-    require(displacement_in_cell<false>(p, CellEdges<Coord3D>(e3), det3) ==
-                    algebraic_projection_comparison<false>(p, e3[0], e3[1],
-                                                           e3[2], det3) &&
-                displacement_in_cell<true>(p, CellEdges<Coord3D>(e3), det3) ==
-                    algebraic_projection_comparison<true>(p, e3[0], e3[1],
-                                                          e3[2], det3),
-            "3D cell forwards to the comparison");
+    require(
+        displacement_in_cell<false>(p, CellEdges<Coord3D>(e3), det3, tol3) ==
+                algebraic_projection_comparison<false>(p, e3[0], e3[1], e3[2],
+                                                       det3, tol3) &&
+            displacement_in_cell<true>(p, CellEdges<Coord3D>(e3), det3, tol3) ==
+                algebraic_projection_comparison<true>(p, e3[0], e3[1], e3[2],
+                                                      det3, tol3),
+        "3D cell forwards to the comparison");
 
     const std::array<Coord2D, 2> e2{construct_coord_2D(e3[0].x_, e3[0].y_),
                                     construct_coord_2D(e3[1].x_, e3[1].y_)};
@@ -1399,6 +1407,8 @@ void test_cells() {
     require(det2 == cross_2D(e2[0], e2[1]), "2D cell determinant");
     if (std::fabs(det2) < 0.1)
       continue;
+    const space_t tol2 =
+        cell_tolerance<Coord2D>(CellEdges<Coord2D>(e2), Coord2D());
     // Independent oracle: coefficients by the explicit inverse
     const Coord2D p2 = construct_coord_2D(p.x_, p.y_);
     const double s = (p2.x_ * e2[1].y_ - p2.y_ * e2[1].x_) / det2;
@@ -1409,11 +1419,11 @@ void test_cells() {
     const bool out_par =
         s < -margin || 1 + margin < s || t < -margin || 1 + margin < t;
     const bool got_par =
-        displacement_in_cell<false>(p2, CellEdges<Coord2D>(e2), det2);
+        displacement_in_cell<false>(p2, CellEdges<Coord2D>(e2), det2, tol2);
     require(!(in_par && !out_par) || got_par, "2D parallelogram cell inside");
     require(!out_par || !got_par, "2D parallelogram cell outside");
     const bool got_tri =
-        displacement_in_cell<true>(p2, CellEdges<Coord2D>(e2), det2);
+        displacement_in_cell<true>(p2, CellEdges<Coord2D>(e2), det2, tol2);
     if (s < -margin || t < -margin || 1 + margin < s + t)
       require(!got_tri, "2D triangle cell outside");
     else if (margin < s && margin < t && s + t < 1 - margin)

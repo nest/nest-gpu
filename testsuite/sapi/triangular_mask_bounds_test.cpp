@@ -166,7 +166,8 @@ OptDisp<Coord2D> old_triangular(const Coord2D &d, const Mask<Coord2D> &mask) {
   if (leq_test(od.second.distance2_,
                std::fmax(vector_norm2(a0), vector_norm2(a1))))
     od.first = algebraic_projection_comparison<true>(
-        od.second.displacement_, a0, a1, mask.helper_scalars_[0]);
+        od.second.displacement_, a0, a1, mask.helper_scalars_[0],
+        mask.helper_scalars_[1]);
   return od;
 }
 

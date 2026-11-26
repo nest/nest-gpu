@@ -129,8 +129,9 @@ std::vector<double> cell_params(const MASK_SHAPE shape, const double scale,
 }
 
 // Flat cells (the sign of the determinant within rounding) are rejected at
-// every scale; thin and fair cells are accepted down to the scale where the
-// absolute snapping of the cell test takes over
+// every scale; thin and fair cells, down to slivers just above that bound, are
+// accepted at every scale the absolute size check admits (squared size above
+// SP_EPSILON)
 void test_flat_masks() {
   for (const MASK_SHAPE shape :
        {MASK_SHAPE::PARALLELOGRAM, MASK_SHAPE::TRIANGULAR}) {
@@ -143,20 +144,17 @@ void test_flat_masks() {
               "flat mask accepted: " + where);
       require(!constructs(shape, cell_params(shape, scale, 0.)),
               "degenerate mask accepted: " + where);
-      if (1e-5 <= scale) {
-        require(constructs(shape, cell_params(shape, scale, 1e-4)),
-                "thin mask rejected: " + where);
+      if (1e-7 <= scale) {
         require(constructs(shape, cell_params(shape, scale, 1.)),
                 "fair mask rejected: " + where);
-      }
-      if (1. <= scale)
+        require(constructs(shape, cell_params(shape, scale, 1e-4)),
+                "thin mask rejected: " + where);
         require(constructs(shape, cell_params(shape, scale, 1e-12)),
                 "sliver mask rejected: " + where);
-      // Above the absolute snapping only the sine decides, on both sides
-      if (1e3 <= scale)
         require(constructs(shape,
                            cell_params(shape, scale, 3 * EDGE_PRODUCT_REL_TOL)),
                 "mask just above the sine bound rejected: " + where);
+      }
     }
   }
 }

@@ -65,8 +65,9 @@ inline count_t draw_connections(AnyRNG &rng, DistributionT &dist,
   }
 }
 
-// Hot-path exception to folding single-use helpers: folded into the loop of
-// find_minimal_displacement, the per-pair code measured about 1% slower
+// Hot-path exception to folding single-use helpers: folded into the image
+// displacement loop, it measured about 1% slower (with the former per-pair
+// loop helper, 2026-11-26)
 template <Coordinate CoordT>
 inline void check_minimal_displacement(OptDisp<CoordT> &&computed_displacement,
                                        OptDisp<CoordT> &tracked_minimum) {
@@ -77,27 +78,6 @@ inline void check_minimal_displacement(OptDisp<CoordT> &&computed_displacement,
     tracked_minimum.first = true;
     tracked_minimum.second = computed_displacement.second;
   }
-}
-
-// Minimal displacement from driver to pool over the image displacements
-// selected by the used_displacements bitmask; first is false if none is in
-// the mask.
-template <Coordinate CoordT>
-inline OptDisp<CoordT>
-find_minimal_displacement(const std::pair<nodeidx_t, CoordT> &driver_node,
-                          const std::pair<nodeidx_t, CoordT> &pool_node,
-                          const Mask<CoordT> &mask,
-                          const std::vector<CoordT> &image_displacements,
-                          const count_t used_displacements) {
-  shift_t index = 0;
-  OptDisp<CoordT> min_displacement;
-  for (const auto &disp : image_displacements)
-    if (0 != (used_displacements & 1 << index++))
-      check_minimal_displacement(
-          mask.coord_in_mask(driver_node.second, pool_node.second + disp),
-          min_displacement);
-
-  return min_displacement;
 }
 
 template <Coordinate CoordT, typename DistributionT,
@@ -116,8 +96,20 @@ count_t compute_minimal_displacement(
       return conn_limit;
   }
 
-  const OptDisp<CoordT> min_displacement = find_minimal_displacement(
-      driver_node, pool_node, mask, image_displacements, used_displacements);
+  // Minimal displacement from driver to pool over the image displacements
+  // selected by the used_displacements bitmask; first is false if none is in
+  // the mask. Written out here and in generate_fixed_number_connections
+  // rather than shared through a helper: the mask node tests are inlined into
+  // this loop, and a helper holding it stays inlined into its caller only
+  // while its size is under GCC's single-function inlining limit, which small
+  // changes to the node tests crossed (about 30% slower when it is not).
+  shift_t index = 0;
+  OptDisp<CoordT> min_displacement;
+  for (const auto &disp : image_displacements)
+    if (0 != (used_displacements & 1 << index++))
+      check_minimal_displacement(
+          mask.coord_in_mask(driver_node.second, pool_node.second + disp),
+          min_displacement);
 
   if (!min_displacement.first)
     return conn_limit;
@@ -213,51 +205,6 @@ std::size_t generate_probabilistic_connections(
   task.possible_combinations_.clear();
 
   return tracked_conn_counts;
-}
-
-template <Coordinate CoordT, bool allow_self_connections, bool inverted_pivot,
-          bool compute_probability>
-void compute_minimal_displacement(
-    std::deque<ConnectionInfo> &possible_connections,
-    std::deque<conn_param_t> &connection_probabilities,
-    count_t &positive_counts, const std::pair<nodeidx_t, CoordT> &driver_node,
-    const std::pair<nodeidx_t, CoordT> &pool_node, const Mask<CoordT> &mask,
-    const NFCollection &functors,
-    const std::vector<CoordT> &image_displacements,
-    const count_t used_displacements) {
-  if constexpr (!allow_self_connections) {
-    if (driver_node.first == pool_node.first)
-      return;
-  }
-
-  const OptDisp<CoordT> min_displacement = find_minimal_displacement(
-      driver_node, pool_node, mask, image_displacements, used_displacements);
-
-  if (!min_displacement.first)
-    return;
-
-  if constexpr (inverted_pivot) {
-    assert(0 <= driver_node.first);
-    possible_connections.emplace_back(construct_connection_info(
-        static_cast<conn_index_t>(driver_node.first),
-        functors.weight_functor_(min_displacement.second),
-        functors.delay_functor_(min_displacement.second)));
-  } else {
-    assert(0 <= pool_node.first);
-    possible_connections.emplace_back(construct_connection_info(
-        static_cast<conn_index_t>(pool_node.first),
-        functors.weight_functor_(min_displacement.second),
-        functors.delay_functor_(min_displacement.second)));
-  }
-
-  if constexpr (compute_probability) {
-    const auto probability = kernel_probability(functors.probability_functor_,
-                                                min_displacement.second);
-    if (std::isless(0, probability))
-      ++positive_counts;
-
-    connection_probabilities.emplace_back(probability);
-  }
 }
 
 template <bool allow_multiplicity, bool has_kernel>
@@ -401,19 +348,45 @@ std::size_t generate_fixed_number_connections(
       for (const auto &combination_view :
            combination.second.possible_pairs_->second) {
         const auto &combination_pair = *combination_view;
+        // The pivot drives the mask unless inverted; either way the candidate
+        // connection goes to the combination node
+        const auto &driver_node =
+            inverted_pivot ? combination_pair : pivot_pair;
+        const auto &pool_node = inverted_pivot ? pivot_pair : combination_pair;
 
-        if constexpr (inverted_pivot) {
-          compute_minimal_displacement<CoordT, allow_self_connections,
-                                       inverted_pivot, has_kernel>(
-              possible_connections, connection_probabilities, positive_counts,
-              combination_pair, pivot_pair, mask, functors, image_displacements,
-              combination.second.used_displacements_);
-        } else {
-          compute_minimal_displacement<CoordT, allow_self_connections,
-                                       inverted_pivot, has_kernel>(
-              possible_connections, connection_probabilities, positive_counts,
-              pivot_pair, combination_pair, mask, functors, image_displacements,
-              combination.second.used_displacements_);
+        if constexpr (!allow_self_connections) {
+          if (driver_node.first == pool_node.first)
+            continue;
+        }
+
+        // Minimal displacement over the selected image displacements, written
+        // out here like in the probabilistic compute_minimal_displacement: a
+        // per-pair helper holding it was not inlined into this loop (about
+        // 50% slower fixed-number rules, measured 2026-11-26)
+        shift_t index = 0;
+        OptDisp<CoordT> min_displacement;
+        for (const auto &disp : image_displacements)
+          if (0 != (combination.second.used_displacements_ & 1 << index++))
+            check_minimal_displacement(
+                mask.coord_in_mask(driver_node.second, pool_node.second + disp),
+                min_displacement);
+
+        if (!min_displacement.first)
+          continue;
+
+        assert(0 <= combination_pair.first);
+        possible_connections.emplace_back(construct_connection_info(
+            static_cast<conn_index_t>(combination_pair.first),
+            functors.weight_functor_(min_displacement.second),
+            functors.delay_functor_(min_displacement.second)));
+
+        if constexpr (has_kernel) {
+          const auto probability = kernel_probability(
+              functors.probability_functor_, min_displacement.second);
+          if (std::isless(0, probability))
+            ++positive_counts;
+
+          connection_probabilities.emplace_back(probability);
         }
       }
     }

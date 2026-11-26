@@ -114,8 +114,11 @@ void initialize_parallelogram_mask_helpers(
   mask.helper_vectors_[2] = axial_vector0 + axial_vector1;
   mask.helper_vectors_[3] = axial_vector1;
 
-  mask.helper_scalars_.resize(1, cell_determinant<Coord2D>(CellEdges<Coord2D>(
-                                     mask.helper_vectors_.data() + 1, 2)));
+  // The cell spanned from the corner anchor_ - helper_vectors_[0]; its
+  // distance from the origin is within |anchor_| plus an edge length
+  const CellEdges<Coord2D> edges(mask.helper_vectors_.data() + 1, 2);
+  mask.helper_scalars_ = {cell_determinant<Coord2D>(edges),
+                          cell_tolerance<Coord2D>(edges, mask.anchor_)};
 
   if (flat_cell(mask.helper_scalars_[0], mask.helper_vectors_[1],
                 mask.helper_vectors_[2]))
@@ -178,8 +181,9 @@ void initialize_triangular_mask_helpers(
   mask.helper_vectors_[0] = axial_vector0;
   mask.helper_vectors_[1] = axial_vector1;
 
-  mask.helper_scalars_.resize(1, cell_determinant<Coord2D>(CellEdges<Coord2D>(
-                                     mask.helper_vectors_.data(), 2)));
+  const CellEdges<Coord2D> edges(mask.helper_vectors_.data(), 2);
+  mask.helper_scalars_ = {cell_determinant<Coord2D>(edges),
+                          cell_tolerance<Coord2D>(edges, mask.anchor_)};
 
   if (flat_cell(mask.helper_scalars_[0], mask.helper_vectors_[0],
                 mask.helper_vectors_[1]))

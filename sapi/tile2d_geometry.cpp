@@ -144,8 +144,9 @@ void initialize_helpers_2D(std::vector<Coord2D> &helper_vectors,
   helper_vectors[0] = vertices[0] - vertices[1];
   helper_vectors[1] = vertices[2] - vertices[1];
 
-  helper_scalars.resize(1, cell_determinant<Coord2D>(
-                               CellEdges<Coord2D>(helper_vectors.data(), 2)));
+  const CellEdges<Coord2D> edges(helper_vectors.data(), 2);
+  helper_scalars = {cell_determinant<Coord2D>(edges),
+                    cell_tolerance<Coord2D>(edges, vertices[1])};
 
   assert(helper_scalars[0] != 0);
 }
@@ -166,8 +167,11 @@ void initialize_hexagon_helpers(std::vector<Coord2D> &helper_vectors,
         vertices[static_cast<std::size_t>((vix + 4) % 6)] - vertices[vix]);
   }
 
-  helper_scalars.resize(1, cell_determinant<Coord2D>(
-                               CellEdges<Coord2D>(helper_vectors.data(), 2)));
+  // The three cells share the determinant and, up to their corner's offset
+  // (covered by the edge length), the tolerance
+  const CellEdges<Coord2D> edges(helper_vectors.data(), 2);
+  helper_scalars = {cell_determinant<Coord2D>(edges),
+                    cell_tolerance<Coord2D>(edges, vertices[0])};
 
   assert(helper_scalars[0] != 0);
 }
@@ -345,7 +349,7 @@ bool coord_in_rectangle(const Coord2D &coord,
   // The cell spanned by the edges from vertex 1
   return displacement_in_cell<false>(
       coord - vertices[1], CellEdges<Coord2D>(helper_vectors.data(), 2),
-      helper_scalars[0]);
+      helper_scalars[0], helper_scalars[1]);
 }
 
 bool coord_in_triangle(const Coord2D &coord,
@@ -359,7 +363,7 @@ bool coord_in_triangle(const Coord2D &coord,
   // The simplex spanned by the edges from vertex 1
   return displacement_in_cell<true>(
       coord - vertices[1], CellEdges<Coord2D>(helper_vectors.data(), 2),
-      helper_scalars[0]);
+      helper_scalars[0], helper_scalars[1]);
 }
 
 bool coord_in_hexagon(const Coord2D &coord,
@@ -378,7 +382,7 @@ bool coord_in_hexagon(const Coord2D &coord,
     res = displacement_in_cell<false>(
         coord - vertices[vix],
         CellEdges<Coord2D>(helper_vectors.data() + rel_vix, 2),
-        helper_scalars[0]);
+        helper_scalars[0], helper_scalars[1]);
     if (res)
       break;
   }

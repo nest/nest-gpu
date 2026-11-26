@@ -53,10 +53,11 @@ void initialize_annular_mask_helpers(Mask<Coord2D> &mask,
                                      const std::vector<space_t> &mask_params);
 
 // Node tests, dispatched from coord_in_mask (mask_geometry.h) in the per-pair
-// loops. They are written out without shared helper layers: GCC inlines the
-// whole dispatch into find_minimal_displacement only while it stays under its
-// single-function inlining limit, and helper layers pushed it over (about 30%
-// slower connection generation, measured 2026-11-25).
+// loops of connection_rules.h, which inline them. They are written out
+// without shared helper layers, which pushed the dispatch over GCC's inlining
+// limit when the loop was a separate function (about 30% slower connection
+// generation, measured 2026-11-25); not re-measured since the loops were
+// folded into their callers.
 
 // Centered shapes (circle, ellipse, parallelogram): the bounding disk is
 // centered on the anchor, so the disk displacement is the anchor displacement.
@@ -110,7 +111,7 @@ inline OptDisp<Coord2D> coord_in_parallelogram_mask(const Coord2D &coord,
     od.first = algebraic_projection_comparison<false>(
         od.second.displacement_ + mask.helper_vectors_[0],
         mask.helper_vectors_[1], mask.helper_vectors_[2],
-        mask.helper_scalars_[0]);
+        mask.helper_scalars_[0], mask.helper_scalars_[1]);
 
   return od;
 }
@@ -123,7 +124,7 @@ inline OptDisp<Coord2D> coord_in_parallelogram_mask(const Coord2D &a,
     od.first = algebraic_projection_comparison<false>(
         od.second.displacement_ + mask.helper_vectors_[0],
         mask.helper_vectors_[1], mask.helper_vectors_[2],
-        mask.helper_scalars_[0]);
+        mask.helper_scalars_[0], mask.helper_scalars_[1]);
 
   return od;
 }
@@ -137,7 +138,8 @@ inline OptDisp<Coord2D> coord_in_triangular_mask(const Coord2D &coord,
   if (mask.bounding_disk_.coord_in_radius(coord).first)
     od.first = algebraic_projection_comparison<true>(
         od.second.displacement_, mask.helper_vectors_[0],
-        mask.helper_vectors_[1], mask.helper_scalars_[0]);
+        mask.helper_vectors_[1], mask.helper_scalars_[0],
+        mask.helper_scalars_[1]);
 
   return od;
 }
@@ -150,7 +152,8 @@ inline OptDisp<Coord2D> coord_in_triangular_mask(const Coord2D &a,
                mask.bounding_disk_.radius2_))
     od.first = algebraic_projection_comparison<true>(
         od.second.displacement_, mask.helper_vectors_[0],
-        mask.helper_vectors_[1], mask.helper_scalars_[0]);
+        mask.helper_vectors_[1], mask.helper_scalars_[0],
+        mask.helper_scalars_[1]);
 
   return od;
 }

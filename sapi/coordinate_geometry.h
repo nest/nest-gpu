@@ -227,110 +227,50 @@ inline Coord3D inverse_rotate_displacement(const Coord3D &displacement,
 
 // Whether BA = s BC + t BD has 0 <= s, t <= 1 (and s + t <= 1 for a
 // triangle), by Cramer's rule with the precomputed determinant
-// det_BCD = BC x BD. Closed: coefficients within almost_zero / almost_equal of
-// 0 or 1 snap to them, which puts points on the edges in. The 3D overload
-// below takes three coefficients from scalar triple products. Reached through
-// displacement_in_cell.
+// det_BCD = BC x BD, without division: the numerators n_s, n_t, signed like
+// det, are compared with 0 and |det| directly. Closed within tolerance
+// (cell_tolerance), so points on the edges are in at every scale and a point
+// on an edge shared by two cells is in both. The 3D overload below takes three
+// numerators from scalar triple products. Reached through displacement_in_cell.
 template <bool triangular_comparison>
-bool algebraic_projection_comparison(const Coord2D &vectorBA,
-                                     const Coord2D &vectorBC,
-                                     const Coord2D &vectorBD,
-                                     const space_t det_BCD) {
-  const space_t cross_ABC = cross_2D(vectorBC, vectorBA);
-  const space_t cross_ABD = cross_2D(vectorBA, vectorBD);
-
-  const bool cross_ABC_az = almost_zero(cross_ABC);
-  const bool cross_ABC_aeq_det_BCD = almost_equal(cross_ABC, det_BCD);
-  assert(!(cross_ABC_az && cross_ABC_aeq_det_BCD));
-
-  const bool cross_ABD_az = almost_zero(cross_ABD);
-  const bool cross_ABD_aeq_det_BCD = almost_equal(cross_ABD, det_BCD);
-  assert(!(cross_ABD_az && cross_ABD_aeq_det_BCD));
-
-  const space_t coeffABC =
-      !cross_ABC_az *
-      (!cross_ABC_aeq_det_BCD * cross_ABC / det_BCD + cross_ABC_aeq_det_BCD);
-  const space_t coeffABD =
-      !cross_ABD_az *
-      (!cross_ABD_aeq_det_BCD * cross_ABD / det_BCD + cross_ABD_aeq_det_BCD);
-
-  switch ((cross_ABC_az << 0) + (cross_ABD_az << 1) +
-          (cross_ABC_aeq_det_BCD << 2) + (cross_ABD_aeq_det_BCD << 3)) {
-  case 1:
-    return std::isless(0, coeffABD) && std::isless(coeffABD, 1);
-
-  case 2:
-    return std::isless(0, coeffABC) && std::isless(coeffABC, 1);
-
-  case 3:
-    return true;
-
-  case 4:
-    return !triangular_comparison && std::isless(0, coeffABD) &&
-           std::isless(coeffABD, 1);
-
-  case 8:
-    return !triangular_comparison && std::isless(0, coeffABC) &&
-           std::isless(coeffABC, 1);
-
-  case 12:
-    return !triangular_comparison;
-
-  case 6:
-    return true;
-
-  case 9:
-    return true;
-
-  default:
-    return std::isless(0, coeffABC) && std::isless(coeffABC, 1) &&
-           std::isless(0, coeffABD) && std::isless(coeffABD, 1) &&
-           leq_test(coeffABC + coeffABD, 2 - triangular_comparison);
-  }
-}
-
-// Cramer coefficient numerator / det, snapped to 0 or 1 when the numerator is
-// almost zero or almost equal to det (as in the 2D comparison)
-inline space_t snapped_cramer_coefficient(const space_t numerator,
-                                          const space_t det) {
-  switch ((almost_zero(numerator) << 0) + (almost_equal(numerator, det) << 1)) {
-  case 1:
-    return 0;
-
-  case 2:
-    return 1;
-
-  case 3:
-    return 0;
-
-  default:
-    return numerator / det;
-  }
+inline bool algebraic_projection_comparison(const Coord2D &vectorBA,
+                                            const Coord2D &vectorBC,
+                                            const Coord2D &vectorBD,
+                                            const space_t det_BCD,
+                                            const space_t tolerance) {
+  const space_t sign = std::copysign(1., det_BCD);
+  const space_t numerator_s = sign * cross_2D(vectorBA, vectorBD);
+  const space_t numerator_t = sign * cross_2D(vectorBC, vectorBA);
+  const space_t reach = std::fabs(det_BCD) + tolerance;
+  return std::islessequal(-tolerance, numerator_s) &&
+         std::islessequal(-tolerance, numerator_t) &&
+         (triangular_comparison
+              ? std::islessequal(numerator_s + numerator_t, reach)
+              : std::islessequal(numerator_s, reach) &&
+                    std::islessequal(numerator_t, reach));
 }
 
 // Whether BA = s BC + t BD + u BE has 0 <= s, t, u <= 1 (the parallelepiped
 // spanned by BC, BD, BE from B) and, for a tetrahedron, s + t + u <= 1 (the
-// tetrahedron B, C, D, E). Closed: the snapped coefficients put points on the
-// faces in.
+// tetrahedron B, C, D, E). Closed within tolerance, like the 2D overload.
 template <bool tetrahedral_comparison>
-inline bool algebraic_projection_comparison(const Coord3D &vectorBA,
-                                            const Coord3D &vectorBC,
-                                            const Coord3D &vectorBD,
-                                            const Coord3D &vectorBE,
-                                            const space_t det_BCDE) {
-  // Coefficients (s, t, u) by Cramer's rule with scalar triple products
-  const Coord3D coeffs = construct_coord_3D(
-      snapped_cramer_coefficient(triple_product(vectorBA, vectorBD, vectorBE),
-                                 det_BCDE),
-      snapped_cramer_coefficient(triple_product(vectorBC, vectorBA, vectorBE),
-                                 det_BCDE),
-      snapped_cramer_coefficient(triple_product(vectorBC, vectorBD, vectorBA),
-                                 det_BCDE));
-  const bool in_unit_cube =
-      std::islessequal(0, coeffs.x_) && std::islessequal(coeffs.x_, 1) &&
-      std::islessequal(0, coeffs.y_) && std::islessequal(coeffs.y_, 1) &&
-      std::islessequal(0, coeffs.z_) && std::islessequal(coeffs.z_, 1);
-  return in_unit_cube && (!tetrahedral_comparison || leq_test(coeffs.sum(), 1));
+inline bool algebraic_projection_comparison(
+    const Coord3D &vectorBA, const Coord3D &vectorBC, const Coord3D &vectorBD,
+    const Coord3D &vectorBE, const space_t det_BCDE, const space_t tolerance) {
+  const space_t sign = std::copysign(1., det_BCDE);
+  const Coord3D numerators =
+      construct_coord_3D(triple_product(vectorBA, vectorBD, vectorBE),
+                         triple_product(vectorBC, vectorBA, vectorBE),
+                         triple_product(vectorBC, vectorBD, vectorBA)) *
+      sign;
+  const space_t reach = std::fabs(det_BCDE) + tolerance;
+  return std::islessequal(-tolerance, numerators.x_) &&
+         std::islessequal(-tolerance, numerators.y_) &&
+         std::islessequal(-tolerance, numerators.z_) &&
+         (tetrahedral_comparison ? std::islessequal(numerators.sum(), reach)
+                                 : std::islessequal(numerators.x_, reach) &&
+                                       std::islessequal(numerators.y_, reach) &&
+                                       std::islessequal(numerators.z_, reach));
 }
 
 // Signed volume of the parallelotope spanned by the edges: cross_2D in 2D,
@@ -343,34 +283,58 @@ inline space_t cell_determinant(const CellEdges<CoordT> edges) {
     return triple_product(edges[0], edges[1], edges[2]);
 }
 
-// Whether the 2D cell spanned by the edges, with determinant det, is flat: the
-// sign of det is not reliable (the sine of the angle between the edges is
-// within the rounding of their products, EDGE_PRODUCT_REL_TOL), or det lies
-// within the absolute snapping of the cell test
-// (algebraic_projection_comparison), where both of its snaps fire. Thin cells
-// above these bounds are valid: the cell test's boundary does not drift with
-// the angle.
+// Whether the 2D cell spanned by the edges, with determinant det, is flat:
+// the sign of det is not reliable (the sine of the angle between the edges is
+// within the rounding of their products, EDGE_PRODUCT_REL_TOL). Thin cells
+// above this bound are valid: the cell test's boundary does not drift with the
+// angle.
 inline bool flat_cell(const space_t det, const Coord2D &edge0,
                       const Coord2D &edge1) {
-  return std::islessequal(std::fabs(det), 2 * SP_EPSILON) ||
-         std::islessequal(det * det,
+  return std::islessequal(det * det,
                           EDGE_PRODUCT_REL_TOL * EDGE_PRODUCT_REL_TOL *
                               vector_norm2(edge0) * vector_norm2(edge1));
 }
 
+// Tolerance of the cell test (algebraic_projection_comparison) of the cell
+// spanned by the edges from the corner. Its numerators and determinant are
+// products of D edge vectors, whose rounding is a few ulps of the sum of the
+// absolute values of their terms (Shewchuk, Adaptive precision floating-point
+// arithmetic and fast robust geometric predicates, Discrete Comput. Geom.
+// 18(3):305-363, 1997, https://doi.org/10.1007/PL00009321), so it scales with
+// the edge lengths, not with the determinant: an absolute or det-relative
+// tolerance loses points on the faces of large, small or thin cells. The
+// displacement from the corner is the difference of rounded coordinates, which
+// adds the corner's distance from the origin. Hence a few ulps of
+// (L + |corner|) L^(D-1), L the longest edge: the same boundary decisions at
+// every scale, and a point on a face shared by two cells is in both. The few
+// ulps by which each numerator rounds stay far below it, also when the simplex
+// test adds them up.
+template <Coordinate CoordT>
+space_t cell_tolerance(const CellEdges<CoordT> edges, const CoordT &corner) {
+  space_t max_length2 = 0;
+  for (const auto &edge : edges)
+    max_length2 = std::fmax(max_length2, vector_norm2(edge));
+  const space_t tolerance =
+      edge_product_tolerance(max_length2, vector_norm2(corner));
+  if constexpr (CoordT::D == 2)
+    return tolerance;
+  else
+    return tolerance * std::sqrt(max_length2);
+}
+
 // Whether the displacement from the corner lies in the closed parallelotope
 // (simplex: in the simplex) spanned by the edges; det is their
-// cell_determinant
+// cell_determinant and tolerance their cell_tolerance
 template <bool simplex, Coordinate CoordT>
 inline bool displacement_in_cell(const CoordT &displacement,
                                  const CellEdges<CoordT> edges,
-                                 const space_t det) {
+                                 const space_t det, const space_t tolerance) {
   if constexpr (CoordT::D == 2)
     return algebraic_projection_comparison<simplex>(displacement, edges[0],
-                                                    edges[1], det);
+                                                    edges[1], det, tolerance);
   else
-    return algebraic_projection_comparison<simplex>(displacement, edges[0],
-                                                    edges[1], edges[2], det);
+    return algebraic_projection_comparison<simplex>(
+        displacement, edges[0], edges[1], edges[2], det, tolerance);
 }
 
 // Barycentric weights (w0, w1, w2) of a uniform point in a triangle from two
