@@ -69,11 +69,10 @@ bool recursive_bounds_test(const CoordT &coord,
 }
 
 template <Coordinate CoordT>
-void aggregate_local_node_positions(std::deque<CoordT> &coords,
-                                    TiledCoordMap<CoordT> &tiled_coord_map,
-                                    const tileidx_t tile_index,
-                                    const nodeidx_t copy_count,
-                                    const nodeidx_t skip_count) {
+inline void aggregate_local_node_positions(
+    std::deque<CoordT> &coords, TiledCoordMap<CoordT> &tiled_coord_map,
+    const tileidx_t tile_index, const nodeidx_t copy_count,
+    const nodeidx_t skip_count) {
   assert(0 < copy_count && 0 <= skip_count &&
          std::cmp_less_equal(skip_count + copy_count, coords.size()));
 

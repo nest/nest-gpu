@@ -77,7 +77,7 @@ inline bool ConnectionGenerator::sort_by_pool_indexes() const {
 }
 
 template <Coordinate CoordT>
-std::size_t ConnectionGenerator::generate_connections(
+inline std::size_t ConnectionGenerator::generate_connections(
     AnyRNG &rng, ProceduralConnectivityBlocks &proc_block,
     ConnectionTask<CoordT> &task, const Mask<CoordT> &mask,
     const bool generate_remote_connections) const {

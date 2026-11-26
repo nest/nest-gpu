@@ -65,6 +65,8 @@ inline count_t draw_connections(AnyRNG &rng, DistributionT &dist,
   }
 }
 
+// Hot-path exception to folding single-use helpers: folded into the loop of
+// find_minimal_displacement, the per-pair code measured about 1% slower
 template <Coordinate CoordT>
 inline void check_minimal_displacement(OptDisp<CoordT> &&computed_displacement,
                                        OptDisp<CoordT> &tracked_minimum) {

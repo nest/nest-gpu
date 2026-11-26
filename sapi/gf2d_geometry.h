@@ -82,48 +82,77 @@ inline void initialize_shifted_origin_creator_2D(
   }
 }
 
+// Shifted origins: the grid origin plus the lattice displacement of the grid
+// position, rotated with the grid. Every multiply-add is an explicit std::fma,
+// so no free multiply-add is left for the compiler to contract: the result is
+// the same at every inlined call site (grid generation, tests), whatever the
+// surrounding code.
+
+// grid_origin + R d with the grid rotation (cos, sin) in helper_vectors_[0]:
+// (cos dx + sin dy, cos dy - sin dx), as rotate_displacement
+inline Coord2D
+place_rotated_displacement(const Coord2D &grid_origin,
+                           const Coord2D &displacement,
+                           const ShiftedOriginCreator<Coord2D> &soc) {
+  return construct_coord_2D(
+      std::fma(
+          soc.helper_vectors_[0].x_, displacement.x_,
+          std::fma(soc.helper_vectors_[0].y_, displacement.y_, grid_origin.x_)),
+      std::fma(soc.helper_vectors_[0].x_, displacement.y_,
+               std::fma(-soc.helper_vectors_[0].y_, displacement.x_,
+                        grid_origin.y_)));
+}
+
 inline Coord2D
 create_shifted_rectangular_origin(const Coord2D &grid_origin,
                                   const GridPosition<Coord2D> &grid_position,
                                   const ShiftedOriginCreator<Coord2D> &soc) {
-  Coord2D disp_vector =
-      construct_coord_2D(soc.helper_scalars_[0] * grid_position[0],
-                         soc.helper_scalars_[1] * grid_position[1]);
+  const space_t column = static_cast<space_t>(grid_position[0]);
+  const space_t row = static_cast<space_t>(grid_position[1]);
   if (!soc.helper_vectors_.empty())
-    return grid_origin +
-           rotate_displacement(disp_vector, soc.helper_vectors_[0]);
-  else
-    return grid_origin + disp_vector;
+    return place_rotated_displacement(
+        grid_origin,
+        construct_coord_2D(soc.helper_scalars_[0] * column,
+                           soc.helper_scalars_[1] * row),
+        soc);
+  return construct_coord_2D(
+      std::fma(soc.helper_scalars_[0], column, grid_origin.x_),
+      std::fma(soc.helper_scalars_[1], row, grid_origin.y_));
 }
 
+// Triangles step by half a side along x: side * (k / 2) equals the
+// (side * k) / 2 of the lattice exactly, as k / 2 is a half integer
 inline Coord2D create_shifted_triangular_origin(
     const Coord2D &grid_origin, const GridPosition<Coord2D> &grid_position,
     const GridPositionParity<Coord2D> &grid_position_parity,
     const ShiftedOriginCreator<Coord2D> &soc) {
-  Coord2D disp_vector = construct_coord_2D(
-      soc.helper_scalars_[0] *
-          (grid_position[0] - 1 * !grid_position_parity[0]) / 2,
-      soc.helper_scalars_[1] * grid_position[1]);
+  const space_t half_column =
+      static_cast<space_t>(grid_position[0] - 1 * !grid_position_parity[0]) / 2;
+  const space_t row = static_cast<space_t>(grid_position[1]);
   if (!soc.helper_vectors_.empty())
-    return grid_origin +
-           rotate_displacement(disp_vector, soc.helper_vectors_[0]);
-  else
-    return grid_origin + disp_vector;
+    return place_rotated_displacement(
+        grid_origin,
+        construct_coord_2D(soc.helper_scalars_[0] * half_column,
+                           soc.helper_scalars_[1] * row),
+        soc);
+  return construct_coord_2D(
+      std::fma(soc.helper_scalars_[0], half_column, grid_origin.x_),
+      std::fma(soc.helper_scalars_[1], row, grid_origin.y_));
 }
 
 inline Coord2D create_shifted_hexagonal_origin(
     const Coord2D &grid_origin, const GridPosition<Coord2D> &grid_position,
     const GridPositionParity<Coord2D> &grid_position_parity,
     const ShiftedOriginCreator<Coord2D> &soc) {
-  Coord2D disp_vector = construct_coord_2D(
-      std::fma(soc.helper_scalars_[0], grid_position[0],
-               soc.helper_scalars_[1] * !grid_position_parity[1]),
-      soc.helper_scalars_[2] * grid_position[1]);
+  // Odd rows shift by half a column
+  const space_t x = std::fma(soc.helper_scalars_[0], grid_position[0],
+                             soc.helper_scalars_[1] * !grid_position_parity[1]);
+  const space_t row = static_cast<space_t>(grid_position[1]);
   if (!soc.helper_vectors_.empty())
-    return grid_origin +
-           rotate_displacement(disp_vector, soc.helper_vectors_[0]);
-  else
-    return grid_origin + disp_vector;
+    return place_rotated_displacement(
+        grid_origin, construct_coord_2D(x, soc.helper_scalars_[2] * row), soc);
+  return construct_coord_2D(grid_origin.x_ + x, std::fma(soc.helper_scalars_[2],
+                                                         row, grid_origin.y_));
 }
 
 inline void initialize_rectangular_ctc(CachedTileCreator<Coord2D> &ctc,

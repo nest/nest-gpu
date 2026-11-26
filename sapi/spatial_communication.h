@@ -47,13 +47,13 @@ void reconstruct_received_info(CommunicationInfo<CoordT> &comm_info,
                                RemoteIndexedCoordCache<CoordT> &remote_cache);
 
 template <Coordinate CoordT, bool inverted_source_target>
-void compute_target_connections(RankConnectionInfo &rci,
-                                RankPairInfo<CoordT> &rpi,
-                                const TAArray<MaskCollection<CoordT>> &mc_array,
-                                const TAArray<ConnectionGenerator> &cg_array,
-                                const RandomManager &rng_manager,
-                                const TimerManager &timer_manager,
-                                const vp_t target_rank) {
+inline void
+compute_target_connections(RankConnectionInfo &rci, RankPairInfo<CoordT> &rpi,
+                           const TAArray<MaskCollection<CoordT>> &mc_array,
+                           const TAArray<ConnectionGenerator> &cg_array,
+                           const RandomManager &rng_manager,
+                           const TimerManager &timer_manager,
+                           const vp_t target_rank) {
   const auto thread_timer_registry = timer_manager.get_thread_registry();
 
   ScopedTimer node_disp_timer(thread_timer_registry,
@@ -325,7 +325,7 @@ void dispatch_connection_procedures(
 // payloads with tag 1) and dispatches the connection computations of the
 // ranks done. Returns whether it dispatched.
 template <Coordinate CoordT, bool inverted_source_target>
-bool probe_and_dispatch(
+inline bool probe_and_dispatch(
     QueuedRequests &request_queue, MPI_Status &status,
     std::unordered_map<vp_t, RankConnectionInfo> &connection_info_map,
     std::unordered_map<vp_t, RankPairInfo<CoordT>> &rank_info_map,

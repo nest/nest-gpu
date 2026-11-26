@@ -37,8 +37,8 @@ namespace sapi {
 // Dispatches to the dimension- and shape-aware initializers, which check their
 // own parameters
 template <Coordinate CoordT>
-void initialize_mask_helpers(Mask<CoordT> &mask,
-                             const std::vector<space_t> &mask_params) {
+inline void initialize_mask_helpers(Mask<CoordT> &mask,
+                                    const std::vector<space_t> &mask_params) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (mask.shape_) {
     case MASK_SHAPE::CIRCULAR:
@@ -73,8 +73,8 @@ void initialize_mask_helpers(Mask<CoordT> &mask,
 // switch keeps one case per convex shape, which GCC compiles to a compare
 // chain instead of a jump table in the per-pair loops
 template <Coordinate CoordT>
-OptDisp<CoordT> coord_in_nonconvex_mask(const CoordT &coord,
-                                        const Mask<CoordT> &mask) {
+inline OptDisp<CoordT> coord_in_nonconvex_mask(const CoordT &coord,
+                                               const Mask<CoordT> &mask) {
   switch (mask.shape_) {
   case MASK_SHAPE::ANNULAR:
     return coord_in_annular_mask(coord, mask);
@@ -86,8 +86,8 @@ OptDisp<CoordT> coord_in_nonconvex_mask(const CoordT &coord,
 }
 
 template <Coordinate CoordT>
-OptDisp<CoordT> coord_in_nonconvex_mask(const CoordT &a, const CoordT &b,
-                                        const Mask<CoordT> &mask) {
+inline OptDisp<CoordT> coord_in_nonconvex_mask(const CoordT &a, const CoordT &b,
+                                               const Mask<CoordT> &mask) {
   switch (mask.shape_) {
   case MASK_SHAPE::ANNULAR:
     return coord_in_annular_mask(a, b, mask);
@@ -103,7 +103,8 @@ OptDisp<CoordT> coord_in_nonconvex_mask(const CoordT &a, const CoordT &b,
 // which mask.h includes after defining Mask; the dependent calls find them at
 // instantiation.
 template <Coordinate CoordT>
-OptDisp<CoordT> coord_in_mask(const CoordT &coord, const Mask<CoordT> &mask) {
+inline OptDisp<CoordT> coord_in_mask(const CoordT &coord,
+                                     const Mask<CoordT> &mask) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (mask.shape_) {
     case MASK_SHAPE::CIRCULAR:
@@ -128,8 +129,8 @@ OptDisp<CoordT> coord_in_mask(const CoordT &coord, const Mask<CoordT> &mask) {
 }
 
 template <Coordinate CoordT>
-OptDisp<CoordT> coord_in_mask(const CoordT &a, const CoordT &b,
-                              const Mask<CoordT> &mask) {
+inline OptDisp<CoordT> coord_in_mask(const CoordT &a, const CoordT &b,
+                                     const Mask<CoordT> &mask) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (mask.shape_) {
     case MASK_SHAPE::CIRCULAR:
@@ -193,7 +194,8 @@ overlap_with_all_vertices_in_mask(const Mask<CoordT> &mask,
 // Whether a source/target mask meets the tile (the last stage of
 // tile_overlap)
 template <Coordinate CoordT>
-bool mask_meets_tile(const Mask<CoordT> &mask, const Tile<CoordT> &tile) {
+inline bool mask_meets_tile(const Mask<CoordT> &mask,
+                            const Tile<CoordT> &tile) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (mask.shape_) {
     case MASK_SHAPE::CIRCULAR:
@@ -219,8 +221,9 @@ bool mask_meets_tile(const Mask<CoordT> &mask, const Tile<CoordT> &tile) {
 
 // Whether the blueprint placed at the node coord meets the tile
 template <Coordinate CoordT>
-bool coord_tile_in_blueprint(const Mask<CoordT> &mask, const CoordT &coord,
-                             const Tile<CoordT> &tile) {
+inline bool coord_tile_in_blueprint(const Mask<CoordT> &mask,
+                                    const CoordT &coord,
+                                    const Tile<CoordT> &tile) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (mask.shape_) {
     case MASK_SHAPE::CIRCULAR:
@@ -246,8 +249,9 @@ bool coord_tile_in_blueprint(const Mask<CoordT> &mask, const CoordT &coord,
 
 // Whether the blueprint holds a displacement b - a of the tiles a and b
 template <Coordinate CoordT>
-bool tile_pair_in_blueprint(const Mask<CoordT> &mask, const Tile<CoordT> &a,
-                            const Tile<CoordT> &b) {
+inline bool tile_pair_in_blueprint(const Mask<CoordT> &mask,
+                                   const Tile<CoordT> &a,
+                                   const Tile<CoordT> &b) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (mask.shape_) {
     case MASK_SHAPE::CIRCULAR:

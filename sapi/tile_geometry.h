@@ -41,11 +41,10 @@ namespace sapi {
 // from checked registry keys and no 3D manager can be built, so their default
 // and 3D branches assert instead of throwing.
 template <Coordinate CoordT>
-void initialize_tile_vertices(std::vector<CoordT> &vertices,
-                              CircumscribedRadius<CoordT> &c_radius,
-                              const std::vector<space_t> &side_lengths,
-                              const std::vector<angle_t> &angular_offsets,
-                              const TILE_SHAPE shape) {
+inline void initialize_tile_vertices(
+    std::vector<CoordT> &vertices, CircumscribedRadius<CoordT> &c_radius,
+    const std::vector<space_t> &side_lengths,
+    const std::vector<angle_t> &angular_offsets, const TILE_SHAPE shape) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     initialize_tile_vertices_2D(vertices, c_radius, side_lengths,
                                 angular_offsets, shape);
@@ -55,10 +54,10 @@ void initialize_tile_vertices(std::vector<CoordT> &vertices,
 }
 
 template <Coordinate CoordT>
-void initialize_tile_helpers(std::vector<CoordT> &helper_vectors,
-                             std::vector<space_t> &helper_scalars,
-                             const std::vector<CoordT> &vertices,
-                             const TILE_SHAPE shape) {
+inline void initialize_tile_helpers(std::vector<CoordT> &helper_vectors,
+                                    std::vector<space_t> &helper_scalars,
+                                    const std::vector<CoordT> &vertices,
+                                    const TILE_SHAPE shape) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (shape) {
     case TILE_SHAPE::RECTANGLE: {
@@ -88,12 +87,12 @@ void initialize_tile_helpers(std::vector<CoordT> &helper_vectors,
 }
 
 template <Coordinate CoordT>
-void split_tile(std::vector<Tile<CoordT>> &sub_tiles,
-                std::vector<const Tile<CoordT> *> &leaf_tiles,
-                const std::vector<CoordT> &vertices,
-                const CircumscribedRadius<CoordT> &c_radius,
-                const split_t splits, const bool generate_total_leaves_vector,
-                const TILE_SHAPE shape) {
+inline void
+split_tile(std::vector<Tile<CoordT>> &sub_tiles,
+           std::vector<const Tile<CoordT> *> &leaf_tiles,
+           const std::vector<CoordT> &vertices,
+           const CircumscribedRadius<CoordT> &c_radius, const split_t splits,
+           const bool generate_total_leaves_vector, const TILE_SHAPE shape) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (shape) {
     case TILE_SHAPE::RECTANGLE: {
@@ -126,12 +125,12 @@ void split_tile(std::vector<Tile<CoordT>> &sub_tiles,
 }
 
 template <Coordinate CoordT>
-bool coord_in_tile(const CoordT &coord,
-                   const CircumscribedRadius<CoordT> &c_radius,
-                   const std::vector<CoordT> &vertices,
-                   const std::vector<CoordT> &helper_vectors,
-                   const std::vector<space_t> &helper_scalars,
-                   const TILE_SHAPE shape) {
+inline bool coord_in_tile(const CoordT &coord,
+                          const CircumscribedRadius<CoordT> &c_radius,
+                          const std::vector<CoordT> &vertices,
+                          const std::vector<CoordT> &helper_vectors,
+                          const std::vector<space_t> &helper_scalars,
+                          const TILE_SHAPE shape) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (shape) {
     case TILE_SHAPE::RECTANGLE:
@@ -157,7 +156,7 @@ bool coord_in_tile(const CoordT &coord,
 }
 
 template <Coordinate CoordT>
-std::vector<std::pair<nodeidx_t, CoordT>> generate_coords_in_tile(
+inline std::vector<std::pair<nodeidx_t, CoordT>> generate_coords_in_tile(
     const nodeidx_t first_index, const nodeidx_t coord_count, AnyRNG &rng,
     const std::vector<CoordT> &vertices,
     const std::vector<CoordT> &helper_vectors,
@@ -187,10 +186,9 @@ std::vector<std::pair<nodeidx_t, CoordT>> generate_coords_in_tile(
 }
 
 template <Coordinate CoordT>
-CoordT project_point_to_surface(const CoordT &coord,
-                                const std::vector<CoordT> &vertices,
-                                const CircumscribedRadius<CoordT> &c_radius,
-                                const TILE_SHAPE shape) {
+inline CoordT project_point_to_surface(
+    const CoordT &coord, const std::vector<CoordT> &vertices,
+    const CircumscribedRadius<CoordT> &c_radius, const TILE_SHAPE shape) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (shape) {
     case TILE_SHAPE::RECTANGLE:
@@ -217,8 +215,8 @@ CoordT project_point_to_surface(const CoordT &coord,
 // is within the radius, or they overlap. Called inside parallel regions: the
 // unimplemented 3D branch asserts instead of throwing
 template <Coordinate CoordT>
-bool tiles_within_range(const Tile<CoordT> &a, const Tile<CoordT> &b,
-                        const CoordT &offset, const space_t radius2) {
+inline bool tiles_within_range(const Tile<CoordT> &a, const Tile<CoordT> &b,
+                               const CoordT &offset, const space_t radius2) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     return tiles_within_range_2D(a, b, offset, radius2);
   } else {
@@ -229,7 +227,8 @@ bool tiles_within_range(const Tile<CoordT> &a, const Tile<CoordT> &b,
 
 // Number of leaves of a tile of the given shape after splits splits
 template <Coordinate CoordT>
-tileidx_t compute_leaves_count(const split_t splits, const TILE_SHAPE shape) {
+inline tileidx_t compute_leaves_count(const split_t splits,
+                                      const TILE_SHAPE shape) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     return compute_leaves_count_2D(splits, shape);
   } else {
@@ -240,8 +239,8 @@ tileidx_t compute_leaves_count(const split_t splits, const TILE_SHAPE shape) {
 
 // Sub-tile fan-out of each of the splits splits
 template <Coordinate CoordT>
-std::vector<split_t> get_possible_sub_tile_branches(const split_t splits,
-                                                    const TILE_SHAPE shape) {
+inline std::vector<split_t>
+get_possible_sub_tile_branches(const split_t splits, const TILE_SHAPE shape) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     return get_possible_sub_tile_branches_2D(splits, shape);
   } else {
@@ -270,10 +269,10 @@ template <Coordinate CoordT> split_t max_splits(const TILE_SHAPE shape) {
 
 // Fewest splits so that leaves hold about expected_nodes_per_leaf nodes
 template <Coordinate CoordT>
-split_t compute_minimal_splits(const double expected_total_nodes,
-                               const double total_tiles,
-                               const double expected_nodes_per_leaf,
-                               const TILE_SHAPE shape) {
+inline split_t compute_minimal_splits(const double expected_total_nodes,
+                                      const double total_tiles,
+                                      const double expected_nodes_per_leaf,
+                                      const TILE_SHAPE shape) {
   if (expected_total_nodes < 1 || total_tiles < 1 ||
       expected_nodes_per_leaf < 1)
     throw std::invalid_argument("Invalid split parameters");

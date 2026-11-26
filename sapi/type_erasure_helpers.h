@@ -115,7 +115,7 @@ protected:
 
 template <typename RNG>
   requires std::is_nothrow_copy_constructible_v<RNG>
-RNGModel<RNG>::RNGModel(const RNG &engine) noexcept : engine_(engine) {}
+inline RNGModel<RNG>::RNGModel(const RNG &engine) noexcept : engine_(engine) {}
 
 template <typename RNG>
   requires std::is_nothrow_copy_constructible_v<RNG>
@@ -162,11 +162,11 @@ protected:
 template <RNGResult RT>
 template <typename RNG>
   requires std::same_as<typename RNG::result_type, RT>
-AnyRNG_T<RT>::AnyRNG_T(const RNG &engine)
+inline AnyRNG_T<RT>::AnyRNG_T(const RNG &engine)
     : rng_(std::make_unique<RNGModel<RNG>>(engine)), ptr_(rng_.get()) {}
 
 template <RNGResult RT>
-AnyRNG_T<RT>::AnyRNG_T(const AnyRNG_T &any_rng)
+inline AnyRNG_T<RT>::AnyRNG_T(const AnyRNG_T &any_rng)
     : rng_(any_rng.ptr_->clone()), ptr_(rng_.get()) {}
 
 template <RNGResult RT> constexpr inline RT AnyRNG_T<RT>::min() { return 0; }

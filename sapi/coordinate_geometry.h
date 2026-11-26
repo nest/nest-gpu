@@ -313,11 +313,11 @@ inline space_t snapped_cramer_coefficient(const space_t numerator,
 // tetrahedron B, C, D, E). Closed: the snapped coefficients put points on the
 // faces in.
 template <bool tetrahedral_comparison>
-bool algebraic_projection_comparison(const Coord3D &vectorBA,
-                                     const Coord3D &vectorBC,
-                                     const Coord3D &vectorBD,
-                                     const Coord3D &vectorBE,
-                                     const space_t det_BCDE) {
+inline bool algebraic_projection_comparison(const Coord3D &vectorBA,
+                                            const Coord3D &vectorBC,
+                                            const Coord3D &vectorBD,
+                                            const Coord3D &vectorBE,
+                                            const space_t det_BCDE) {
   // Coefficients (s, t, u) by Cramer's rule with scalar triple products
   const Coord3D coeffs = construct_coord_3D(
       snapped_cramer_coefficient(triple_product(vectorBA, vectorBD, vectorBE),
@@ -724,25 +724,23 @@ inline CoordT farthest_point(const PointRange &points,
 // larger feature than needed.
 template <Coordinate CoordT>
 inline CoordT closest_point_on_segment_to_origin(Simplex<CoordT> &simplex) {
-  // References into the simplex: every result is taken before assign()
-  // overwrites the vertices
-  const CoordT &a = simplex.points_[0];
-  const CoordT &b = simplex.points_[1];
-  const CoordT ab = b - a;
+  // Every result is taken before assign() overwrites the vertices
+  const CoordT ab = simplex.points_[1] - simplex.points_[0];
   // Projection of the origin on the segment line, scaled by |ab|^2
-  const space_t t = -vector_dot(a, ab);
+  const space_t t = -vector_dot(simplex.points_[0], ab);
   if (!(0 < t)) {
-    simplex.assign(a);
+    simplex.assign(simplex.points_[0]);
     return simplex.points_[0];
   }
   const space_t length2 = vector_norm2(ab);
   if (!(t < length2)) {
-    simplex.assign(b);
+    simplex.assign(simplex.points_[1]);
     return simplex.points_[0];
   }
   // Interior: the callers classify the endpoint regions, since GJK reduces
   // the simplex to the feature holding the point
-  return projection_coord<CoordT, false>(CoordT(), a, b);
+  return projection_coord<CoordT, false>(CoordT(), simplex.points_[0],
+                                         simplex.points_[1]);
 }
 
 // Voronoi (feature) regions of the triangle with only dot products, so it
@@ -753,47 +751,45 @@ inline CoordT closest_point_on_segment_to_origin(Simplex<CoordT> &simplex) {
 //   https://doi.org/10.1201/b14581
 template <Coordinate CoordT>
 CoordT closest_point_on_triangle_to_origin(Simplex<CoordT> &simplex) {
-  // References into the simplex: every result is taken before assign()
-  // overwrites the vertices
-  const CoordT &a = simplex.points_[0];
-  const CoordT &b = simplex.points_[1];
-  const CoordT &c = simplex.points_[2];
-  const CoordT ab = b - a;
-  const CoordT ac = c - a;
+  // Every result is taken before assign() overwrites the vertices
+  const CoordT ab = simplex.points_[1] - simplex.points_[0];
+  const CoordT ac = simplex.points_[2] - simplex.points_[0];
 
-  const space_t d1 = -vector_dot(ab, a);
-  const space_t d2 = -vector_dot(ac, a);
+  const space_t d1 = -vector_dot(ab, simplex.points_[0]);
+  const space_t d2 = -vector_dot(ac, simplex.points_[0]);
   if (d1 <= 0 && d2 <= 0) {
-    simplex.assign(a);
+    simplex.assign(simplex.points_[0]);
     return simplex.points_[0];
   }
 
-  const space_t d3 = -vector_dot(ab, b);
-  const space_t d4 = -vector_dot(ac, b);
+  const space_t d3 = -vector_dot(ab, simplex.points_[1]);
+  const space_t d4 = -vector_dot(ac, simplex.points_[1]);
   if (0 <= d3 && d4 <= d3) {
-    simplex.assign(b);
+    simplex.assign(simplex.points_[1]);
     return simplex.points_[0];
   }
 
   const space_t vc = d1 * d4 - d3 * d2;
   // Edge regions; a degenerate edge (zero length) claims none
   if (vc <= 0 && 0 <= d1 && d3 <= 0 && 0 < d1 - d3) {
-    const CoordT point = projection_coord<CoordT, false>(CoordT(), a, b);
-    simplex.assign(a, b);
+    const CoordT point = projection_coord<CoordT, false>(
+        CoordT(), simplex.points_[0], simplex.points_[1]);
+    simplex.assign(simplex.points_[0], simplex.points_[1]);
     return point;
   }
 
-  const space_t d5 = -vector_dot(ab, c);
-  const space_t d6 = -vector_dot(ac, c);
+  const space_t d5 = -vector_dot(ab, simplex.points_[2]);
+  const space_t d6 = -vector_dot(ac, simplex.points_[2]);
   if (0 <= d6 && d5 <= d6) {
-    simplex.assign(c);
+    simplex.assign(simplex.points_[2]);
     return simplex.points_[0];
   }
 
   const space_t vb = d5 * d2 - d1 * d6;
   if (vb <= 0 && 0 <= d2 && d6 <= 0 && 0 < d2 - d6) {
-    const CoordT point = projection_coord<CoordT, false>(CoordT(), a, c);
-    simplex.assign(a, c);
+    const CoordT point = projection_coord<CoordT, false>(
+        CoordT(), simplex.points_[0], simplex.points_[2]);
+    simplex.assign(simplex.points_[0], simplex.points_[2]);
     return point;
   }
 
@@ -801,8 +797,9 @@ CoordT closest_point_on_triangle_to_origin(Simplex<CoordT> &simplex) {
   const space_t to_c = d4 - d3;
   const space_t from_c = d5 - d6;
   if (va <= 0 && 0 <= to_c && 0 <= from_c && 0 < to_c + from_c) {
-    const CoordT point = projection_coord<CoordT, false>(CoordT(), b, c);
-    simplex.assign(b, c);
+    const CoordT point = projection_coord<CoordT, false>(
+        CoordT(), simplex.points_[1], simplex.points_[2]);
+    simplex.assign(simplex.points_[1], simplex.points_[2]);
     return point;
   }
 
@@ -815,9 +812,11 @@ CoordT closest_point_on_triangle_to_origin(Simplex<CoordT> &simplex) {
   if constexpr (CoordT::D == 3) {
     const CoordT normal = vector_cross(ab, ac);
     const space_t normal2 = vector_norm2(normal);
-    return 0 < normal2 ? normal * (vector_dot(a, normal) / normal2) : CoordT();
+    return 0 < normal2
+               ? normal * (vector_dot(simplex.points_[0], normal) / normal2)
+               : CoordT();
   } else {
-    return a + ab * (vb / area) + ac * (vc / area);
+    return simplex.points_[0] + ab * (vb / area) + ac * (vc / area);
   }
 }
 

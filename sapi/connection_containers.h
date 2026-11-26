@@ -38,6 +38,10 @@ struct ConnectionInfo {
   bool operator==(const ConnectionInfo &) const = default;
 };
 
+// Hot-path exception to emplace_back(args...): the per-connection loops build
+// the ConnectionInfo here and move it in, which measured about 1.5% faster
+// than forwarding (index, weight, delay) to the deque's in-place aggregate
+// construction
 inline ConnectionInfo construct_connection_info(const conn_index_t index,
                                                 const conn_param_t weight,
                                                 const conn_param_t delay) {
@@ -179,7 +183,7 @@ template <Coordinate CoordT> struct ConnectionTask {
 };
 
 template <Coordinate CoordT>
-ConnectionTask<CoordT>::ConnectionTask(
+inline ConnectionTask<CoordT>::ConnectionTask(
     const FilteredLeafView<CoordT> pivot_view) noexcept
     : pivot_view_(pivot_view) {}
 

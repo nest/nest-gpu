@@ -39,9 +39,9 @@
 // dependent calls below find them at instantiation.
 namespace sapi {
 template <Coordinate CoordT>
-void initialize_soc(ShiftedOriginCreator<CoordT> &soc,
-                    const std::vector<space_t> &side_lengths,
-                    const std::vector<angle_t> &angular_offsets) {
+inline void initialize_soc(ShiftedOriginCreator<CoordT> &soc,
+                           const std::vector<space_t> &side_lengths,
+                           const std::vector<angle_t> &angular_offsets) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     initialize_shifted_origin_creator_2D(soc, side_lengths, angular_offsets);
   } else {
@@ -50,7 +50,7 @@ void initialize_soc(ShiftedOriginCreator<CoordT> &soc,
 }
 
 template <Coordinate CoordT>
-CoordT
+inline CoordT
 create_shifted_origin(const CoordT &grid_origin,
                       const GridPosition<CoordT> &grid_position,
                       const GridPositionParity<CoordT> &grid_position_parity,
@@ -79,9 +79,9 @@ create_shifted_origin(const CoordT &grid_origin,
 }
 
 template <Coordinate CoordT>
-void initialize_ctc(CachedTileCreator<CoordT> &ctc,
-                    const std::vector<space_t> &side_lengths,
-                    const std::vector<angle_t> &angular_offsets) {
+inline void initialize_ctc(CachedTileCreator<CoordT> &ctc,
+                           const std::vector<space_t> &side_lengths,
+                           const std::vector<angle_t> &angular_offsets) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     initialize_cached_tile_creator_2D(ctc, side_lengths, angular_offsets);
   } else {
@@ -90,8 +90,8 @@ void initialize_ctc(CachedTileCreator<CoordT> &ctc,
 }
 
 template <Coordinate CoordT>
-bool check_dimensions(const GridPosition<CoordT> &grid_dimensions,
-                      const CachedTileCreator<CoordT> &ctc) {
+inline bool check_dimensions(const GridPosition<CoordT> &grid_dimensions,
+                             const CachedTileCreator<CoordT> &ctc) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (ctc.shape_) {
     case TILE_SHAPE::RECTANGLE:
@@ -112,9 +112,10 @@ bool check_dimensions(const GridPosition<CoordT> &grid_dimensions,
 }
 
 template <Coordinate CoordT>
-Tile<CoordT> create_tile(const CoordT &tile_origin,
-                         const GridPositionParity<CoordT> &grid_position_parity,
-                         const CachedTileCreator<CoordT> &ctc) {
+inline Tile<CoordT>
+create_tile(const CoordT &tile_origin,
+            const GridPositionParity<CoordT> &grid_position_parity,
+            const CachedTileCreator<CoordT> &ctc) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (ctc.shape_) {
     case TILE_SHAPE::RECTANGLE:

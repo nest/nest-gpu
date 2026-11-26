@@ -39,12 +39,13 @@ namespace sapi {
 struct RankConnectionInfo;
 
 template <Coordinate CoordT>
-void add_task(TaskMap<CoordT> &aggregation_map, TaskQueue<CoordT> &task_queue,
-              const FilteredLeafView<CoordT> pivot_view,
-              const FilteredLeafView<CoordT> combination_view,
-              const std::vector<CoordT> *const image_displacements,
-              const count_t used_displacements, const combined_idx_t pivot_key,
-              const combined_idx_t combination_key) {
+inline void
+add_task(TaskMap<CoordT> &aggregation_map, TaskQueue<CoordT> &task_queue,
+         const FilteredLeafView<CoordT> pivot_view,
+         const FilteredLeafView<CoordT> combination_view,
+         const std::vector<CoordT> *const image_displacements,
+         const count_t used_displacements, const combined_idx_t pivot_key,
+         const combined_idx_t combination_key) {
   static_assert(std::is_trivially_copyable_v<FilteredLeafView<CoordT>>);
 
   const auto [task_it, success] =

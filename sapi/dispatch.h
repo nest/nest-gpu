@@ -29,12 +29,12 @@ namespace sapi {
 // Turns runtime bools into template arguments: calls
 // f.template operator()<b0, b1, ...>() with the values of the bools, in order.
 // Every combination is instantiated, f is usually a template lambda.
-template <bool... Bs, typename F> decltype(auto) dispatch_bools(F &&f) {
+template <bool... Bs, typename F> inline decltype(auto) dispatch_bools(F &&f) {
   return std::forward<F>(f).template operator()<Bs...>();
 }
 
 template <bool... Bs, typename F, typename... Rest>
-decltype(auto) dispatch_bools(F &&f, const bool b, const Rest... rest) {
+inline decltype(auto) dispatch_bools(F &&f, const bool b, const Rest... rest) {
   return b ? dispatch_bools<Bs..., true>(std::forward<F>(f), rest...)
            : dispatch_bools<Bs..., false>(std::forward<F>(f), rest...);
 }

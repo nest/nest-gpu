@@ -93,7 +93,7 @@ string_vector_to_nested_charray(const std::vector<std::string> &strings,
 }
 
 template <Arithmetic T>
-std::vector<T> array_to_vector(const ArrayT<T> &carray) {
+inline std::vector<T> array_to_vector(const ArrayT<T> &carray) {
   if (carray.size_ < 1)
     return {};
   if (carray.array_ == nullptr)
@@ -103,7 +103,7 @@ std::vector<T> array_to_vector(const ArrayT<T> &carray) {
 }
 
 template <Arithmetic T>
-std::vector<std::vector<T>>
+inline std::vector<std::vector<T>>
 nested_array_to_nested_vector(const ArrayT<ArrayT<T>> &nested_carray) {
   if (nested_carray.size_ < 1)
     return {};
@@ -115,7 +115,8 @@ nested_array_to_nested_vector(const ArrayT<ArrayT<T>> &nested_carray) {
   return nvec;
 }
 
-template <Arithmetic T> std::set<T> array_to_set(const ArrayT<T> &carray) {
+template <Arithmetic T>
+inline std::set<T> array_to_set(const ArrayT<T> &carray) {
   if (carray.size_ < 1)
     return {};
   if (carray.array_ == nullptr)
@@ -128,7 +129,7 @@ template <Arithmetic T> std::set<T> array_to_set(const ArrayT<T> &carray) {
 }
 
 template <Arithmetic T>
-std::vector<std::set<T>>
+inline std::vector<std::set<T>>
 nested_array_to_set_vector(const ArrayT<ArrayT<T>> &nested_carray) {
   if (nested_carray.size_ < 1)
     return {};
