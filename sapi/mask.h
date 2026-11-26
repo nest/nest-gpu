@@ -72,9 +72,6 @@ Mask<CoordT> construct_mask(const MASK_SHAPE shape,
                             const std::vector<space_t> &mask_origin,
                             const std::vector<space_t> &mask_params,
                             const std::vector<space_t> &mask_offset) {
-  if (mask_params.empty())
-    throw std::invalid_argument("Invalid mask params vector");
-
   if (!mask_origin.empty() && !std::cmp_equal(mask_origin.size(), CoordT::D))
     throw std::invalid_argument("Invalid mask origin vector");
 

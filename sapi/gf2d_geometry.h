@@ -23,7 +23,7 @@
 #ifndef GF2D_GEOMETRY_H
 #define GF2D_GEOMETRY_H
 
-#include <stdexcept>
+#include <cassert>
 #include <vector>
 
 #include "coordinate_geometry.h"
@@ -78,7 +78,8 @@ inline void initialize_shifted_origin_creator_2D(
     break;
 
   default:
-    throw std::invalid_argument("Invalid tile shape");
+    // validate_tile_parameters_2D rejects other shapes
+    assert(false && "Invalid tile shape");
   }
 }
 
@@ -172,7 +173,8 @@ initialize_cached_tile_creator_2D(CachedTileCreator<Coord2D> &ctc,
     break;
 
   default:
-    throw std::invalid_argument("Invalid tile shape");
+    // validate_tile_parameters_2D rejects other shapes
+    assert(false && "Invalid tile shape");
   }
 }
 

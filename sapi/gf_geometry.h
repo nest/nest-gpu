@@ -104,7 +104,9 @@ inline bool check_dimensions(const GridPosition<CoordT> &grid_dimensions,
       return check_hexagonal_dimensions(grid_dimensions, ctc);
 
     default:
-      throw std::invalid_argument("Invalid tile shape");
+      // The cached tile creator was validated when it was initialized
+      assert(false && "Invalid tile shape");
+      return false;
     }
   } else {
     throw std::runtime_error("3D implementation not available yet");

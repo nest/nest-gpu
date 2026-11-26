@@ -242,8 +242,8 @@ void test_annular_mask() {
   // Invalid parameters
   const std::string radii = "Invalid annular mask radii";
   assert(
-      // construct_mask rejects empty params before the shape initializer
-      annular_construction_throws({}, "Invalid mask params vector") &&
+      // The shape initializer rejects empty params
+      annular_construction_throws({}, "Invalid annular mask params vector") &&
       annular_construction_throws({1}, "Invalid annular mask params vector") &&
       annular_construction_throws({0, 1, 2},
                                   "Invalid annular mask params vector") &&
