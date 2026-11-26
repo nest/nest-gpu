@@ -127,6 +127,8 @@ struct GPStruct {
   // Tile type and size
   CharArray tile_type_;
   SpaceTArray tile_side_lengths_;
+  // Whole degrees, turned clockwise (tiles, grids and the ellipse mask all
+  // turn clockwise)
   AngleTArray tile_angular_offsets_;
 
   // Split parameters
@@ -136,6 +138,10 @@ struct GPStruct {
   nodeidx_t expected_nodes_per_leaf_ = 0;
 };
 
+// Mask params by shape: circular {radius}, elliptical {semi-axis x, semi-axis
+// y[, rotation in degrees, clockwise]}, annular {inner radius, outer radius},
+// parallelogram {half-diagonal a0, half-diagonal a1} centered on the anchor,
+// triangular {edge vector 0, edge vector 1} from the anchor vertex
 struct MPStruct {
   // At least one required
   CharArray mask_blueprint_name_;

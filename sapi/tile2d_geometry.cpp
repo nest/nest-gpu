@@ -134,6 +134,11 @@ void initialize_hexagon_vertices(std::vector<Coord2D> &vertices,
         (create_angular_offset(angle_ix * 60 - angular_offset) * side_length));
 }
 
+// Triangles and rectangles are tested as the cell spanned at vertex 1 by the
+// edges to vertices 0 and 2. A rectangle's vertex 3 is implied (vertex 0 +
+// vertex 2 - vertex 1): the point test never reads it, and the stored vertex
+// 3, which support() and the projections use, differs from it only by
+// rounding, far below the filter margins.
 void initialize_helpers_2D(std::vector<Coord2D> &helper_vectors,
                            std::vector<space_t> &helper_scalars,
                            const std::vector<Coord2D> &vertices) {
@@ -157,8 +162,11 @@ void initialize_hexagon_helpers(std::vector<Coord2D> &helper_vectors,
   assert(vertices.size() == 6 && helper_vectors.empty() &&
          helper_scalars.empty());
 
-  // Hexagon is divided into rectangles composed of opposing edges
-  // used for parallelogram projection comparison
+  // Hexagon tiles are regular (built from one side length): the hexagon is
+  // tested as three cells spanned by opposite edges, which share their
+  // determinant and tolerance, the tile radius is the side, and the sector
+  // disks of split_hexagon have radius^2 = side^2 / 3. An irregular hexagon
+  // would need its own cells and disks.
   helper_vectors.reserve(6);
   for (vertidx_t vix = 0; vix < 3; ++vix) {
     helper_vectors.emplace_back(vertices[static_cast<std::size_t>(vix + 1)] -
@@ -264,18 +272,27 @@ void split_triangle(std::vector<Tile<Coord2D>> &sub_tiles,
   sub_tiles.reserve(branches);
   const split_t rem_splits = splits - 1;
 
-  // Get AB, the largest edge of triangle ABC
+  // AB is the split edge: the hypotenuse of a right triangle, the base of an
+  // isosceles one (shorter than the legs when the apex angle is below 60
+  // degrees), any edge of an equilateral one. The tile trees stay in a closed
+  // family: the right triangle of angle alpha from a rectangle and its two
+  // isosceles halves, and the equilateral, 30-60-90 and 120-degree isosceles
+  // triangles of hexagon trees.
   const auto sorted_coords = sort_triangular_vertices(vertices);
 
-  // Get D midpoint of AB,
-  // this midpoint is now a vertex of each sub-triangle DCA and DCB,
-  // this guarantees each sub-triangle has same area size.
+  // D, the midpoint of AB, is a vertex of both halves, which have equal
+  // areas. ABC is a cyclic rotation of the tile's vertices, so it keeps their
+  // orientation, and so do its halves A, D, C and D, B, C. Both are listed
+  // from C, as C, A, D and C, D, B: every half keeps its parent's orientation,
+  // and since root triangles and hexagon sectors are counterclockwise, every
+  // triangle tile is counterclockwise. (Listing both as C, D, A and C, D, B
+  // would alternate the orientation at every split.)
   const Coord2D coordD(midpoint(sorted_coords[0], sorted_coords[1]));
 
   // Each half gets its smallest enclosing disk, whose center lies on the
   // half (halves of non-square rectangles and of hexagon sectors are obtuse
   // at every other level, and their circumcenters lie outside them)
-  std::vector<Coord2D> left = {sorted_coords[2], coordD, sorted_coords[0]};
+  std::vector<Coord2D> left = {sorted_coords[2], sorted_coords[0], coordD};
   sub_tiles.emplace_back(TILE_SHAPE::TRIANGLE,
                          smallest_enclosing_ball<Coord2D>(left),
                          std::move(left));
@@ -284,6 +301,13 @@ void split_triangle(std::vector<Tile<Coord2D>> &sub_tiles,
   sub_tiles.emplace_back(TILE_SHAPE::TRIANGLE,
                          smallest_enclosing_ball<Coord2D>(right),
                          std::move(right));
+  // Both halves keep the parent's orientation
+  assert((0 < orientation(sub_tiles[0].vertices_[0], sub_tiles[0].vertices_[1],
+                          sub_tiles[0].vertices_[2])) ==
+             (0 < orientation(vertices[0], vertices[1], vertices[2])) &&
+         (0 < orientation(sub_tiles[1].vertices_[0], sub_tiles[1].vertices_[1],
+                          sub_tiles[1].vertices_[2])) ==
+             (0 < orientation(vertices[0], vertices[1], vertices[2])));
 
 #pragma omp taskloop num_tasks(strict : 2)                                     \
     mergeable final(rem_splits < 5) default(none)                              \
@@ -620,7 +644,8 @@ bool tiles_within_range_2D(const Tile<Coord2D> &a, const Tile<Coord2D> &b,
 // Minimum squared distance from the vertices of `from`, translated by `shift`,
 // to the perimeter of `to`. For disjoint convex polygons the closest pair of
 // points always includes a vertex, so the minimum over both directions is the
-// polygon distance.
+// polygon distance. 2D only: in 3D the closest points of two polytopes can
+// both lie inside edges, so a 3D range test needs a different method.
 space_t min_vertex_edge_distance2_2D(const std::vector<Coord2D> &from,
                                      const Coord2D &shift,
                                      const std::vector<Coord2D> &to) {

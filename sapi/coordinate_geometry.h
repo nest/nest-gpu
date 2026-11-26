@@ -544,7 +544,8 @@ CircumscribedRadius<CoordT> smallest_enclosing_ball(const PointRange &points) {
   std::array<CoordT, CoordT::D + 1> p{};
   std::size_t n = 0;
   for (const auto &point : points) {
-    assert(n < p.size());
+    assert(n < p.size() &&
+           "smallest_enclosing_ball takes at most D + 1 points");
     p[n++] = point - base;
   }
   assert(0 < n);
@@ -613,23 +614,34 @@ project_point_to_polygon_perimeter(const Coord2D &coord,
                                    const std::span<const Coord2D> &vertices);
 
 // Squared distance from a point to a convex polygon (0 inside or on it), the
-// vertices in counterclockwise order
+// vertices in perimeter order of either orientation. A point is inside when it
+// lies on the inner side of every edge; which side is inner depends on the
+// orientation, so the edge tests are taken relative to the sign of the
+// polygon's signed area (shoelace sum from the first vertex). A clockwise
+// polygon then gives the same distances as its counterclockwise reversal,
+// instead of reporting every interior point as outside.
 template <typename PointRange>
 space_t convex_polygon_distance2(const Coord2D &point,
                                  const PointRange &vertices) {
+  const auto first = std::begin(vertices);
+  space_t area2 = 0;
+  for (auto it = std::next(first); std::next(it) != std::end(vertices); ++it)
+    area2 += orientation(*first, *it, *std::next(it));
+  const space_t sign = std::copysign(1., area2);
+
   auto prev = std::prev(std::end(vertices));
-  for (auto it = std::begin(vertices); it != std::end(vertices); prev = it++)
-    if (std::isless(orientation(*prev, *it, point), 0))
+  for (auto it = first; it != std::end(vertices); prev = it++)
+    if (std::isless(sign * orientation(*prev, *it, point), 0))
       return distance2(point,
                        project_point_to_polygon_perimeter(point, vertices));
   return 0;
 }
 
 // Squared distance from a point to a right prism, the convex polygon of the
-// face (vertices in counterclockwise order) times the interval [bottom, top]
-// along the axis, from the point in the prism frame (x, y in the face plane, z
-// along the axis): the squared distance to the face polygon plus the squared
-// distance of the axial coordinate to the interval
+// face (vertices in perimeter order, either orientation) times the interval
+// [bottom, top] along the axis, from the point in the prism frame (x, y in the
+// face plane, z along the axis): the squared distance to the face polygon plus
+// the squared distance of the axial coordinate to the interval
 template <typename PointRange>
 inline space_t prism_distance2(const Coord3D &point,
                                const PointRange &face_vertices,

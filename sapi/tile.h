@@ -35,6 +35,10 @@ template <Coordinate CoordT> struct Tile {
   TILE_SHAPE shape_ = TILE_SHAPE::NULL_TS;
   tileidx_t index_ = -1;
   CircumscribedRadius<CoordT> c_radius_;
+  // A convex polygon, vertices in counterclockwise perimeter order: root tiles
+  // are built counterclockwise (clockwise turns are rotations, which keep the
+  // orientation) and every split keeps its parent's orientation (see
+  // split_triangle), so all tiles of a tree go around the same way.
   std::vector<CoordT> vertices_;
   std::vector<CoordT> helper_vectors_;
   std::vector<space_t> helper_scalars_;

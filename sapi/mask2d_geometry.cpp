@@ -85,14 +85,19 @@ void initialize_elliptical_mask_helpers(
   } else {
     mask.helper_vectors_.resize(2);
     mask.helper_vectors_[0] = axes;
-    // The ellipse turns clockwise by rotation, like the tiles and grids
-    // (inverse_rotate_displacement maps into the frame of its axes)
+    // The ellipse turns clockwise by rotation (degrees, any real value), like
+    // the tiles and grids (inverse_rotate_displacement maps into the frame of
+    // its axes)
     mask.helper_vectors_[1] = create_angular_offset(rotation);
   }
 
   mask.bounding_disk_.origin_ = mask.anchor_;
 }
 
+// The params are two half-diagonals a0, a1 from the anchor, the center: the
+// corners are anchor - a0, anchor - a1, anchor + a0 and anchor + a1, and the
+// edges from the corner anchor - a0 are a0 - a1 and a0 + a1. (Triangular
+// params are instead the two edge vectors from the anchor vertex.)
 void initialize_parallelogram_mask_helpers(
     Mask<Coord2D> &mask, const std::vector<space_t> &mask_params) {
   if (mask_params.size() != 4)

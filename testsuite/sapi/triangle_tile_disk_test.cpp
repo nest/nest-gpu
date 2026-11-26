@@ -25,7 +25,10 @@
 // must be the smallest enclosing one, centered on the tile (at the midpoint of
 // the longest edge), not the circumcircle, whose center lies outside the tile.
 // Checked for every triangle of hexagon trees and of 1x1, 2x1, 3x1, 10x1 and
-// 1x3 triangle roots, near and far from the origin.
+// 1x3 triangle roots, near and far from the origin. Every tile of every tree
+// (rectangle trees too, under rotations) is counterclockwise, and
+// convex_polygon_distance2 gives the same distances for a tile and its
+// clockwise reversal.
 
 #include <algorithm>
 #include <cfloat>
@@ -113,8 +116,37 @@ void check_triangle(const Tile<Coord2D> &tile, const std::string &where,
   }
 }
 
+// Counterclockwise (positive shoelace area), and the polygon distance does not
+// depend on the orientation: 0 at the disk center (on the tile), the same
+// positive value outside for the vertices and their reversal
+void check_orientation(const Tile<Coord2D> &tile, const std::string &where) {
+  const auto &v = tile.vertices_;
+  double area2 = 0.;
+  for (std::size_t i = 1; i + 1 < v.size(); ++i)
+    area2 += cross(v[i] - v[0], v[i + 1] - v[0]);
+  require(0. < area2, "tile not counterclockwise: " + where);
+
+  const std::vector<Coord2D> reversed(v.rbegin(), v.rend());
+  const Coord2D outside =
+      tile.c_radius_.origin_ +
+      construct_coord_2D(3 * std::sqrt(tile.c_radius_.radius2_), 0.);
+  // Rounding scale: the coordinate magnitude plus the tile size
+  const double scale = 64 * DBL_EPSILON *
+                       (std::sqrt(norm2(tile.c_radius_.origin_)) +
+                        std::sqrt(tile.c_radius_.radius2_));
+  for (const auto &point : {tile.c_radius_.origin_, outside})
+    require(std::fabs(convex_polygon_distance2(point, v) -
+                      convex_polygon_distance2(point, reversed)) <=
+                scale * 16 * std::sqrt(tile.c_radius_.radius2_),
+            "polygon distance depends on the orientation: " + where);
+  require(convex_polygon_distance2(tile.c_radius_.origin_, reversed) <=
+              scale * scale,
+          "disk center outside the clockwise polygon: " + where);
+}
+
 void visit(const Tile<Coord2D> &tile, const std::string &where,
            Counts &counts) {
+  check_orientation(tile, where);
   if (tile.shape_ == TILE_SHAPE::TRIANGLE)
     check_triangle(tile, where, counts);
   for (const auto &sub_tile : tile.sub_tiles_)
@@ -124,25 +156,28 @@ void visit(const Tile<Coord2D> &tile, const std::string &where,
 void check_tree(const std::string &label, const TILE_SHAPE shape,
                 const std::vector<space_t> &sides, const split_t splits,
                 const bool expect_obtuse) {
-  for (const double offset : {0., 1e4}) {
-    Tile<Coord2D> root(shape, construct_coord_2D(offset, 0.5 * offset), sides,
-                       {});
-    root.split(splits, false);
+  for (const double offset : {0., 1e4})
+    for (const angle_t angle : {angle_t(0), angle_t(35), angle_t(135)}) {
+      Tile<Coord2D> root(shape, construct_coord_2D(offset, 0.5 * offset), sides,
+                         {angle});
+      root.split(splits, false);
 
-    char where[96];
-    std::snprintf(where, sizeof where, "%s tree, offset %g", label.c_str(),
-                  offset);
-    Counts counts;
-    visit(root, where, counts);
-    require(0 < counts.triangles, std::string("no triangles: ") + where);
-    require(expect_obtuse == (0 < counts.obtuse),
-            std::string("unexpected obtuse tile count: ") + where);
-  }
+      char where[112];
+      std::snprintf(where, sizeof where, "%s tree, offset %g, angle %d",
+                    label.c_str(), offset, int(angle));
+      Counts counts;
+      visit(root, where, counts);
+      require(expect_obtuse == (0 < counts.obtuse),
+              std::string("unexpected obtuse tile count: ") + where);
+      require((shape == TILE_SHAPE::RECTANGLE) == (counts.triangles == 0),
+              std::string("unexpected triangle count: ") + where);
+    }
 }
 } // namespace
 
 int main() {
   check_tree("hexagon", TILE_SHAPE::HEXAGON, {1.}, 7, true);
+  check_tree("2x1 rectangle", TILE_SHAPE::RECTANGLE, {2., 1.}, 5, false);
   check_tree("1x1 triangle", TILE_SHAPE::TRIANGLE, {1.}, 8, false);
   check_tree("2x1 triangle", TILE_SHAPE::TRIANGLE, {2., 1.}, 8, true);
   check_tree("3x1 triangle", TILE_SHAPE::TRIANGLE, {3., 1.}, 8, true);

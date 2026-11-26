@@ -42,6 +42,10 @@ enum class TILE_SPLITS : uint8_t {
   HEXAGON_SPLITS = 6
 };
 
+// Requirement for every mask shape: a convex shape contains its anchor, which
+// the anchor-in-tile accept and the all-vertices-in FULL conclusion rely on. A
+// non-convex shape (like the annulus) answers through coord_in_nonconvex_mask
+// and its own tile tests instead.
 enum class MASK_SHAPE : uint8_t {
   CIRCULAR,
   ELLIPTICAL,
