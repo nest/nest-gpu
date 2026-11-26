@@ -186,19 +186,15 @@ inline std::vector<std::pair<nodeidx_t, CoordT>> generate_coords_in_tile(
 }
 
 template <Coordinate CoordT>
-inline CoordT project_point_to_surface(
-    const CoordT &coord, const std::vector<CoordT> &vertices,
-    const CircumscribedRadius<CoordT> &c_radius, const TILE_SHAPE shape) {
+inline CoordT project_point_to_surface(const CoordT &coord,
+                                       const std::vector<CoordT> &vertices,
+                                       const TILE_SHAPE shape) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (shape) {
     case TILE_SHAPE::RECTANGLE:
-      return project_point_to_polygon_perimeter(coord, vertices);
-
+    case TILE_SHAPE::TRIANGLE:
     case TILE_SHAPE::HEXAGON:
       return project_point_to_polygon_perimeter(coord, vertices);
-
-    case TILE_SHAPE::TRIANGLE:
-      return project_point_to_triangle_perimeter(coord, vertices, c_radius);
 
     default:
       assert(false && "Invalid tile shape");

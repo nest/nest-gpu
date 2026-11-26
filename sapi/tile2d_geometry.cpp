@@ -265,19 +265,24 @@ void split_triangle(std::vector<Tile<Coord2D>> &sub_tiles,
   const split_t rem_splits = splits - 1;
 
   // Get AB, the largest edge of triangle ABC
-  const auto sorted_coords = std::get<1>(sort_triangular_vertices(vertices));
+  const auto sorted_coords = sort_triangular_vertices(vertices);
 
   // Get D midpoint of AB,
   // this midpoint is now a vertex of each sub-triangle DCA and DCB,
   // this guarantees each sub-triangle has same area size.
   const Coord2D coordD(midpoint(sorted_coords[0], sorted_coords[1]));
 
+  // Each half gets its smallest enclosing disk, whose center lies on the
+  // half (halves of non-square rectangles and of hexagon sectors are obtuse
+  // at every other level, and their circumcenters lie outside them)
   std::vector<Coord2D> left = {sorted_coords[2], coordD, sorted_coords[0]};
-  sub_tiles.emplace_back(TILE_SHAPE::TRIANGLE, compute_c_radius(left),
+  sub_tiles.emplace_back(TILE_SHAPE::TRIANGLE,
+                         smallest_enclosing_ball<Coord2D>(left),
                          std::move(left));
 
   std::vector<Coord2D> right = {sorted_coords[2], coordD, sorted_coords[1]};
-  sub_tiles.emplace_back(TILE_SHAPE::TRIANGLE, compute_c_radius(right),
+  sub_tiles.emplace_back(TILE_SHAPE::TRIANGLE,
+                         smallest_enclosing_ball<Coord2D>(right),
                          std::move(right));
 
 #pragma omp taskloop num_tasks(strict : 2)                                     \
@@ -474,15 +479,6 @@ generate_coords_in_hexagon(const nodeidx_t first_index,
   }
 
   return vec;
-}
-
-Coord2D project_point_to_triangle_perimeter(
-    const Coord2D &coord, const std::vector<Coord2D> &vertices,
-    const CircumscribedRadius<Coord2D> &c_radius) {
-  if (almost_zero(distance2(coord, c_radius.origin_)))
-    return c_radius.origin_;
-
-  return project_point_to_polygon_perimeter(coord, vertices);
 }
 
 void initialize_tile_vertices_2D(std::vector<Coord2D> &vertices,

@@ -136,8 +136,13 @@ int main() {
                             vertex - parent_tile->c_radius_.origin_);
                         const auto sub_disp = construct_displacement(
                             vertex - subtile->c_radius_.origin_);
-                        assert(almost_equal(subtile->c_radius_.radius2_,
-                                            sub_disp.distance2_));
+                        // Obtuse triangle tiles hold their apex inside
+                        // their smallest enclosing disk, not on its boundary;
+                        // the other vertices lie on the tile circle
+                        assert(subtile->shape_ == TILE_SHAPE::TRIANGLE
+                                   ? subtile->c_radius_.disp_in_radius(sub_disp)
+                                   : almost_equal(subtile->c_radius_.radius2_,
+                                                  sub_disp.distance2_));
                         assert(parent_tile->c_radius_.disp_in_radius(par_disp));
                         assert(parent_tile->coord_in_tile(vertex));
                         assert(subtile->coord_in_tile(vertex));

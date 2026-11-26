@@ -24,13 +24,13 @@
 #define COORDINATE_GEOMETRY_H
 
 #include <array>
+#include <bit>
 #include <cassert>
 #include <cmath>
 #include <concepts>
 #include <iterator>
 #include <limits>
 #include <span>
-#include <tuple>
 #include <type_traits>
 #include <vector>
 
@@ -378,26 +378,21 @@ inline Coord3D circumscribed_center(const Coord3D &a, const Coord3D &b,
 }
 
 // The vertices ABC with AB the base (the hypotenuse of a right triangle, the
-// base of an isosceles one, else the largest edge), the edge vectors and
-// squared lengths in that order, the number of equal lengths and the
-// tolerance of edge products (edge_product_tolerance) the lengths were
-// compared with
+// base of an isosceles one, else the largest edge); lengths count as equal
+// within the rounding of edge products (edge_product_tolerance)
 template <Coordinate CoordT>
-std::tuple<vertidx_t, std::array<CoordT, 3>, std::array<CoordT, 3>,
-           std::array<space_t, 3>, space_t>
+std::array<CoordT, 3>
 sort_triangular_vertices(const std::vector<CoordT> &coord_in) {
   assert(coord_in.size() == 3);
 
   vertidx_t A_vix = 0, B_vix = 0, C_vix = 0, equal_lengths = 0;
   space_t largest_length = 0, prev_length = 0, max_coord2 = 0;
 
-  CoordT indexed_vectors[3];
   space_t indexed_lengths[3];
   bool almost_equal_lengths[3] = {false};
   for (vertidx_t vix = 0; vix < 3; ++vix) {
-    indexed_vectors[vix] =
-        coord_in[static_cast<vertidx_t>((vix + 1) % 3)] - coord_in[vix];
-    indexed_lengths[vix] = vector_norm2(indexed_vectors[vix]);
+    indexed_lengths[vix] = distance2(
+        coord_in[static_cast<vertidx_t>((vix + 1) % 3)], coord_in[vix]);
     assert(0 < indexed_lengths[vix]);
     max_coord2 = std::fmax(max_coord2, vector_norm2(coord_in[vix]));
   }
@@ -453,81 +448,7 @@ sort_triangular_vertices(const std::vector<CoordT> &coord_in) {
     C_vix = static_cast<vertidx_t>((B_vix + 1) % 3);
   }
 
-  return std::make_tuple(
-      equal_lengths,
-      std::array<CoordT, 3>{coord_in[A_vix], coord_in[B_vix], coord_in[C_vix]},
-      std::array<CoordT, 3>{indexed_vectors[A_vix], indexed_vectors[B_vix],
-                            indexed_vectors[C_vix]},
-      std::array<space_t, 3>{indexed_lengths[A_vix], indexed_lengths[B_vix],
-                             indexed_lengths[C_vix]},
-      tolerance);
-}
-
-template <Coordinate CoordT>
-CircumscribedRadius<CoordT>
-compute_c_radius(const std::vector<CoordT> &coords) {
-  assert(coords.size() == 3);
-
-  CircumscribedRadius<CoordT> c_radius;
-
-  const auto [equal_lengths, sorted_coords, sorted_vectors, sorted_lengths,
-              tolerance] = sort_triangular_vertices(coords);
-
-  const CoordT base_vertices_add(sorted_coords[0] + sorted_coords[1]);
-
-  if (equal_lengths == 3) {
-    // Implies equilateral triangle, circumscribed center is
-    // a scaled orthogonal projection of apex vertex onto base edge
-    // here apex vertex and base edge are an arbitrary choice
-
-    // With side length a, radius r is equal to a / sqrt( 3 )
-    c_radius.radius2_ = sorted_lengths[0] / 3;
-
-    // With side length a, height h is equal to sqrt( 3 ) * a / 2
-    // projection coefficient of apex vertex onto base edge is r / h == 2 / 3
-    // Using vector combining formula of apex + ( midlepoint of base edge - apex
-    // ) * coefficient we reduce to apex * ( 1 - coefficient ) + ( base edge *
-    // coefficient / 2 ) with coefficient == 2 / 3 we have apex / 3 + base edge
-    // / 3
-    c_radius.origin_ = (sorted_coords[2] / 3) + (base_vertices_add / 3);
-  } else if (std::islessequal(
-                 std::fabs(vector_dot(sorted_vectors[1], sorted_vectors[2])),
-                 tolerance)) {
-    // Right triangle case, circumscribed center is the midpoint of the
-    // hypotenuse hypotenuse == base and radius == | base | / 2. The angle is
-    // right within rounding only (an absolute test would take small acute
-    // triangles for right ones, whose apex then lies outside this disk).
-    c_radius.origin_ = base_vertices_add / 2;
-    c_radius.radius2_ = sorted_lengths[0] / 4;
-  } else if (equal_lengths == 1) {
-    // Plain isosceles case, circumscribed center is
-    // a scaled orthogonal projection of apex vertex onto base edge
-
-    // With base length b and side length a
-    // height h is equal to sqrt( a2 - ( b2 / 4 ) )
-    // => 4 * h2 = 4 * a2 - b2
-    const space_t height2_4 =
-        std::fma(4., sorted_lengths[2], -sorted_lengths[0]);
-
-    // With base height h and side length a
-    // radius r is equal to a2 / ( 2 * h )
-    //  => radius2 = a4 / ( 4 * h2 )
-    c_radius.radius2_ = (sorted_lengths[2] * sorted_lengths[2]) / height2_4;
-
-    // Projection coefficient of apex vertex onto base edge is r / h
-    const space_t projection_coefficient = sorted_lengths[2] / (height2_4 / 2);
-
-    c_radius.origin_ = sorted_coords[2] * (1. - projection_coefficient) +
-                       base_vertices_add * (projection_coefficient / 2);
-  } else {
-    // General triangle: the circumcenter from the Gram system of the edges
-    c_radius.origin_ = circumscribed_center(coords[0], coords[1], coords[2]);
-    c_radius.radius2_ = distance2(c_radius.origin_, sorted_coords[0]);
-  }
-
-  assert(std::isfinite(c_radius.radius2_) && 0 < c_radius.radius2_);
-
-  return c_radius;
+  return {coord_in[A_vix], coord_in[B_vix], coord_in[C_vix]};
 }
 
 template <Coordinate CoordT>
@@ -603,62 +524,82 @@ inline space_t max_difference_norm2(const PointRange &a, const PointRange &b,
 
 // Smallest ball (disk in 2D) holding at most D + 1 points: the smallest of the
 // balls through 1 to D + 1 of them (each with those points on its boundary)
-// that holds the others within leq_test. Degenerate subsets (collinear,
-// coplanar) give no finite center and are skipped; a smaller subset covers
-// them. The radius is the largest distance to the chosen center, so every
+// that holds the others within leq_test. The smallest enclosing ball is unique
+// and determined by at most D + 1 boundary points (Welzl, Smallest enclosing
+// disks (balls and ellipsoids), LNCS 555:359-370, 1991,
+// https://doi.org/10.1007/BFb0038202), so trying every subset finds it. For a
+// triangle it is centered at the midpoint of the longest edge when the
+// triangle is obtuse or right, at the circumcenter otherwise: its center
+// always lies on the triangle, unlike the circumcenter of an obtuse one.
+// Degenerate subsets (collinear, coplanar) give no finite center and are
+// skipped; a smaller subset covers them. The candidates are compared relative
+// to the first point: far from the origin, the rounding of absolute
+// coordinates would otherwise exceed leq_test's tolerance and reject every
+// candidate. The radius is the largest distance to the chosen center, so every
 // point lies in the ball as computed.
 template <Coordinate CoordT, typename PointRange>
 CircumscribedRadius<CoordT> smallest_enclosing_ball(const PointRange &points) {
+  assert(!std::ranges::empty(points));
+  const CoordT base = *std::ranges::begin(points);
   std::array<CoordT, CoordT::D + 1> p{};
   std::size_t n = 0;
   for (const auto &point : points) {
     assert(n < p.size());
-    p[n++] = point;
+    p[n++] = point - base;
   }
   assert(0 < n);
 
+  // Subsets by increasing size. A single point holds no other point. The ball
+  // on a pair as diameter is the smallest ball holding the pair, so once one
+  // holds all points it is the smallest enclosing ball and larger subsets are
+  // skipped (obtuse and right triangles need no circumcenter).
   CircumscribedRadius<CoordT> best{
       .radius2_ = std::numeric_limits<space_t>::infinity(), .origin_ = p[0]};
-  for (unsigned subset = 1; subset < (1U << n); ++subset) {
-    std::array<CoordT, CoordT::D + 1> s{};
-    std::size_t k = 0;
-    for (std::size_t i = 0; i < n; ++i)
-      if (subset & (1U << i))
-        s[k++] = p[i];
+  for (std::size_t size = n == 1 ? 1 : 2;
+       size <= n && !(2 < size && std::isfinite(best.radius2_)); ++size)
+    for (unsigned subset = 1; subset < (1U << n); ++subset) {
+      if (static_cast<std::size_t>(std::popcount(subset)) != size)
+        continue;
 
-    CoordT center;
-    switch (k) {
-    case 1:
-      center = s[0];
-      break;
+      std::array<CoordT, CoordT::D + 1> s{};
+      std::size_t k = 0;
+      for (std::size_t i = 0; i < n; ++i)
+        if (subset & (1U << i))
+          s[k++] = p[i];
 
-    case 2:
-      center = midpoint(s[0], s[1]);
-      break;
+      CoordT center;
+      switch (k) {
+      case 1:
+        center = s[0];
+        break;
 
-    case 3:
-      center = circumscribed_center(s[0], s[1], s[2]);
-      break;
+      case 2:
+        center = midpoint(s[0], s[1]);
+        break;
 
-    default:
-      if constexpr (CoordT::D == 3)
-        center = circumscribed_center(s[0], s[1], s[2], s[3]);
-      break;
+      case 3:
+        center = circumscribed_center(s[0], s[1], s[2]);
+        break;
+
+      default:
+        if constexpr (CoordT::D == 3)
+          center = circumscribed_center(s[0], s[1], s[2], s[3]);
+        break;
+      }
+
+      const space_t radius2 = distance2(center, s[0]);
+      if (!std::isfinite(radius2) || !std::isless(radius2, best.radius2_))
+        continue;
+
+      bool holds_all = true;
+      for (std::size_t i = 0; i < n && holds_all; ++i)
+        holds_all = leq_test(distance2(center, p[i]), radius2);
+      if (holds_all)
+        best = {.radius2_ = radius2, .origin_ = center};
     }
 
-    const space_t radius2 = distance2(center, s[0]);
-    if (!std::isfinite(radius2) || !std::isless(radius2, best.radius2_))
-      continue;
-
-    bool holds_all = true;
-    for (std::size_t i = 0; i < n && holds_all; ++i)
-      holds_all = leq_test(distance2(center, p[i]), radius2);
-    if (holds_all)
-      best = {.radius2_ = radius2, .origin_ = center};
-  }
-
-  best.radius2_ =
-      max_distance2(std::span<const CoordT>(p.data(), n), best.origin_);
+  best.origin_ = base + best.origin_;
+  best.radius2_ = max_distance2(points, best.origin_);
   return best;
 }
 

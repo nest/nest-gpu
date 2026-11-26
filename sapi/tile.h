@@ -199,7 +199,7 @@ Tile<CoordT>::generate_coords_in_tile(const nodeidx_t first_index,
 template <Coordinate CoordT>
 inline CoordT
 Tile<CoordT>::project_point_to_surface(const CoordT &coord) const {
-  return sapi::project_point_to_surface(coord, vertices_, c_radius_, shape_);
+  return sapi::project_point_to_surface(coord, vertices_, shape_);
 }
 
 template <Coordinate CoordT>

@@ -20,12 +20,11 @@
  *
  */
 
-// Scale-aware degeneracy checks. The circumscribed disk of a triangle tile
-// (compute_c_radius) holds its vertices at every size and distance from the
-// origin: small acute triangles are not taken for right ones, nor nearly
-// isosceles ones for isosceles ones. Parallelogram and triangular masks are
-// judged flat by the sine of the angle between their edges, not by the size
-// of their determinant.
+// Scale-aware degeneracy checks. The enclosing disk of a triangle tile
+// (smallest_enclosing_ball) holds its vertices at every size and distance from
+// the origin, also for near-right and nearly isosceles triangles. Parallelogram
+// and triangular masks are judged flat by the sine of the angle between their
+// edges, not by the size of their determinant.
 
 #include <cmath>
 #include <cstdio>
@@ -62,7 +61,7 @@ std::string at(const double scale, const double offset) {
 // triangle far smaller than their ulp)
 void check_disk_holds_triangle(const std::vector<Coord2D> &triangle,
                                const std::string &where) {
-  const auto disk = compute_c_radius(triangle);
+  const auto disk = smallest_enclosing_ball<Coord2D>(triangle);
   const double reach = std::sqrt(disk.radius2_) + exact_filter_margin(disk);
   for (const auto &vertex : triangle)
     require(distance2(vertex, disk.origin_) <= reach * reach,
