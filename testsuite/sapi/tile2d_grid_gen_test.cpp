@@ -17,6 +17,17 @@ constexpr const auto *const rectangle_str = "rectangle";
 constexpr const auto *const triangle_str = "triangle";
 constexpr const auto *const hexagon_str = "hexagon";
 
+// Whether two tile origins are the same lattice point: within a tolerance
+// scaled to the side length and the coordinates. Distinct images are at least
+// a side length apart, and the library and the test may round the same origin
+// differently (FMA contraction at their inlined call sites), so an absolute
+// almost_equal near 0 is too strict.
+bool same_origin(const Coord2D &a, const Coord2D &b,
+                 const space_t side_length) {
+  const space_t tolerance = 1e-12 * (side_length + std::sqrt(vector_norm2(a)));
+  return distance2(a, b) <= tolerance * tolerance;
+}
+
 vertidx_t vertex_matches(const Tile<Coord2D> &source,
                          const Tile<Coord2D> &target) {
   vertidx_t vertex_overlaps = 0;
@@ -98,10 +109,12 @@ void test_grid(TAArray<GFCollection<Coord2D>> &gc_array,
       const bool even_s_row = evenTix(s_row);
       assert(s_pos == gc.compute_index({s_col, s_row}));
       const auto s_tile_pos = tile_grid.positions_.cbegin() + s_pos;
-      assert(s_tile_pos->position_[0] == s_col &&
-             s_tile_pos->position_[1] == s_row &&
-             s_tile_pos->tile_.c_radius_.origin_ ==
-                 gc.shift_origin({s_col, s_row}, {even_s_col, even_s_row}));
+      assert(
+          s_tile_pos->position_[0] == s_col &&
+          s_tile_pos->position_[1] == s_row &&
+          same_origin(s_tile_pos->tile_.c_radius_.origin_,
+                      gc.shift_origin({s_col, s_row}, {even_s_col, even_s_row}),
+                      side_length));
 
       test_images(side_length, tile_rotation, s_tile_pos->tile_,
                   s_tile_pos->position_, tile_shape, gc.grid_origin_,
@@ -133,14 +146,16 @@ void test_grid(TAArray<GFCollection<Coord2D>> &gc_array,
                            s_tile_pos->position_[1] + height_shift * height};
               const auto test_origin = gc.shift_origin(
                   image_pos, {evenTix(image_pos[0]), evenTix(image_pos[1])});
-              found_correct_pos = image_it->c_radius_.origin_ == test_origin;
+              found_correct_pos = same_origin(image_it->c_radius_.origin_,
+                                              test_origin, side_length);
               equivalent_images += found_correct_pos;
             } else {
               const auto test_origin = gc.shift_origin(
                   {s_tile_pos->position_[0] + width_shift * width,
                    s_tile_pos->position_[1] + height_shift * height},
                   {evenTix(image_pos[0]), evenTix(image_pos[1])});
-              equivalent_images += image_it->c_radius_.origin_ == test_origin;
+              equivalent_images += same_origin(image_it->c_radius_.origin_,
+                                               test_origin, side_length);
             }
           }
         }
