@@ -109,6 +109,10 @@ inline OptDisp<CoordT> Mask<CoordT>::coord_in_mask(const CoordT &a,
 // The tile filters below run generic fast acceptance and rejection tests, then
 // defer to the dimension- and shape-aware tests (mask_geometry.h), which are
 // exact up to exact_filter_margin and never reject what the node test accepts.
+// The disk rejects are widened by the same margin: far from the origin the
+// node test and the tile test round coordinates differently, so a node on the
+// mask boundary can sit in a tile whose disk misses the mask disk by a few
+// ulps.
 
 // Last stage of tile_overlap, after its vertex and center tests
 template <Coordinate CoordT>
@@ -130,11 +134,13 @@ template <Coordinate CoordT>
 inline bool Mask<CoordT>::tiles_within_mask_range(const Tile<CoordT> &a,
                                                   const Tile<CoordT> &b) const {
   // The circumscribed circles of A + disk center and B too far apart for the
-  // bounding disk
+  // bounding disk (by more than the margin of the exact tests)
   if (!a.c_radius_
            .coord_in_radius(b.c_radius_.origin_ - bounding_disk_.origin_,
                             std::sqrt(b.c_radius_.radius2_) +
-                                std::sqrt(bounding_disk_.radius2_))
+                                std::sqrt(bounding_disk_.radius2_) +
+                                exact_filter_margin(bounding_disk_, a.c_radius_,
+                                                    b.c_radius_))
            .first)
     return false;
 
@@ -144,7 +150,11 @@ inline bool Mask<CoordT>::tiles_within_mask_range(const Tile<CoordT> &a,
 template <Coordinate CoordT>
 OVERLAP_LEVEL Mask<CoordT>::tile_overlap(const Tile<CoordT> &tile) const {
 
-  if (!bounding_disk_.overlapping_radi(tile.c_radius_).first)
+  if (!bounding_disk_
+           .overlapping_radi(
+               tile.c_radius_,
+               exact_filter_margin(bounding_disk_, tile.c_radius_))
+           .first)
     return OVERLAP_LEVEL::NONE;
 
   bool fully_in_mask = true;

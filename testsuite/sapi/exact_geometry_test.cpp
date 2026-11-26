@@ -148,35 +148,45 @@ Mask<Coord2D> blueprint(const MaskDef &def, const P offset) {
 double extent(const MaskDef &def) { return Oracle::extent(Oracle::shape(def)); }
 
 // The last stage of B2 before Q7.16d, which stands the bounding disk in for
-// the shape, with the anchor accept that now lives in the per-shape tests
+// the shape, with the anchor accept that now lives in the per-shape tests and
+// the exact_filter_margin of the circle filters
 bool conservative_surface(const Mask<Coord2D> &mask,
                           const Tile<Coord2D> &tile) {
   return tile.coord_in_tile(mask.anchor_) ||
          mask.bounding_disk_
              .coord_in_radius(
-                 tile.project_point_to_surface(mask.bounding_disk_.origin_))
+                 tile.project_point_to_surface(mask.bounding_disk_.origin_),
+                 exact_filter_margin(mask.bounding_disk_, tile.c_radius_))
              .first;
 }
 
-// The B1 filters before Q7.16d, which stand the bounding disk in for the shape
+// The B1 filters before Q7.16d, which stand the bounding disk in for the
+// shape, with the exact_filter_margin of the circle filters
 bool conservative_pair(const Mask<Coord2D> &bp, const Tile<Coord2D> &a,
                        const Tile<Coord2D> &b) {
   const auto &disk = bp.bounding_disk_;
+  const double reach = std::sqrt(disk.radius2_) +
+                       exact_filter_margin(disk, a.c_radius_, b.c_radius_);
   if (!a.c_radius_
            .coord_in_radius(b.c_radius_.origin_ - disk.origin_,
-                            std::sqrt(b.c_radius_.radius2_) +
-                                std::sqrt(disk.radius2_))
+                            std::sqrt(b.c_radius_.radius2_) + reach)
            .first)
     return false;
-  return tiles_within_range(a, b, disk.origin_, disk.radius2_);
+  return tiles_within_range(a, b, disk.origin_, reach * reach);
 }
 
 bool conservative_point(const Mask<Coord2D> &bp, const Coord2D &coord,
                         const Tile<Coord2D> &tile) {
   const Coord2D shifted = coord + bp.bounding_disk_.origin_;
+  const double reach =
+      std::sqrt(bp.bounding_disk_.radius2_) +
+      exact_filter_margin(
+          bp.bounding_disk_,
+          CircumscribedRadius<Coord2D>{.radius2_ = 0., .origin_ = coord},
+          tile.c_radius_);
   return tile.coord_in_tile(shifted) ||
          leq_test(distance2(shifted, tile.project_point_to_surface(shifted)),
-                  bp.bounding_disk_.radius2_);
+                  reach * reach);
 }
 
 // B1 accepts a subset of the pairs the conservative filter accepted, and the

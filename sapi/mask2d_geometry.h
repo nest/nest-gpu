@@ -228,7 +228,7 @@ inline Coord2D mask_support(const Mask<Coord2D> &mask,
 // Tile tests per shape, dispatched from mask_geometry.h after the generic fast
 // tests of Mask. A circle equals its bounding disk, so the disk decides it
 // exactly; the other shapes use the exact intersection (GJK) of their support
-// with the tiles, within exact_filter_margin.
+// with the tiles. Both are widened by exact_filter_margin.
 
 // Shared by the convex shapes: a mask holding every vertex of a tile holds
 // the tile
@@ -254,7 +254,7 @@ inline bool anchor_in_tile(const Mask<Coord2D> &mask, const Coord2D &coord,
 }
 
 // Source/target masks: the tile perimeter point closest to the center lies
-// within the radius
+// within the radius, widened by exact_filter_margin
 inline bool circular_mask_meets_tile(const Mask<Coord2D> &mask,
                                      const Tile<Coord2D> &tile) {
   if (anchor_in_tile(mask, tile))
@@ -262,7 +262,8 @@ inline bool circular_mask_meets_tile(const Mask<Coord2D> &mask,
 
   return mask.bounding_disk_
       .coord_in_radius(
-          tile.project_point_to_surface(mask.bounding_disk_.origin_))
+          tile.project_point_to_surface(mask.bounding_disk_.origin_),
+          exact_filter_margin(mask.bounding_disk_, tile.c_radius_))
       .first;
 }
 
@@ -287,8 +288,14 @@ inline bool coord_tile_in_circular_blueprint(const Mask<Coord2D> &mask,
     return true;
 
   const Coord2D center = coord + mask.bounding_disk_.origin_;
+  const space_t reach =
+      std::sqrt(mask.bounding_disk_.radius2_) +
+      exact_filter_margin(
+          mask.bounding_disk_,
+          CircumscribedRadius<Coord2D>{.radius2_ = 0., .origin_ = coord},
+          tile.c_radius_);
   return leq_test(distance2(center, tile.project_point_to_surface(center)),
-                  mask.bounding_disk_.radius2_);
+                  reach * reach);
 }
 
 // The disk test is cheaper than the query and exact for a circle, so other
@@ -302,7 +309,11 @@ inline bool coord_tile_in_blueprint_support(const Mask<Coord2D> &mask,
   const CircumscribedRadius<Coord2D> disk{
       .radius2_ = mask.bounding_disk_.radius2_,
       .origin_ = coord + mask.bounding_disk_.origin_};
-  if (!disk.overlapping_radi(tile.c_radius_).first)
+  const space_t margin = exact_filter_margin(
+      mask.bounding_disk_,
+      CircumscribedRadius<Coord2D>{.radius2_ = 0., .origin_ = coord},
+      tile.c_radius_);
+  if (!disk.overlapping_radi(tile.c_radius_, margin).first)
     return false;
 
   return convex_sets_intersect(
@@ -310,11 +321,7 @@ inline bool coord_tile_in_blueprint_support(const Mask<Coord2D> &mask,
         return coord + mask_support(mask, u);
       },
       [&tile](const Coord2D &u) { return tile.support(u); },
-      coord + mask.bounding_disk_.origin_ - tile.c_radius_.origin_,
-      exact_filter_margin(
-          mask.bounding_disk_,
-          CircumscribedRadius<Coord2D>{.radius2_ = 0., .origin_ = coord},
-          tile.c_radius_));
+      disk.origin_ - tile.c_radius_.origin_, margin);
 }
 
 // Blueprint tile pairs: A' = A + disk center and B lie within the radius of
@@ -322,8 +329,11 @@ inline bool coord_tile_in_blueprint_support(const Mask<Coord2D> &mask,
 inline bool tile_pair_in_circular_blueprint(const Mask<Coord2D> &mask,
                                             const Tile<Coord2D> &a,
                                             const Tile<Coord2D> &b) {
+  const space_t reach =
+      std::sqrt(mask.bounding_disk_.radius2_) +
+      exact_filter_margin(mask.bounding_disk_, a.c_radius_, b.c_radius_);
   return tiles_within_range_2D(a, b, mask.bounding_disk_.origin_,
-                               mask.bounding_disk_.radius2_);
+                               reach * reach);
 }
 
 // The blueprint meets the displacements B - A, whose support is

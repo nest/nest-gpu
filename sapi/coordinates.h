@@ -436,7 +436,8 @@ template <Coordinate CoordT> struct CircumscribedRadius {
 
   OptDisp<CoordT> coord_in_radius(const CoordT &coord, space_t offset) const;
 
-  OptDisp<CoordT> overlapping_radi(const CircumscribedRadius &) const;
+  OptDisp<CoordT> overlapping_radi(const CircumscribedRadius &,
+                                   space_t margin) const;
 
   std::string to_string() const;
 
@@ -498,10 +499,12 @@ CircumscribedRadius<CoordT>::coord_in_radius(const CoordT &coord,
   return od;
 }
 
+// Whether the disks meet, with the reach widened by margin
 template <Coordinate CoordT>
-inline OptDisp<CoordT> CircumscribedRadius<CoordT>::overlapping_radi(
-    const CircumscribedRadius &cr) const {
-  return coord_in_radius(cr.origin_, std::sqrt(cr.radius2_));
+inline OptDisp<CoordT>
+CircumscribedRadius<CoordT>::overlapping_radi(const CircumscribedRadius &cr,
+                                              const space_t margin) const {
+  return coord_in_radius(cr.origin_, std::sqrt(cr.radius2_) + margin);
 }
 
 template <Coordinate CoordT>
