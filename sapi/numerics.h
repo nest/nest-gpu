@@ -64,21 +64,31 @@ constexpr inline bool almost_zero(const space_t x) {
   return (x == 0) || std::islessequal(std::fabs(x), SP_EPSILON);
 }
 
+// Equal up to an absolute floor or up to a relative tolerance times
+// |a| + |b| (equal signs only), the tolerances of sapi_config.h by default.
+// The floor SP_EPSILON compares numbers near zero, but it dominates the
+// relative tolerance for |a| + |b| below about 4e-3, so squared mask sizes
+// below that would compare with a tolerance far wider than their rounding. The
+// node tests use floor 0: their larger operand is a squared mask size bounded
+// away from zero, and the relative tolerance alone keeps them independent of
+// the length scale (and within the margins of the conservative tile filters).
+// Both tolerances are template arguments: every caller knows its tolerances
+// at compile time.
+template <space_t floor = SP_EPSILON, space_t relative = SP_RELATIVE_TOLERANCE>
 constexpr inline bool almost_equal(const space_t a, const space_t b) {
   // Trivial case
   if (a == b)
     return true;
 
-  // Check if the numbers are really close -- needed
-  // when comparing numbers near zero.
   const space_t diff = std::fabs(a - b);
-  if (std::islessequal(diff, SP_EPSILON))
+  if (std::islessequal(diff, floor))
     return true;
 
-  // Relative epsilon difference comparison, only for equal signs
+  // Scaled on the side of diff: 1 / relative is exact for the default (a power
+  // of two), and relative * (|a| + |b|) made the parallelogram and triangle
+  // connection loops 4-7% slower (measured 2026-11-27)
   return std::signbit(a) == std::signbit(b) &&
-         std::islessequal(diff * SP_RELATIVE_EPSILON,
-                          std::fabs(a) + std::fabs(b));
+         std::islessequal(diff * (1 / relative), std::fabs(a) + std::fabs(b));
 }
 
 constexpr inline bool interval_test(const space_t lower_bound,
@@ -88,8 +98,10 @@ constexpr inline bool interval_test(const space_t lower_bound,
          almost_equal(lower_bound, value) || almost_equal(value, upper_bound);
 }
 
+template <space_t floor = SP_EPSILON, space_t relative = SP_RELATIVE_TOLERANCE>
 constexpr inline bool leq_test(const space_t smaller, const space_t bigger) {
-  return std::isless(smaller, bigger) || almost_equal(smaller, bigger);
+  return std::isless(smaller, bigger) ||
+         almost_equal<floor, relative>(smaller, bigger);
 }
 
 // Tolerance of comparisons between products of edge vectors (squared lengths,

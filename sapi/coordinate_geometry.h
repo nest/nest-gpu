@@ -826,15 +826,15 @@ inline bool displacement_in_ellipse(const Coord2D &displacement,
     return true;
 
   case 1:
-    return leq_test(displacement.y_ * displacement.y_, semi_axes.y_);
+    return leq_test<0.>(displacement.y_ * displacement.y_, semi_axes.y_);
 
   case 2:
-    return leq_test(displacement.x_ * displacement.x_, semi_axes.x_);
+    return leq_test<0.>(displacement.x_ * displacement.x_, semi_axes.x_);
 
   default:
-    return leq_test(semi_axes.y_ * displacement.x_ * displacement.x_ +
-                        semi_axes.x_ * displacement.y_ * displacement.y_,
-                    semi_axes.product());
+    return leq_test<0.>(semi_axes.y_ * displacement.x_ * displacement.x_ +
+                            semi_axes.x_ * displacement.y_ * displacement.y_,
+                        semi_axes.product());
   }
 }
 
@@ -847,31 +847,31 @@ inline bool displacement_in_ellipsoid(const Coord3D &displacement,
     return true;
 
   case 1:
-    return leq_test(semi_axes.z_ * displacement.y_ * displacement.y_ +
-                        semi_axes.y_ * displacement.z_ * displacement.z_,
-                    semi_axes.y_ * semi_axes.z_);
+    return leq_test<0.>(semi_axes.z_ * displacement.y_ * displacement.y_ +
+                            semi_axes.y_ * displacement.z_ * displacement.z_,
+                        semi_axes.y_ * semi_axes.z_);
 
   case 2:
-    return leq_test(semi_axes.z_ * displacement.x_ * displacement.x_ +
-                        semi_axes.x_ * displacement.z_ * displacement.z_,
-                    semi_axes.x_ * semi_axes.z_);
+    return leq_test<0.>(semi_axes.z_ * displacement.x_ * displacement.x_ +
+                            semi_axes.x_ * displacement.z_ * displacement.z_,
+                        semi_axes.x_ * semi_axes.z_);
 
   case 4:
-    return leq_test(semi_axes.y_ * displacement.x_ * displacement.x_ +
-                        semi_axes.x_ * displacement.y_ * displacement.y_,
-                    semi_axes.x_ * semi_axes.y_);
+    return leq_test<0.>(semi_axes.y_ * displacement.x_ * displacement.x_ +
+                            semi_axes.x_ * displacement.y_ * displacement.y_,
+                        semi_axes.x_ * semi_axes.y_);
 
   case 3:
-    return leq_test(displacement.z_ * displacement.z_, semi_axes.z_);
+    return leq_test<0.>(displacement.z_ * displacement.z_, semi_axes.z_);
 
   case 5:
-    return leq_test(displacement.y_ * displacement.y_, semi_axes.y_);
+    return leq_test<0.>(displacement.y_ * displacement.y_, semi_axes.y_);
 
   case 6:
-    return leq_test(displacement.x_ * displacement.x_, semi_axes.x_);
+    return leq_test<0.>(displacement.x_ * displacement.x_, semi_axes.x_);
 
   default:
-    return leq_test(
+    return leq_test<0.>(
         semi_axes.y_ * semi_axes.z_ * displacement.x_ * displacement.x_ +
             semi_axes.x_ * semi_axes.z_ * displacement.y_ * displacement.y_ +
             semi_axes.x_ * semi_axes.y_ * displacement.z_ * displacement.z_,

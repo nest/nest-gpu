@@ -29,10 +29,10 @@
 #include "mask2d_geometry.h"
 
 namespace sapi {
-// The size checks below (radii, axes, vector lengths) stay absolute: the node
-// tests compare squared distances with an absolute floor of SP_EPSILON
-// (leq_test), so a mask with a squared size below it would accept nodes far
-// beyond its boundary, relative to its size.
+// The size checks below (radii, axes, vector lengths) stay absolute: they
+// reject squared sizes within SP_EPSILON of zero (almost_zero) as degenerate.
+// Above it the node tests compare squared distances relative to the squared
+// mask size only (leq_test<0.>), so they hold at any length scale.
 void initialize_circular_mask_helpers(Mask<Coord2D> &mask,
                                       const std::vector<space_t> &mask_params) {
   if (mask_params.size() != 1)
@@ -129,7 +129,11 @@ void initialize_parallelogram_mask_helpers(
                 mask.helper_vectors_[2]))
     throw std::invalid_argument("Invalid parallelogram mask vectors");
 
+  // The corners lie on the disk: widened like the triangle's, so the
+  // prefilter of the node test keeps the corner nodes that the cell test
+  // accepts despite the rounding of their displacements
   mask.bounding_disk_.origin_ = mask.anchor_;
+  mask.bounding_disk_.radius2_ *= 1 + 2 * EXACT_FILTER_REL_TOL;
 }
 
 namespace {

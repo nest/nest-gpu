@@ -113,7 +113,7 @@ int main() {
   const CircumscribedRadius<Coord2D> c_radius =
       construct_circumscribed_radius<Coord2D>(construct_coord_2D(0, 0), 1);
   const space_t len =
-      std::sqrt((SP_RELATIVE_EPSILON + 1.) / (SP_RELATIVE_EPSILON - 1.));
+      std::sqrt((1. + SP_RELATIVE_TOLERANCE) / (1. - SP_RELATIVE_TOLERANCE));
   assert(c_radius.coord_in_radius(construct_coord_2D(0.5, 0.5)).first);
   assert(!c_radius.coord_in_radius(construct_coord_2D(1, 1)).first);
   assert(c_radius.coord_in_radius(construct_coord_2D(1, 1), 0.5).first);

@@ -54,13 +54,27 @@ typedef uint64_t
     combined_idx_t; // Type for storing bitwise combination of two 32bit indexes
 
 // Numerics constants
+// The tolerances are multiples of the machine epsilon, each relative to a
+// different scale, in increasing order:
+// - EDGE_PRODUCT_REL_TOL (16 eps) times a geometric scale the caller computes
+//   (edge length times edge length plus distance from the origin): the
+//   rounding of one product of edge vectors, applied as an absolute tolerance
+// - SP_RELATIVE_TOLERANCE (512 eps) times the operands |a| + |b| of
+//   almost_equal: closes comparisons between values computed along different
+//   paths, with the absolute floor SP_EPSILON (2 eps) near zero
+// - EXACT_FILTER_REL_TOL (2^-30, about 4.2e6 eps) times the sizes and
+//   coordinates of the shapes involved: the margin of the conservative
+//   filters, which must exceed the slack of every test they stand in for
+// Merging them would either loosen the rounding tolerances or break the
+// margin's lead over them.
 constexpr static const uint8_t TOLERANCE = 2;
 constexpr static const uint8_t RELATIVE_TOLERANCE = 8;
 inline constexpr space_t SP_PI_180 = std::numbers::pi_v<space_t> / space_t(180);
 inline constexpr space_t SP_EPSILON =
     std::numeric_limits<space_t>::epsilon() * TOLERANCE;
-inline constexpr space_t SP_RELATIVE_EPSILON =
-    space_t(1) / (SP_EPSILON * (1UL << RELATIVE_TOLERANCE));
+// 512 eps, exactly 2^-43
+inline constexpr space_t SP_RELATIVE_TOLERANCE =
+    SP_EPSILON * (1UL << RELATIVE_TOLERANCE);
 // Relative margin by which conservative mask filters (bounding disks, exact
 // tile tests) are widened, and by which the edge-wrap reach limits are
 // lowered: far above the rounding slack of the node-level tests, far below
