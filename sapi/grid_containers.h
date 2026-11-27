@@ -83,6 +83,21 @@ template <Coordinate CoordT> constexpr std::size_t max_tile_images() {
   return images;
 }
 
+// Periodicity of a grid under edge wrap, per axis: the period vector (the
+// displacement of the image one period away, turned with the grid) and the
+// stagger, how far the tiles extend beyond one period along it (half a column
+// or row where rows are offset, as in hexagon grids; 0 otherwise). Driver to
+// pool offsets project into (-(P + stagger), P + stagger) along an axis of
+// period length P. wraps_ is false when the images are not translations by
+// the periods: single-tile triangle and hexagon grids, whose one-tile shift
+// along the axis that sets the parity changes it (their tiles tile the plane
+// by a different lattice), so edge wrap cannot be used on them.
+template <Coordinate CoordT> struct WrapGeometry {
+  std::array<CoordT, CoordT::D> periods_{};
+  std::array<space_t, CoordT::D> staggers_{};
+  bool wraps_ = true;
+};
+
 constexpr inline std::pair<tileidx_t, bool>
 edge_wrapped_shift(const tileidx_t origin, const tileidx_t shift,
                    const tileidx_t upper_edge) {

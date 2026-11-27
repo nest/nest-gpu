@@ -127,6 +127,60 @@ inline Coord2D create_shifted_hexagonal_origin(
     return grid_origin + disp_vector;
 }
 
+// Period vectors along the grid axes, turned with the grid like the origins
+inline WrapGeometry<Coord2D>
+turned_wrap_geometry(const ShiftedOriginCreator<Coord2D> &soc,
+                     const space_t period_x, const space_t period_y,
+                     const space_t stagger_x, const space_t stagger_y) {
+  WrapGeometry<Coord2D> wg{.periods_ = {construct_coord_2D(period_x, 0.),
+                                        construct_coord_2D(0., period_y)},
+                           .staggers_ = {stagger_x, stagger_y}};
+  if (!soc.helper_vectors_.empty())
+    for (auto &period : wg.periods_)
+      period = rotate_displacement(period, soc.helper_vectors_[0]);
+  return wg;
+}
+
+// Rectangles tile the grid's rectangle exactly: no stagger
+inline WrapGeometry<Coord2D>
+rectangular_wrap_geometry(const GridPosition<Coord2D> &grid_dimensions,
+                          const ShiftedOriginCreator<Coord2D> &soc) {
+  return turned_wrap_geometry(soc, soc.helper_scalars_[0] * grid_dimensions[0],
+                              soc.helper_scalars_[1] * grid_dimensions[1], 0.,
+                              0.);
+}
+
+// Two triangles per rectangle (positions 2 i and 2 i + 1 share its origin):
+// the rectangles tile the grid's rectangle exactly, no stagger. The x
+// dimension is even (check_triangular_dimensions) except on a single-tile
+// grid, whose images are no translations by the period (not wrappable).
+inline WrapGeometry<Coord2D>
+triangular_wrap_geometry(const GridPosition<Coord2D> &grid_dimensions,
+                         const ShiftedOriginCreator<Coord2D> &soc) {
+  auto wg =
+      turned_wrap_geometry(soc, soc.helper_scalars_[0] * grid_dimensions[0] / 2,
+                           soc.helper_scalars_[1] * grid_dimensions[1], 0., 0.);
+  wg.wraps_ = evenTix(grid_dimensions[0]);
+  return wg;
+}
+
+// Hexagons of side a: columns sqrt(3) a apart, odd rows offset by half a
+// column, rows 3 a / 2 apart with the hexagons' points reaching a / 2 into the
+// neighboring rows. Along x the offset rows extend half a column beyond the
+// period, along y the outer points half a side. The y dimension is even
+// (check_hexagonal_dimensions) except on a single-tile grid, whose row shift
+// flips the row offset (not wrappable).
+inline WrapGeometry<Coord2D>
+hexagonal_wrap_geometry(const GridPosition<Coord2D> &grid_dimensions,
+                        const ShiftedOriginCreator<Coord2D> &soc) {
+  auto wg =
+      turned_wrap_geometry(soc, soc.helper_scalars_[0] * grid_dimensions[0],
+                           soc.helper_scalars_[2] * grid_dimensions[1],
+                           soc.helper_scalars_[1], soc.helper_scalars_[2] / 3);
+  wg.wraps_ = evenTix(grid_dimensions[1]);
+  return wg;
+}
+
 inline void initialize_rectangular_ctc(CachedTileCreator<Coord2D> &ctc,
                                        const std::vector<space_t> &side_lengths,
                                        const angle_t angular_offset) {

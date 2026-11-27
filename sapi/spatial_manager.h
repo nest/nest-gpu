@@ -230,6 +230,8 @@ protected:
   CreatorRegistry<GridTargetPositionShifts<CoordT>> gsc_registry_;
   CreatorRegistry<ShiftedOriginCreator<CoordT>> soc_registry_;
   TAArray<GFCollection<CoordT>> gc_array_;
+  // Periods and staggers of the grid, for the edge-wrap check of blueprints
+  WrapGeometry<CoordT> wrap_geometry_;
   TAArray<MaskCollection<CoordT>> mc_array_;
   TAArray<ConnectionGenerator> cg_array_;
   TimerRegister *rank_timer_registry_;
@@ -347,6 +349,7 @@ split_t SpatialManager<CoordT>::_initialize_grid_parameters(
         "Too many splits for the tile shape, at most " +
         std::to_string(max_splits<CoordT>(gc.ctc_.shape_)));
 
+  wrap_geometry_ = gc.wrap_geometry();
   gc_array_.clone(gc);
 
   return num_splits;
@@ -595,6 +598,22 @@ SpatialManager<CoordT>::compute_spatial_connections(
 
   _initialize_mask_parameters(mask_parameters);
   _initialize_connection_parameters(connection_parameters);
+
+  // Edge wrap tests the images of each pool tile one period away along every
+  // axis. A blueprint whose closest image of some pair could be two periods
+  // away would silently lose or misplace that pair, so it is rejected here,
+  // before any parallel region and with grid data every rank holds. Source and
+  // target masks select nodes at their own positions, not through images. On
+  // single-tile triangle and hexagon grids the images are no translations by a
+  // period (WrapGeometry::wraps_), so edge wrap is rejected there outright.
+  if (connection_parameters.edge_wrap_ && !wrap_geometry_.wraps_)
+    throw std::invalid_argument("Edge wrap is not available on single-tile "
+                                "triangle and hexagon grids");
+  const auto mask_collection = mc_array_.get_local_thread_item();
+  if (connection_parameters.edge_wrap_ && mask_collection->has_blueprint() &&
+      !mask_collection->blueprint_.within_wrap(wrap_geometry_))
+    throw std::invalid_argument(
+        "Mask blueprint reaches too far for the edge-wrap period of the grid");
 
   ScopedTimer sct(rank_timer_registry_, "spatial_conn_time");
 

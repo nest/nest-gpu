@@ -435,6 +435,31 @@ inline bool tile_pair_in_annular_blueprint(const Mask<Coord2D> &mask,
 
   return tile_pair_in_circular_blueprint(mask, a, b);
 }
+
+// A circle is its bounding disk. Take an image of the pair in the disk that is
+// k >= 2 periods away along an axis (period P, grid spanning P + stagger): its
+// displacement d projects beyond P - stagger. If the center c projects within
+// P / 2 - stagger, then (d - c) projects beyond P / 2, so d - period is in the
+// disk too, and it is shorter (d projects beyond P / 2 as well). Stepping down
+// reaches a tested image (k = +1), which edge wrap then takes as the closest;
+// likewise for k <= -2. Such a centered circle loses no pair at any radius;
+// the radius is still capped below two periods, which covers the centered
+// circles that the offset rows of hexagon grids push past P - stagger. Both
+// limits are lowered by EXACT_FILTER_REL_TOL times the period, like the
+// bounding disk's.
+inline bool circular_blueprint_within_wrap(const Mask<Coord2D> &blueprint,
+                                           const Coord2D &period,
+                                           const space_t stagger) {
+  const space_t length = std::sqrt(vector_norm2(period));
+  const space_t margin = EXACT_FILTER_REL_TOL * length;
+  return bounding_disk_within_wrap(blueprint, period, stagger) ||
+         (std::isless(
+              std::fabs(vector_dot(blueprint.bounding_disk_.origin_, period)) /
+                  length,
+              length / 2 - stagger - margin) &&
+          std::isless(std::sqrt(blueprint.bounding_disk_.radius2_),
+                      2 * length - margin));
+}
 } // namespace sapi
 
 #endif

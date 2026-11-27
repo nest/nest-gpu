@@ -28,6 +28,7 @@
 #include <deque>
 #include <utility>
 
+#include "grid_containers.h"
 #include "mask_geometry.h"
 #include "sapi_forward_declarations.h"
 
@@ -62,6 +63,11 @@ template <Coordinate CoordT> struct Mask {
                                const Tile<CoordT> &b) const;
 
   OVERLAP_LEVEL tile_overlap(const Tile<CoordT> &tile) const;
+
+  // Whether edge wrap, which tests the images one period away, finds the
+  // closest image of every pair this blueprint holds on a grid of the given
+  // periodicity (blueprint_within_wrap along every axis)
+  bool within_wrap(const WrapGeometry<CoordT> &wrap_geometry) const;
 
   std::deque<const Tile<CoordT> *>
   get_overlapping_leaf_sub_tiles(const Tile<CoordT> &tile) const;
@@ -145,6 +151,16 @@ inline bool Mask<CoordT>::tiles_within_mask_range(const Tile<CoordT> &a,
     return false;
 
   return sapi::tile_pair_in_blueprint(*this, a, b);
+}
+
+template <Coordinate CoordT>
+inline bool
+Mask<CoordT>::within_wrap(const WrapGeometry<CoordT> &wrap_geometry) const {
+  for (dim_t axis = 0; axis < CoordT::D; ++axis)
+    if (!blueprint_within_wrap(*this, wrap_geometry.periods_[axis],
+                               wrap_geometry.staggers_[axis]))
+      return false;
+  return true;
 }
 
 template <Coordinate CoordT>

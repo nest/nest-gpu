@@ -49,6 +49,33 @@ inline void initialize_soc(ShiftedOriginCreator<CoordT> &soc,
   }
 }
 
+// Periods and staggers of the grid under edge wrap (WrapGeometry), from the
+// grid dimensions and the shape's origin spacing
+template <Coordinate CoordT>
+inline WrapGeometry<CoordT>
+wrap_geometry(const GridPosition<CoordT> &grid_dimensions,
+              const ShiftedOriginCreator<CoordT> &soc) {
+  if constexpr (std::is_same_v<CoordT, Coord2D>) {
+    switch (soc.shape_) {
+    case TILE_SHAPE::RECTANGLE:
+      return rectangular_wrap_geometry(grid_dimensions, soc);
+
+    case TILE_SHAPE::TRIANGLE:
+      return triangular_wrap_geometry(grid_dimensions, soc);
+
+    case TILE_SHAPE::HEXAGON:
+      return hexagonal_wrap_geometry(grid_dimensions, soc);
+
+    default:
+      assert(false && "Invalid tile shape");
+      return {};
+    }
+  } else {
+    assert(false && "3D implementation not available yet");
+    return {};
+  }
+}
+
 template <Coordinate CoordT>
 inline CoordT
 create_shifted_origin(const CoordT &grid_origin,

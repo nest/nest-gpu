@@ -73,6 +73,7 @@ circle_filter_margin_test.cpp
 degeneracy_checks_test.cpp
 cell_tolerance_test.cpp
 triangle_tile_disk_test.cpp
+mask_reach_test.cpp
 )
 
 set( sapi_tests )
@@ -134,6 +135,7 @@ set( multi_processing_tests
     capi_error_handling_test
     input_validation_test
     tileless_rank_test
+    mask_reach_test
     invalid_kernel_test
     empty_population_test
 )

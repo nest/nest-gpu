@@ -62,9 +62,9 @@ inline constexpr space_t SP_EPSILON =
 inline constexpr space_t SP_RELATIVE_EPSILON =
     space_t(1) / (SP_EPSILON * (1UL << RELATIVE_TOLERANCE));
 // Relative margin by which conservative mask filters (bounding disks, exact
-// tile tests) are widened: far above the rounding slack of the node-level
-// tests, far below any real gap, so a filter never rejects what the node test
-// accepts
+// tile tests) are widened, and by which the edge-wrap reach limits are
+// lowered: far above the rounding slack of the node-level tests, far below
+// any real gap, so a filter never rejects what the node test accepts
 constexpr static const space_t EXACT_FILTER_REL_TOL = 0x1p-30;
 // Relative rounding of products of edge vectors (squared lengths, dot
 // products, determinants) computed from rounded coordinates: a few rounding

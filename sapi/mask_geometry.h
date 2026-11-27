@@ -29,6 +29,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "coordinate_geometry.h"
 #include "coordinates.h"
 #include "enum_store.h"
 #include "sapi_forward_declarations.h"
@@ -272,6 +273,54 @@ inline bool tile_pair_in_blueprint(const Mask<CoordT> &mask,
   } else {
     assert(false && "3D implementation not available yet");
     return true;
+  }
+}
+
+// Edge wrap tests the images of a pool tile shifted by -1, 0 or +1 periods
+// along each axis. Along an axis with period vector `period` (length P), over
+// which the grid spans P + stagger (stagger > 0 where rows are offset, as in
+// hexagon grids), driver-to-pool offsets project into
+// (-(P + stagger), P + stagger), so only displacements projecting beyond
+// P - stagger can need a shift of two or more periods. A blueprint whose
+// bounding disk projects within (-(P - stagger), P - stagger) holds none of
+// them, whatever its shape. The limit is lowered by EXACT_FILTER_REL_TOL times
+// the period, so the rounding of the node tests and of the node coordinates
+// cannot accept an image beyond it.
+template <Coordinate CoordT>
+inline bool bounding_disk_within_wrap(const Mask<CoordT> &blueprint,
+                                      const CoordT &period,
+                                      const space_t stagger) {
+  const space_t length = std::sqrt(vector_norm2(period));
+  return std::isless(
+      std::fabs(vector_dot(blueprint.bounding_disk_.origin_, period)) / length +
+          std::sqrt(blueprint.bounding_disk_.radius2_),
+      length * (1 - EXACT_FILTER_REL_TOL) - stagger);
+}
+
+// Whether the -1, 0, +1 period images along the axis of `period` hold the
+// closest image of every pair the blueprint holds (bounding_disk_within_wrap
+// for every shape; a circle centered closely enough also passes with a radius
+// below two periods)
+template <Coordinate CoordT>
+inline bool blueprint_within_wrap(const Mask<CoordT> &blueprint,
+                                  const CoordT &period, const space_t stagger) {
+  if constexpr (std::is_same_v<CoordT, Coord2D>) {
+    switch (blueprint.shape_) {
+    case MASK_SHAPE::CIRCULAR:
+      return circular_blueprint_within_wrap(blueprint, period, stagger);
+
+    case MASK_SHAPE::ELLIPTICAL:
+    case MASK_SHAPE::PARALLELOGRAM:
+    case MASK_SHAPE::TRIANGULAR:
+    case MASK_SHAPE::ANNULAR:
+      return bounding_disk_within_wrap(blueprint, period, stagger);
+
+    default:
+      assert(false && "Invalid mask shape");
+      return false;
+    }
+  } else {
+    return bounding_disk_within_wrap(blueprint, period, stagger);
   }
 }
 } // namespace sapi

@@ -44,6 +44,8 @@ template <Coordinate CoordT> struct GFCollection {
 
   Tile<CoordT> create_tile(const CoordT &origin,
                            const GridPositionParity<CoordT> &parity) const;
+
+  WrapGeometry<CoordT> wrap_geometry() const;
 };
 
 template <Coordinate CoordT>
@@ -90,6 +92,11 @@ inline CoordT GFCollection<CoordT>::shift_origin(
     const GridPosition<CoordT> &gpos,
     const GridPositionParity<CoordT> &gpa) const {
   return soc_.create_shifted_origin(grid_origin_, gpos, gpa);
+}
+
+template <Coordinate CoordT>
+inline WrapGeometry<CoordT> GFCollection<CoordT>::wrap_geometry() const {
+  return soc_.wrap_geometry(grid_dimensions_);
 }
 
 template <Coordinate CoordT>

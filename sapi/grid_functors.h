@@ -24,6 +24,7 @@
 #define GRID_FUNCTORS_H
 
 #include "gf_geometry.h"
+#include "grid_containers.h"
 #include "sapi_forward_declarations.h"
 
 namespace sapi {
@@ -43,6 +44,9 @@ template <Coordinate CoordT> struct ShiftedOriginCreator {
   CoordT create_shifted_origin(
       const CoordT &grid_origin, const GridPosition<CoordT> &grid_position,
       const GridPositionParity<CoordT> &grid_position_parity) const;
+
+  WrapGeometry<CoordT>
+  wrap_geometry(const GridPosition<CoordT> &grid_dimensions) const;
 };
 
 template <Coordinate CoordT> struct CachedTileCreator {
@@ -83,6 +87,12 @@ inline CoordT ShiftedOriginCreator<CoordT>::create_shifted_origin(
     const GridPositionParity<CoordT> &grid_position_parity) const {
   return sapi::create_shifted_origin(grid_origin, grid_position,
                                      grid_position_parity, *this);
+}
+
+template <Coordinate CoordT>
+inline WrapGeometry<CoordT> ShiftedOriginCreator<CoordT>::wrap_geometry(
+    const GridPosition<CoordT> &grid_dimensions) const {
+  return sapi::wrap_geometry(grid_dimensions, *this);
 }
 
 template <Coordinate CoordT>
