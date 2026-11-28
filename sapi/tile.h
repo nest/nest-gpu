@@ -39,9 +39,9 @@ template <Coordinate CoordT> struct Tile {
   // are built counterclockwise (clockwise turns are rotations, which keep the
   // orientation) and every split keeps its parent's orientation (see
   // split_triangle), so all tiles of a tree go around the same way.
-  std::vector<CoordT> vertices_;
-  std::vector<CoordT> helper_vectors_;
-  std::vector<space_t> helper_scalars_;
+  TileVertices<CoordT> vertices_;
+  TileHelperVectors<CoordT> helper_vectors_;
+  TileHelperScalars<CoordT> helper_scalars_;
 
   // Structures for spliting
   std::vector<Tile> sub_tiles_;
@@ -57,7 +57,7 @@ template <Coordinate CoordT> struct Tile {
        const std::vector<angle_t> &angular_offsets);
 
   Tile(const TILE_SHAPE shape, CircumscribedRadius<CoordT> &&c_radius,
-       std::vector<CoordT> &&vertices) noexcept;
+       const TileVertices<CoordT> &vertices) noexcept;
 
   Tile &operator=(const Tile &) = delete;
   Tile &operator=(Tile &&) noexcept;
@@ -106,9 +106,8 @@ Tile<CoordT>::Tile(const TILE_SHAPE shape, const CoordT &origin,
 template <Coordinate CoordT>
 Tile<CoordT>::Tile(const TILE_SHAPE shape,
                    CircumscribedRadius<CoordT> &&c_radius,
-                   std::vector<CoordT> &&vertices) noexcept
-    : shape_(shape), c_radius_(std::move(c_radius)),
-      vertices_(std::move(vertices)) {}
+                   const TileVertices<CoordT> &vertices) noexcept
+    : shape_(shape), c_radius_(std::move(c_radius)), vertices_(vertices) {}
 
 // An unsplit tile may list itself as its only leaf (split(0, true)), so the
 // self-pointer is retargeted after a move.

@@ -34,6 +34,11 @@
 #include "type_erasure_helpers.h"
 
 namespace sapi {
+// The inline tile storage holds the largest 2D shape: the hexagon, with 6
+// vertices, 6 helper vectors (3 cells of 2 edges) and 2 helper scalars
+static_assert(6 <= MAX_TILE_VERTICES<2> && 6 <= MAX_TILE_HELPER_VECTORS<2> &&
+              2 <= MAX_TILE_HELPER_SCALARS<2>);
+
 angle_t
 validate_tile_parameters_2D(const TILE_SHAPE shape,
                             const std::vector<space_t> &side_lengths,
@@ -79,7 +84,7 @@ validate_tile_parameters_2D(const TILE_SHAPE shape,
   return angular_offsets.empty() ? angle_t(0) : angular_offsets[0];
 }
 
-void initialize_vertices_2D(std::vector<Coord2D> &vertices,
+void initialize_vertices_2D(TileVertices<Coord2D> &vertices,
                             CircumscribedRadius<Coord2D> &c_radius,
                             const std::vector<space_t> &side_lengths,
                             const angle_t angular_offset,
@@ -115,7 +120,7 @@ void initialize_vertices_2D(std::vector<Coord2D> &vertices,
   assert(0 < c_radius.radius2_);
 }
 
-void initialize_hexagon_vertices(std::vector<Coord2D> &vertices,
+void initialize_hexagon_vertices(TileVertices<Coord2D> &vertices,
                                  CircumscribedRadius<Coord2D> &c_radius,
                                  const space_t side_length,
                                  const angle_t angular_offset) {
@@ -139,9 +144,9 @@ void initialize_hexagon_vertices(std::vector<Coord2D> &vertices,
 // vertex 2 - vertex 1): the point test never reads it, and the stored vertex
 // 3, which support() and the projections use, differs from it only by
 // rounding, far below the filter margins.
-void initialize_helpers_2D(std::vector<Coord2D> &helper_vectors,
-                           std::vector<space_t> &helper_scalars,
-                           const std::vector<Coord2D> &vertices) {
+void initialize_helpers_2D(TileHelperVectors<Coord2D> &helper_vectors,
+                           TileHelperScalars<Coord2D> &helper_scalars,
+                           const TileVertices<Coord2D> &vertices) {
   assert((vertices.size() == 3 || vertices.size() == 4) &&
          helper_vectors.empty() && helper_scalars.empty());
 
@@ -156,9 +161,9 @@ void initialize_helpers_2D(std::vector<Coord2D> &helper_vectors,
   assert(helper_scalars[0] != 0);
 }
 
-void initialize_hexagon_helpers(std::vector<Coord2D> &helper_vectors,
-                                std::vector<space_t> &helper_scalars,
-                                const std::vector<Coord2D> &vertices) {
+void initialize_hexagon_helpers(TileHelperVectors<Coord2D> &helper_vectors,
+                                TileHelperScalars<Coord2D> &helper_scalars,
+                                const TileVertices<Coord2D> &vertices) {
   assert(vertices.size() == 6 && helper_vectors.empty() &&
          helper_scalars.empty());
 
@@ -215,7 +220,7 @@ bool prepare_sub_tile(Tile<Coord2D> &sub_tile,
 // get_possible_sub_tile_branches). prefix carries the digits above this split.
 void split_rectangle(std::vector<Tile<Coord2D>> &sub_tiles,
                      std::vector<const Tile<Coord2D> *> &leaf_tiles,
-                     const std::vector<Coord2D> &vertices,
+                     const TileVertices<Coord2D> &vertices,
                      const CircumscribedRadius<Coord2D> &c_radius,
                      const tileidx_t prefix, const split_t splits,
                      const bool generate_total_leaves_vector) {
@@ -238,8 +243,9 @@ void split_rectangle(std::vector<Tile<Coord2D>> &sub_tiles,
         TILE_SHAPE::RECTANGLE,
         construct_circumscribed_radius(
             midpoint(c_radius.origin_, vertices[partition]), radius2),
-        std::vector<Coord2D>{vertices[partition], midpoints[partition],
-                             c_radius.origin_, midpoints[(partition + 3) % 4]});
+        TileVertices<Coord2D>{vertices[partition], midpoints[partition],
+                              c_radius.origin_,
+                              midpoints[(partition + 3) % 4]});
   }
 
 #pragma omp taskloop num_tasks(strict : 4)                                     \
@@ -260,7 +266,7 @@ void split_rectangle(std::vector<Tile<Coord2D>> &sub_tiles,
 
 void split_triangle(std::vector<Tile<Coord2D>> &sub_tiles,
                     std::vector<const Tile<Coord2D> *> &leaf_tiles,
-                    const std::vector<Coord2D> &vertices,
+                    const TileVertices<Coord2D> &vertices,
                     const tileidx_t prefix, const split_t splits,
                     const bool generate_total_leaves_vector) {
   assert(0 < splits && sub_tiles.empty() && 0 <= prefix &&
@@ -292,15 +298,15 @@ void split_triangle(std::vector<Tile<Coord2D>> &sub_tiles,
   // Each half gets its smallest enclosing disk, whose center lies on the
   // half (halves of non-square rectangles and of hexagon sectors are obtuse
   // at every other level, and their circumcenters lie outside them)
-  std::vector<Coord2D> left = {sorted_coords[2], sorted_coords[0], coordD};
+  const TileVertices<Coord2D> left = {sorted_coords[2], sorted_coords[0],
+                                      coordD};
   sub_tiles.emplace_back(TILE_SHAPE::TRIANGLE,
-                         smallest_enclosing_ball<Coord2D>(left),
-                         std::move(left));
+                         smallest_enclosing_ball<Coord2D>(left), left);
 
-  std::vector<Coord2D> right = {sorted_coords[2], coordD, sorted_coords[1]};
+  const TileVertices<Coord2D> right = {sorted_coords[2], coordD,
+                                       sorted_coords[1]};
   sub_tiles.emplace_back(TILE_SHAPE::TRIANGLE,
-                         smallest_enclosing_ball<Coord2D>(right),
-                         std::move(right));
+                         smallest_enclosing_ball<Coord2D>(right), right);
   // Both halves keep the parent's orientation
   assert((0 < orientation(sub_tiles[0].vertices_[0], sub_tiles[0].vertices_[1],
                           sub_tiles[0].vertices_[2])) ==
@@ -326,7 +332,7 @@ void split_triangle(std::vector<Tile<Coord2D>> &sub_tiles,
 
 void split_hexagon(std::vector<Tile<Coord2D>> &sub_tiles,
                    std::vector<const Tile<Coord2D> *> &leaf_tiles,
-                   const std::vector<Coord2D> &vertices,
+                   const TileVertices<Coord2D> &vertices,
                    const CircumscribedRadius<Coord2D> &c_radius,
                    const tileidx_t prefix, const split_t splits,
                    const bool generate_total_leaves_vector) {
@@ -348,8 +354,8 @@ void split_hexagon(std::vector<Tile<Coord2D>> &sub_tiles,
             (c_radius.origin_ / 3) +
                 ((vertices[partition] + vertices[next_partition]) / 3),
             radius2),
-        std::vector<Coord2D>{c_radius.origin_, vertices[partition],
-                             vertices[next_partition]});
+        TileVertices<Coord2D>{c_radius.origin_, vertices[partition],
+                              vertices[next_partition]});
   }
 
 #pragma omp taskloop num_tasks(strict : 3)                                     \
@@ -369,9 +375,9 @@ void split_hexagon(std::vector<Tile<Coord2D>> &sub_tiles,
 
 bool coord_in_rectangle(const Coord2D &coord,
                         const CircumscribedRadius<Coord2D> &c_radius,
-                        const std::vector<Coord2D> &vertices,
-                        const std::vector<Coord2D> &helper_vectors,
-                        const std::vector<space_t> &helper_scalars) {
+                        const TileVertices<Coord2D> &vertices,
+                        const TileHelperVectors<Coord2D> &helper_vectors,
+                        const TileHelperScalars<Coord2D> &helper_scalars) {
   if (!c_radius.coord_in_radius(coord).first)
     return false;
 
@@ -383,9 +389,9 @@ bool coord_in_rectangle(const Coord2D &coord,
 
 bool coord_in_triangle(const Coord2D &coord,
                        const CircumscribedRadius<Coord2D> &c_radius,
-                       const std::vector<Coord2D> &vertices,
-                       const std::vector<Coord2D> &helper_vectors,
-                       const std::vector<space_t> &helper_scalars) {
+                       const TileVertices<Coord2D> &vertices,
+                       const TileHelperVectors<Coord2D> &helper_vectors,
+                       const TileHelperScalars<Coord2D> &helper_scalars) {
   if (!c_radius.coord_in_radius(coord).first)
     return false;
 
@@ -397,9 +403,9 @@ bool coord_in_triangle(const Coord2D &coord,
 
 bool coord_in_hexagon(const Coord2D &coord,
                       const CircumscribedRadius<Coord2D> &c_radius,
-                      const std::vector<Coord2D> &vertices,
-                      const std::vector<Coord2D> &helper_vectors,
-                      const std::vector<space_t> &helper_scalars) {
+                      const TileVertices<Coord2D> &vertices,
+                      const TileHelperVectors<Coord2D> &helper_vectors,
+                      const TileHelperScalars<Coord2D> &helper_scalars) {
   if (!c_radius.coord_in_radius(coord).first)
     return false;
 
@@ -422,8 +428,8 @@ bool coord_in_hexagon(const Coord2D &coord,
 std::vector<std::pair<nodeidx_t, Coord2D>>
 generate_coords_in_rectangle(const nodeidx_t first_index,
                              const nodeidx_t coord_count, AnyRNG &rng,
-                             const std::vector<Coord2D> &vertices,
-                             const std::vector<Coord2D> &helper_vectors) {
+                             const TileVertices<Coord2D> &vertices,
+                             const TileHelperVectors<Coord2D> &helper_vectors) {
   assert(0 <= first_index && 0 < coord_count);
   std::vector<std::pair<nodeidx_t, Coord2D>> vec;
   vec.reserve(static_cast<std::size_t>(coord_count));
@@ -447,7 +453,7 @@ generate_coords_in_rectangle(const nodeidx_t first_index,
 std::vector<std::pair<nodeidx_t, Coord2D>>
 generate_coords_in_triangle(const nodeidx_t first_index,
                             const nodeidx_t coord_count, AnyRNG &rng,
-                            const std::vector<Coord2D> &vertices) {
+                            const TileVertices<Coord2D> &vertices) {
   assert(0 <= first_index && 0 < coord_count);
   std::vector<std::pair<nodeidx_t, Coord2D>> vec;
   vec.reserve(static_cast<std::size_t>(coord_count));
@@ -474,7 +480,7 @@ generate_coords_in_triangle(const nodeidx_t first_index,
 std::vector<std::pair<nodeidx_t, Coord2D>>
 generate_coords_in_hexagon(const nodeidx_t first_index,
                            const nodeidx_t coord_count, AnyRNG &rng,
-                           const std::vector<Coord2D> &vertices,
+                           const TileVertices<Coord2D> &vertices,
                            const CircumscribedRadius<Coord2D> &c_radius) {
   assert(0 <= first_index && 0 < coord_count);
   std::vector<std::pair<nodeidx_t, Coord2D>> vec;
@@ -505,7 +511,7 @@ generate_coords_in_hexagon(const nodeidx_t first_index,
   return vec;
 }
 
-void initialize_tile_vertices_2D(std::vector<Coord2D> &vertices,
+void initialize_tile_vertices_2D(TileVertices<Coord2D> &vertices,
                                  CircumscribedRadius<Coord2D> &c_radius,
                                  const std::vector<space_t> &side_lengths,
                                  const std::vector<angle_t> &angular_offsets,
@@ -646,9 +652,9 @@ bool tiles_within_range_2D(const Tile<Coord2D> &a, const Tile<Coord2D> &b,
 // points always includes a vertex, so the minimum over both directions is the
 // polygon distance. 2D only: in 3D the closest points of two polytopes can
 // both lie inside edges, so a 3D range test needs a different method.
-space_t min_vertex_edge_distance2_2D(const std::vector<Coord2D> &from,
+space_t min_vertex_edge_distance2_2D(const TileVertices<Coord2D> &from,
                                      const Coord2D &shift,
-                                     const std::vector<Coord2D> &to) {
+                                     const TileVertices<Coord2D> &to) {
   space_t min_d2 = std::numeric_limits<space_t>::max();
   for (const auto &vertex : from) {
     const Coord2D shifted = vertex + shift;
@@ -661,8 +667,8 @@ space_t min_vertex_edge_distance2_2D(const std::vector<Coord2D> &from,
 
 // Whether an edge of `a` translated by `shift` properly crosses an edge of `b`
 // (strict orientation signs: touching contacts are not crossings)
-bool edges_cross_2D(const std::vector<Coord2D> &a, const Coord2D &shift,
-                    const std::vector<Coord2D> &b) {
+bool edges_cross_2D(const TileVertices<Coord2D> &a, const Coord2D &shift,
+                    const TileVertices<Coord2D> &b) {
   const vertidx_t a_count = static_cast<vertidx_t>(a.size());
   const vertidx_t b_count = static_cast<vertidx_t>(b.size());
   for (vertidx_t i = 0; i < a_count; ++i) {

@@ -42,7 +42,7 @@ namespace sapi {
 // and 3D branches assert instead of throwing.
 template <Coordinate CoordT>
 inline void initialize_tile_vertices(
-    std::vector<CoordT> &vertices, CircumscribedRadius<CoordT> &c_radius,
+    TileVertices<CoordT> &vertices, CircumscribedRadius<CoordT> &c_radius,
     const std::vector<space_t> &side_lengths,
     const std::vector<angle_t> &angular_offsets, const TILE_SHAPE shape) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
@@ -54,9 +54,9 @@ inline void initialize_tile_vertices(
 }
 
 template <Coordinate CoordT>
-inline void initialize_tile_helpers(std::vector<CoordT> &helper_vectors,
-                                    std::vector<space_t> &helper_scalars,
-                                    const std::vector<CoordT> &vertices,
+inline void initialize_tile_helpers(TileHelperVectors<CoordT> &helper_vectors,
+                                    TileHelperScalars<CoordT> &helper_scalars,
+                                    const TileVertices<CoordT> &vertices,
                                     const TILE_SHAPE shape) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (shape) {
@@ -90,7 +90,7 @@ template <Coordinate CoordT>
 inline void
 split_tile(std::vector<Tile<CoordT>> &sub_tiles,
            std::vector<const Tile<CoordT> *> &leaf_tiles,
-           const std::vector<CoordT> &vertices,
+           const TileVertices<CoordT> &vertices,
            const CircumscribedRadius<CoordT> &c_radius, const split_t splits,
            const bool generate_total_leaves_vector, const TILE_SHAPE shape) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
@@ -127,9 +127,9 @@ split_tile(std::vector<Tile<CoordT>> &sub_tiles,
 template <Coordinate CoordT>
 inline bool coord_in_tile(const CoordT &coord,
                           const CircumscribedRadius<CoordT> &c_radius,
-                          const std::vector<CoordT> &vertices,
-                          const std::vector<CoordT> &helper_vectors,
-                          const std::vector<space_t> &helper_scalars,
+                          const TileVertices<CoordT> &vertices,
+                          const TileHelperVectors<CoordT> &helper_vectors,
+                          const TileHelperScalars<CoordT> &helper_scalars,
                           const TILE_SHAPE shape) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (shape) {
@@ -158,8 +158,8 @@ inline bool coord_in_tile(const CoordT &coord,
 template <Coordinate CoordT>
 inline std::vector<std::pair<nodeidx_t, CoordT>> generate_coords_in_tile(
     const nodeidx_t first_index, const nodeidx_t coord_count, AnyRNG &rng,
-    const std::vector<CoordT> &vertices,
-    const std::vector<CoordT> &helper_vectors,
+    const TileVertices<CoordT> &vertices,
+    const TileHelperVectors<CoordT> &helper_vectors,
     const CircumscribedRadius<CoordT> &c_radius, const TILE_SHAPE shape) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (shape) {
@@ -187,7 +187,7 @@ inline std::vector<std::pair<nodeidx_t, CoordT>> generate_coords_in_tile(
 
 template <Coordinate CoordT>
 inline CoordT project_point_to_surface(const CoordT &coord,
-                                       const std::vector<CoordT> &vertices,
+                                       const TileVertices<CoordT> &vertices,
                                        const TILE_SHAPE shape) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (shape) {

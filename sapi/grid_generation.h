@@ -37,7 +37,8 @@
 namespace sapi {
 // Forward definition to link with coordinate_geometry.h
 template <Coordinate CoordT>
-std::pair<CoordT, CoordT> minmax_vertices(const std::vector<CoordT> &coord_vec);
+std::pair<CoordT, CoordT>
+minmax_vertices(const TileVertices<CoordT> &coord_vec);
 
 // Forward definition to link with bounding_box.h
 template <Coordinate CoordT>

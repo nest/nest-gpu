@@ -145,11 +145,12 @@ std::vector<Coord2D> to_coords(const std::vector<P> &points) {
 void test_tile_support(const std::vector<NamedTile> &catalog) {
   for (const auto &nt : catalog) {
     const auto &tile = *nt.tile;
-    std::vector<Coord2D> reversed(tile.vertices_.rbegin(),
-                                  tile.vertices_.rend());
+    TileVertices<Coord2D> reversed;
+    for (auto it = tile.vertices_.rbegin(); it != tile.vertices_.rend(); ++it)
+      reversed.push_back(*it);
     const Tile<Coord2D> mirror(TILE_SHAPE(tile.shape_),
                                CircumscribedRadius<Coord2D>(tile.c_radius_),
-                               std::move(reversed));
+                               reversed);
     const auto samples = sample_region(polygon(tile), 6, 24);
     const double scale =
         std::sqrt(tile.c_radius_.radius2_) + norm(from(tile.c_radius_.origin_));

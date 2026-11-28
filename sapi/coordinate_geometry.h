@@ -391,7 +391,7 @@ inline Coord3D circumscribed_center(const Coord3D &a, const Coord3D &b,
 // within the rounding of edge products (edge_product_tolerance)
 template <Coordinate CoordT>
 std::array<CoordT, 3>
-sort_triangular_vertices(const std::vector<CoordT> &coord_in) {
+sort_triangular_vertices(const TileVertices<CoordT> &coord_in) {
   assert(coord_in.size() == 3);
 
   vertidx_t A_vix = 0, B_vix = 0, C_vix = 0, equal_lengths = 0;
@@ -496,7 +496,7 @@ template <Coordinate CoordT> inline std::pair<CoordT, CoordT> minmax_coords() {
 
 template <Coordinate CoordT>
 std::pair<CoordT, CoordT>
-minmax_vertices(const std::vector<CoordT> &coord_vec) {
+minmax_vertices(const TileVertices<CoordT> &coord_vec) {
   assert(1 < coord_vec.size());
 
   auto min_max = minmax_coords<CoordT>();

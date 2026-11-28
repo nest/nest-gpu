@@ -43,81 +43,81 @@ validate_tile_parameters_2D(const TILE_SHAPE shape,
                             const std::vector<space_t> &side_lengths,
                             const std::vector<angle_t> &angular_offsets);
 
-void initialize_vertices_2D(std::vector<Coord2D> &vertices,
+void initialize_vertices_2D(TileVertices<Coord2D> &vertices,
                             CircumscribedRadius<Coord2D> &c_radius,
                             const std::vector<space_t> &side_lengths,
                             const angle_t angular_offset,
                             const bool triangular_vertices);
 
-void initialize_hexagon_vertices(std::vector<Coord2D> &vertices,
+void initialize_hexagon_vertices(TileVertices<Coord2D> &vertices,
                                  CircumscribedRadius<Coord2D> &c_radius,
                                  const space_t side_length,
                                  const angle_t angular_offset);
 
-void initialize_helpers_2D(std::vector<Coord2D> &helper_vectors,
-                           std::vector<space_t> &helper_scalars,
-                           const std::vector<Coord2D> &vertices);
+void initialize_helpers_2D(TileHelperVectors<Coord2D> &helper_vectors,
+                           TileHelperScalars<Coord2D> &helper_scalars,
+                           const TileVertices<Coord2D> &vertices);
 
-void initialize_hexagon_helpers(std::vector<Coord2D> &helper_vectors,
-                                std::vector<space_t> &helper_scalars,
-                                const std::vector<Coord2D> &vertices);
+void initialize_hexagon_helpers(TileHelperVectors<Coord2D> &helper_vectors,
+                                TileHelperScalars<Coord2D> &helper_scalars,
+                                const TileVertices<Coord2D> &vertices);
 
 void split_rectangle(std::vector<Tile<Coord2D>> &sub_tiles,
                      std::vector<const Tile<Coord2D> *> &leaf_tiles,
-                     const std::vector<Coord2D> &vertices,
+                     const TileVertices<Coord2D> &vertices,
                      const CircumscribedRadius<Coord2D> &c_radius,
                      const tileidx_t prefix, const split_t splits,
                      const bool generate_total_leaves_vector);
 
 void split_triangle(std::vector<Tile<Coord2D>> &sub_tiles,
                     std::vector<const Tile<Coord2D> *> &leaf_tiles,
-                    const std::vector<Coord2D> &vertices,
+                    const TileVertices<Coord2D> &vertices,
                     const tileidx_t prefix, const split_t splits,
                     const bool generate_total_leaves_vector);
 
 void split_hexagon(std::vector<Tile<Coord2D>> &sub_tiles,
                    std::vector<const Tile<Coord2D> *> &leaf_tiles,
-                   const std::vector<Coord2D> &vertices,
+                   const TileVertices<Coord2D> &vertices,
                    const CircumscribedRadius<Coord2D> &c_radius,
                    const tileidx_t prefix, const split_t splits,
                    const bool generate_total_leaves_vector);
 
 bool coord_in_rectangle(const Coord2D &coord,
                         const CircumscribedRadius<Coord2D> &c_radius,
-                        const std::vector<Coord2D> &vertices,
-                        const std::vector<Coord2D> &helper_vectors,
-                        const std::vector<space_t> &helper_scalars);
+                        const TileVertices<Coord2D> &vertices,
+                        const TileHelperVectors<Coord2D> &helper_vectors,
+                        const TileHelperScalars<Coord2D> &helper_scalars);
 
 bool coord_in_triangle(const Coord2D &coord,
                        const CircumscribedRadius<Coord2D> &c_radius,
-                       const std::vector<Coord2D> &vertices,
-                       const std::vector<Coord2D> &helper_vectors,
-                       const std::vector<space_t> &helper_scalars);
+                       const TileVertices<Coord2D> &vertices,
+                       const TileHelperVectors<Coord2D> &helper_vectors,
+                       const TileHelperScalars<Coord2D> &helper_scalars);
 
 bool coord_in_hexagon(const Coord2D &coord,
                       const CircumscribedRadius<Coord2D> &c_radius,
-                      const std::vector<Coord2D> &vertices,
-                      const std::vector<Coord2D> &helper_vectors,
-                      const std::vector<space_t> &helper_scalars);
+                      const TileVertices<Coord2D> &vertices,
+                      const TileHelperVectors<Coord2D> &helper_vectors,
+                      const TileHelperScalars<Coord2D> &helper_scalars);
 
 std::vector<std::pair<nodeidx_t, Coord2D>>
 generate_coords_in_rectangle(const nodeidx_t first_index,
                              const nodeidx_t coord_count, AnyRNG &rng,
-                             const std::vector<Coord2D> &vertices,
-                             const std::vector<Coord2D> &helper_vectors);
+                             const TileVertices<Coord2D> &vertices,
+                             const TileHelperVectors<Coord2D> &helper_vectors);
 
 std::vector<std::pair<nodeidx_t, Coord2D>>
 generate_coords_in_triangle(const nodeidx_t first_index,
                             const nodeidx_t coord_count, AnyRNG &rng,
-                            const std::vector<Coord2D> &vertices);
+                            const TileVertices<Coord2D> &vertices);
 
 std::vector<std::pair<nodeidx_t, Coord2D>>
 generate_coords_in_hexagon(const nodeidx_t first_index,
                            const nodeidx_t coord_count, AnyRNG &rng,
-                           const std::vector<Coord2D> &vertices,
+                           const TileVertices<Coord2D> &vertices,
                            const CircumscribedRadius<Coord2D> &c_radius);
 
-void initialize_tile_vertices_2D(std::vector<Coord2D> &vertices,
+void initialize_tile_vertices_2D(TileVertices<Coord2D> &vertices,
                                  CircumscribedRadius<Coord2D> &c_radius,
                                  const std::vector<space_t> &side_lengths,
                                  const std::vector<angle_t> &angular_offsets,
@@ -136,12 +136,12 @@ split_t compute_minimal_splits_2D(const double expected_total_nodes,
 bool tiles_within_range_2D(const Tile<Coord2D> &a, const Tile<Coord2D> &b,
                            const Coord2D &offset, const space_t radius2);
 
-space_t min_vertex_edge_distance2_2D(const std::vector<Coord2D> &from,
+space_t min_vertex_edge_distance2_2D(const TileVertices<Coord2D> &from,
                                      const Coord2D &shift,
-                                     const std::vector<Coord2D> &to);
+                                     const TileVertices<Coord2D> &to);
 
-bool edges_cross_2D(const std::vector<Coord2D> &a, const Coord2D &shift,
-                    const std::vector<Coord2D> &b);
+bool edges_cross_2D(const TileVertices<Coord2D> &a, const Coord2D &shift,
+                    const TileVertices<Coord2D> &b);
 } // namespace sapi
 
 #endif

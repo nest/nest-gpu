@@ -24,6 +24,7 @@
 #define SAPI_CONFIG_H
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <numbers>
@@ -89,6 +90,17 @@ constexpr static const space_t EDGE_PRODUCT_REL_TOL =
 // polygons finish in a few iterations, curved shapes converge geometrically;
 // a query that reaches the cap reports an intersection (conservative)
 constexpr static const uint8_t GJK_MAX_ITERATIONS = 64;
+
+// Tile storage constants
+// Capacities of the inline tile storage (InplaceVector) per dimension: the
+// most any tile shape of that dimension uses. 2D: the hexagon has 6 vertices
+// and 6 helper vectors (3 cells of 2 edges); every 2D shape has 2 helper
+// scalars (cell determinant and tolerance). The 3D values are provisional
+// until the 3D tiles fix their layout (a hexagonal prism has 12 vertices).
+template <dim_t D>
+inline constexpr std::size_t MAX_TILE_VERTICES = D == 2 ? 6 : 12;
+template <dim_t D> inline constexpr std::size_t MAX_TILE_HELPER_VECTORS = 6;
+template <dim_t D> inline constexpr std::size_t MAX_TILE_HELPER_SCALARS = 2;
 
 // Grid constants
 // Grid periods a tile is shifted by along each dimension to form its images

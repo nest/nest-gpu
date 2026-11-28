@@ -29,6 +29,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "inplace_vector.h"
 #include "sapi_config.h"
 
 namespace sapi {
@@ -64,6 +65,17 @@ concept Coordinate =
       { C::copy_from_vec(read_space_it) } -> std::same_as<C>;
       { C::bit_copy_from_vec(read_uint_it) } -> std::same_as<C>;
     };
+
+// Inline storage of a tile's vertices and helpers (capacities in
+// sapi_config.h)
+template <Coordinate CoordT>
+using TileVertices = InplaceVector<CoordT, MAX_TILE_VERTICES<CoordT::D>>;
+template <Coordinate CoordT>
+using TileHelperVectors =
+    InplaceVector<CoordT, MAX_TILE_HELPER_VECTORS<CoordT::D>>;
+template <Coordinate CoordT>
+using TileHelperScalars =
+    InplaceVector<space_t, MAX_TILE_HELPER_SCALARS<CoordT::D>>;
 
 // Random engine result types supported by AnyRNG_T
 template <typename RT>
