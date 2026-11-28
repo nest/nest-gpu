@@ -39,9 +39,10 @@ struct ConnectionInfo {
 };
 
 // Hot-path exception to emplace_back(args...): the per-connection loops build
-// the ConnectionInfo here and move it in, which measured about 1.5% faster
-// than forwarding (index, weight, delay) to the deque's in-place aggregate
-// construction
+// the ConnectionInfo here and move it in. Forwarding (index, weight, delay) to
+// the deque's in-place aggregate construction measured about 8% slower on the
+// circle and source/target mask scenarios (medians over four code placements,
+// 2026-11-28)
 inline ConnectionInfo construct_connection_info(const conn_index_t index,
                                                 const conn_param_t weight,
                                                 const conn_param_t delay) {

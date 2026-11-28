@@ -65,21 +65,6 @@ inline count_t draw_connections(AnyRNG &rng, DistributionT &dist,
   }
 }
 
-// Hot-path exception to folding single-use helpers: folded into the image
-// displacement loop, it measured about 1% slower (with the former per-pair
-// loop helper, 2026-11-26)
-template <Coordinate CoordT>
-inline void check_minimal_displacement(OptDisp<CoordT> &&computed_displacement,
-                                       OptDisp<CoordT> &tracked_minimum) {
-  if ((!tracked_minimum.first && computed_displacement.first) ||
-      (computed_displacement.first &&
-       std::isless(computed_displacement.second.distance2_,
-                   tracked_minimum.second.distance2_))) {
-    tracked_minimum.first = true;
-    tracked_minimum.second = computed_displacement.second;
-  }
-}
-
 template <Coordinate CoordT, typename DistributionT,
           bool allow_self_connections, bool allow_multiplicity>
 count_t compute_minimal_displacement(
@@ -106,10 +91,15 @@ count_t compute_minimal_displacement(
   shift_t index = 0;
   OptDisp<CoordT> min_displacement;
   for (const auto &disp : image_displacements)
-    if (0 != (used_displacements & 1 << index++))
-      check_minimal_displacement(
-          mask.coord_in_mask(driver_node.second, pool_node.second + disp),
-          min_displacement);
+    if (0 != (used_displacements & 1 << index++)) {
+      const auto displacement =
+          mask.coord_in_mask(driver_node.second, pool_node.second + disp);
+      if (displacement.first &&
+          (!min_displacement.first ||
+           std::isless(displacement.second.distance2_,
+                       min_displacement.second.distance2_)))
+        min_displacement = displacement;
+    }
 
   if (!min_displacement.first)
     return conn_limit;
@@ -366,10 +356,15 @@ std::size_t generate_fixed_number_connections(
         shift_t index = 0;
         OptDisp<CoordT> min_displacement;
         for (const auto &disp : image_displacements)
-          if (0 != (combination.second.used_displacements_ & 1 << index++))
-            check_minimal_displacement(
-                mask.coord_in_mask(driver_node.second, pool_node.second + disp),
-                min_displacement);
+          if (0 != (combination.second.used_displacements_ & 1 << index++)) {
+            const auto displacement =
+                mask.coord_in_mask(driver_node.second, pool_node.second + disp);
+            if (displacement.first &&
+                (!min_displacement.first ||
+                 std::isless(displacement.second.distance2_,
+                             min_displacement.second.distance2_)))
+              min_displacement = displacement;
+          }
 
         if (!min_displacement.first)
           continue;
