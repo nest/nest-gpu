@@ -616,11 +616,37 @@ CircumscribedRadius<CoordT> smallest_enclosing_ball(const PointRange &points) {
 // Closest point to coord on the perimeter of a convex polygon, the vertices in
 // perimeter order: every edge is projected and the closest result is kept.
 // Each edge is projected from its nearer endpoint (the lower index on ties); a
-// vertex within almost_zero is returned as is. Out of line: it is too large to
-// inline into the translation units of the per-pair loops.
-Coord2D
-project_point_to_polygon_perimeter(const Coord2D &coord,
-                                   const std::span<const Coord2D> &vertices);
+// vertex within almost_zero is returned as is. Any random-access range of
+// Coord2D (tile vertices, test polygons).
+template <typename PointRange>
+Coord2D project_point_to_polygon_perimeter(const Coord2D &coord,
+                                           const PointRange &vertices) {
+  assert(2 < vertices.size());
+  for (const auto &vertex : vertices)
+    if (almost_zero(distance2(coord, vertex)))
+      return vertex;
+
+  Coord2D closest = vertices[0];
+  space_t closest_d2 = std::numeric_limits<space_t>::max();
+  space_t first_d2 = distance2(coord, vertices[0]);
+  for (std::size_t first = 0; first < vertices.size(); ++first) {
+    const std::size_t second = (first + 1) % vertices.size();
+    const space_t second_d2 = distance2(coord, vertices[second]);
+    const bool second_is_base = std::isless(second_d2, first_d2) ||
+                                (second_d2 == first_d2 && second < first);
+    const Coord2D projected = projection_coord<Coord2D, true>(
+        coord, vertices[second_is_base ? second : first],
+        vertices[second_is_base ? first : second]);
+    const space_t d2 = distance2(coord, projected);
+    if (std::isless(d2, closest_d2)) {
+      closest_d2 = d2;
+      closest = projected;
+    }
+    first_d2 = second_d2;
+  }
+
+  return closest;
+}
 
 // Squared distance from a point to a convex polygon (0 inside or on it), the
 // vertices in perimeter order of either orientation. A point is inside when it
