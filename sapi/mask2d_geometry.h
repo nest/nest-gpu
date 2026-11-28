@@ -57,34 +57,54 @@ void initialize_annular_mask_helpers(Mask<Coord2D> &mask,
 // without shared helper layers, which pushed the dispatch over GCC's inlining
 // limit when the loop was a separate function (about 30% slower connection
 // generation, measured 2026-11-25); not re-measured since the loops were
-// folded into their callers.
+// folded into their callers. The one exception, placed_displacement, is a
+// single expression chosen at compile time: the per-pair loops compile to the
+// same code as with the expression written out (checked 2026-11-28).
 
 // The squared distances compare with floor 0 (leq_test<0.>): only relative
 // to the squared mask size, at any length scale. The one-node forms (source
-// and target masks, tile vertices) are the pair forms with a zero offset.
+// and target masks, tile vertices) are the pair forms with placed = false: the
+// mask stays at its anchor and the source a is unused, so they pass the node
+// itself, a reference that constructs nothing. A zero source would cost an
+// addition per coordinate (0. + x does not fold, for the sign of zero).
+
+// Displacement of b from point of the mask placed at a (b - (a + point)), or
+// from point of the mask left in place (b - point)
+template <bool placed>
+inline Coord2D placed_displacement(const Coord2D &a, const Coord2D &b,
+                                   const Coord2D &point) {
+  if constexpr (placed)
+    return b - (a + point);
+  else
+    return b - point;
+}
 
 // Centered shapes (circle, ellipse, parallelogram): the bounding disk is
 // centered on the anchor, so the disk displacement is the anchor displacement.
 // The ellipse stores the (cos, sin) of its rotation and turns clockwise like
 // the tiles: inverse_rotate_displacement maps displacements into the frame of
 // its axes.
+template <bool placed = true>
 inline OptDisp<Coord2D> coord_in_circular_mask(const Coord2D &a,
                                                const Coord2D &b,
                                                const Mask<Coord2D> &mask) {
-  OptDisp<Coord2D> od(false, construct_displacement(b - (a + mask.anchor_)));
+  OptDisp<Coord2D> od(false, construct_displacement(placed_displacement<placed>(
+                                 a, b, mask.anchor_)));
   od.first = leq_test<0.>(od.second.distance2_, mask.bounding_disk_.radius2_);
   return od;
 }
 
 inline OptDisp<Coord2D> coord_in_circular_mask(const Coord2D &coord,
                                                const Mask<Coord2D> &mask) {
-  return coord_in_circular_mask(Coord2D(), coord, mask);
+  return coord_in_circular_mask<false>(coord, coord, mask);
 }
 
+template <bool placed = true>
 inline OptDisp<Coord2D> coord_in_elliptical_mask(const Coord2D &a,
                                                  const Coord2D &b,
                                                  const Mask<Coord2D> &mask) {
-  OptDisp<Coord2D> od(false, construct_displacement(b - (a + mask.anchor_)));
+  OptDisp<Coord2D> od(false, construct_displacement(placed_displacement<placed>(
+                                 a, b, mask.anchor_)));
   if (leq_test<0.>(od.second.distance2_, mask.bounding_disk_.radius2_))
     od.first = displacement_in_ellipse(
         1 < mask.helper_vectors_.size()
@@ -97,13 +117,15 @@ inline OptDisp<Coord2D> coord_in_elliptical_mask(const Coord2D &a,
 
 inline OptDisp<Coord2D> coord_in_elliptical_mask(const Coord2D &coord,
                                                  const Mask<Coord2D> &mask) {
-  return coord_in_elliptical_mask(Coord2D(), coord, mask);
+  return coord_in_elliptical_mask<false>(coord, coord, mask);
 }
 
+template <bool placed = true>
 inline OptDisp<Coord2D> coord_in_parallelogram_mask(const Coord2D &a,
                                                     const Coord2D &b,
                                                     const Mask<Coord2D> &mask) {
-  OptDisp<Coord2D> od(false, construct_displacement(b - (a + mask.anchor_)));
+  OptDisp<Coord2D> od(false, construct_displacement(placed_displacement<placed>(
+                                 a, b, mask.anchor_)));
   if (leq_test<0.>(od.second.distance2_, mask.bounding_disk_.radius2_))
     od.first = algebraic_projection_comparison<false>(
         od.second.displacement_ + mask.helper_vectors_[0],
@@ -115,17 +137,20 @@ inline OptDisp<Coord2D> coord_in_parallelogram_mask(const Coord2D &a,
 
 inline OptDisp<Coord2D> coord_in_parallelogram_mask(const Coord2D &coord,
                                                     const Mask<Coord2D> &mask) {
-  return coord_in_parallelogram_mask(Coord2D(), coord, mask);
+  return coord_in_parallelogram_mask<false>(coord, coord, mask);
 }
 
 // The triangle is defined relative to its anchor vertex while its bounding
 // disk is centered on the triangle: the prefilter uses the disk, the exact test
 // and the returned displacement use the anchor
+template <bool placed = true>
 inline OptDisp<Coord2D> coord_in_triangular_mask(const Coord2D &a,
                                                  const Coord2D &b,
                                                  const Mask<Coord2D> &mask) {
-  OptDisp<Coord2D> od(false, construct_displacement(b - (a + mask.anchor_)));
-  if (leq_test<0.>(vector_norm2(b - (a + mask.bounding_disk_.origin_)),
+  OptDisp<Coord2D> od(false, construct_displacement(placed_displacement<placed>(
+                                 a, b, mask.anchor_)));
+  if (leq_test<0.>(vector_norm2(placed_displacement<placed>(
+                       a, b, mask.bounding_disk_.origin_)),
                    mask.bounding_disk_.radius2_))
     od.first = algebraic_projection_comparison<true>(
         od.second.displacement_, mask.helper_vectors_[0],
@@ -137,7 +162,7 @@ inline OptDisp<Coord2D> coord_in_triangular_mask(const Coord2D &a,
 
 inline OptDisp<Coord2D> coord_in_triangular_mask(const Coord2D &coord,
                                                  const Mask<Coord2D> &mask) {
-  return coord_in_triangular_mask(Coord2D(), coord, mask);
+  return coord_in_triangular_mask<false>(coord, coord, mask);
 }
 
 // Annulus: helper_scalars_[0] holds the squared inner radius; the outer
@@ -150,17 +175,19 @@ inline bool displacement_in_annulus(const space_t distance2,
          !(distance2 < mask.helper_scalars_[0]);
 }
 
+template <bool placed = true>
 inline OptDisp<Coord2D> coord_in_annular_mask(const Coord2D &a,
                                               const Coord2D &b,
                                               const Mask<Coord2D> &mask) {
-  OptDisp<Coord2D> od(false, construct_displacement(b - (a + mask.anchor_)));
+  OptDisp<Coord2D> od(false, construct_displacement(placed_displacement<placed>(
+                                 a, b, mask.anchor_)));
   od.first = displacement_in_annulus(od.second.distance2_, mask);
   return od;
 }
 
 inline OptDisp<Coord2D> coord_in_annular_mask(const Coord2D &coord,
                                               const Mask<Coord2D> &mask) {
-  return coord_in_annular_mask(Coord2D(), coord, mask);
+  return coord_in_annular_mask<false>(coord, coord, mask);
 }
 
 // Support point of the ellipse centered at the origin: the axis-aligned
