@@ -78,11 +78,19 @@ Mask<CoordT> construct_mask(const MASK_SHAPE shape,
                             const std::vector<space_t> &mask_origin,
                             const std::vector<space_t> &mask_params,
                             const std::vector<space_t> &mask_offset) {
-  if (!mask_origin.empty() && !std::cmp_equal(mask_origin.size(), CoordT::D))
+  if ((!mask_origin.empty() &&
+       !std::cmp_equal(mask_origin.size(), CoordT::D)) ||
+      !all_finite(mask_origin))
     throw std::invalid_argument("Invalid mask origin vector");
 
-  if (!mask_offset.empty() && !std::cmp_equal(mask_offset.size(), CoordT::D))
+  if ((!mask_offset.empty() &&
+       !std::cmp_equal(mask_offset.size(), CoordT::D)) ||
+      !all_finite(mask_offset))
     throw std::invalid_argument("Invalid mask offset vector");
+
+  // Every shape's parameters are sizes, vectors or angles: finite values only
+  if (!all_finite(mask_params))
+    throw std::invalid_argument("Invalid mask params vector");
 
   Mask<CoordT> m;
   m.shape_ = shape;

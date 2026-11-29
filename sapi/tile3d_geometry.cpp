@@ -183,7 +183,7 @@ validate_tile_parameters_3D(const TILE_SHAPE shape,
   }
 
   for (const auto side : side_lengths)
-    if (almost_zero(side * side) || std::signbit(side))
+    if (!std::isfinite(side) || almost_zero(side * side) || std::signbit(side))
       throw std::invalid_argument("Invalid 3D side length");
 
   if (almost_zero(prism_radius2(shape, prism_dimensions(shape, side_lengths))))

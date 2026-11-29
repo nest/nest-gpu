@@ -23,6 +23,7 @@
 #ifndef NUMERICS_H
 #define NUMERICS_H
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -38,6 +39,14 @@ inline void check_rank_in_range(const vp_t rank, const vp_t num_processes) {
     throw std::invalid_argument("Invalid rank " + std::to_string(rank) +
                                 " for " + std::to_string(num_processes) +
                                 " processes");
+}
+
+// Whether every value of a range of space_t is finite (neither NaN nor
+// infinite): parameter checks reject the others, which would pass the
+// comparisons of the size checks
+template <typename Range> inline bool all_finite(const Range &values) {
+  return std::ranges::all_of(values,
+                             [](const space_t v) { return std::isfinite(v); });
 }
 
 constexpr inline bool positiveTix(const tileidx_t v) { return 0 < v; }

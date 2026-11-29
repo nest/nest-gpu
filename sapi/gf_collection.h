@@ -58,6 +58,7 @@ GFCollection<CoordT> construct_gf_collection(
     const CreatorRegistry<ShiftedOriginCreator<CoordT>> &socr,
     const CreatorRegistry<CachedTileCreator<CoordT>> &ctcr) {
   if (grid_origin.empty() || !std::cmp_equal(grid_origin.size(), CoordT::D) ||
+      !all_finite(grid_origin) ||
       grid_dimensions.size() != grid_origin.size() ||
       !std::ranges::all_of(grid_dimensions, positiveTix))
     throw std::invalid_argument("Invalid grid params for GFCollection");

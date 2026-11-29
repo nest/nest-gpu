@@ -71,6 +71,7 @@ exact_geometry_test.cpp
 convex_intersection_test.cpp
 coordinate3d_test.cpp
 tiles3d_test.cpp
+finite_parameters_test.cpp
 convex_intersection3d_test.cpp
 circle_filter_margin_test.cpp
 degeneracy_checks_test.cpp

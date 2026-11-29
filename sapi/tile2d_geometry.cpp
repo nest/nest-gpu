@@ -71,7 +71,7 @@ validate_tile_parameters_2D(const TILE_SHAPE shape,
   }
 
   for (const auto side : side_lengths)
-    if (almost_zero(side * side) || std::signbit(side))
+    if (!std::isfinite(side) || almost_zero(side * side) || std::signbit(side))
       throw std::invalid_argument(shape == TILE_SHAPE::HEXAGON
                                       ? "Invalid hexagon side length"
                                       : "Invalid 2D side length");
