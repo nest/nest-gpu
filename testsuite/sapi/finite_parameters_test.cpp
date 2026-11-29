@@ -23,9 +23,10 @@
 // Parameter checks reject NaN and infinite values, which pass the size
 // comparisons (a NaN side is neither almost zero nor negative): 2D and 3D tile
 // side lengths, the grid origin, the mask origin, offset and parameters of
-// every 2D shape. Also the 32-bit Mersenne Twister in the RNG registry:
-// registered, the std::mt19937 sequence (seeded like every SAPI engine),
-// reproducible and usable for node sampling.
+// every 2D shape; inserted positions with such coordinates are in no bounding
+// box (returned as leftovers). Also the 32-bit Mersenne Twister in the RNG
+// registry: registered, the std::mt19937 sequence (seeded like every SAPI
+// engine), reproducible and usable for node sampling.
 
 #include <cmath>
 #include <cstdint>
@@ -137,6 +138,21 @@ void test_mask_parameters() {
     }
 }
 
+// Inserted positions are located through the bounding boxes: a NaN or
+// infinite coordinate is in no box, so it is returned as a leftover
+void test_bounding_box() {
+  const BoundingBox<Coord2D> box(
+      {construct_coord_2D(0.5, -2), construct_coord_2D(2, -0.5)}, 0);
+  require(box.coord_in_box(construct_coord_2D(1, -1)), "inner point rejected");
+  require(box.coord_in_box(construct_coord_2D(0.5, -0.5)),
+          "corner point rejected");
+  for (const space_t bad : NON_FINITE) {
+    require(!box.coord_in_box(construct_coord_2D(bad, -1)), "x accepted");
+    require(!box.coord_in_box(construct_coord_2D(1, bad)), "y accepted");
+    require(!box.coord_in_box(construct_coord_2D(bad, bad)), "x, y accepted");
+  }
+}
+
 AnyRNG_T<uint32_t> mersenne_twister(const rng_seed_t seed) {
   CreatorRegistry<AnyRNG_T<uint32_t>> registry;
   initialize_rng_registry(registry);
@@ -184,6 +200,7 @@ int main() {
   test_tile_sides();
   test_grid_origin();
   test_mask_parameters();
+  test_bounding_box();
   test_mersenne_twister_32();
   std::printf("finite_parameters_test passed\n");
   return 0;

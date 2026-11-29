@@ -24,6 +24,7 @@
 #define BOUNDING_BOX_H
 
 #include <cassert>
+#include <cmath>
 #include <vector>
 
 #include "coordinates.h"
@@ -102,8 +103,13 @@ BoundingBox<CoordT>::operator=(BoundingBox &&bb) noexcept {
 
 template <Coordinate CoordT>
 inline bool BoundingBox<CoordT>::coord_in_box(const CoordT &coord) const {
+  // A NaN or infinite coordinate is in no box: NaN fails every comparison,
+  // but interval_test's relative tolerance holds between a finite bound and
+  // an infinity of the same sign (inf <= inf), so infinities are excluded here
+  // and inserted positions with them are returned as leftovers
   for (dim_t axis = 0; axis < CoordT::D; ++axis)
-    if (!interval_test(minmax_bounds_.first.component(axis),
+    if (!std::isfinite(coord.component(axis)) ||
+        !interval_test(minmax_bounds_.first.component(axis),
                        coord.component(axis),
                        minmax_bounds_.second.component(axis)))
       return false;
