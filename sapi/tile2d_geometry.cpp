@@ -389,8 +389,8 @@ bool coord_in_rectangle(const Coord2D &coord,
     return false;
 
   // The cell spanned by the edges from vertex 1
-  return displacement_in_cell<false>(
-      coord - vertices[1], CellEdges<Coord2D>(helper_vectors.data(), 2),
+  return algebraic_projection_comparison<false>(
+      coord - vertices[1], helper_vectors[0], helper_vectors[1],
       helper_scalars[0], helper_scalars[1]);
 }
 
@@ -403,8 +403,8 @@ bool coord_in_triangle(const Coord2D &coord,
     return false;
 
   // The simplex spanned by the edges from vertex 1
-  return displacement_in_cell<true>(
-      coord - vertices[1], CellEdges<Coord2D>(helper_vectors.data(), 2),
+  return algebraic_projection_comparison<true>(
+      coord - vertices[1], helper_vectors[0], helper_vectors[1],
       helper_scalars[0], helper_scalars[1]);
 }
 
@@ -421,10 +421,9 @@ bool coord_in_hexagon(const Coord2D &coord,
   vertidx_t rel_vix;
   for (vertidx_t vix = 0; vix < 3; ++vix) {
     rel_vix = 2 * vix;
-    res = displacement_in_cell<false>(
-        coord - vertices[vix],
-        CellEdges<Coord2D>(helper_vectors.data() + rel_vix, 2),
-        helper_scalars[0], helper_scalars[1]);
+    res = algebraic_projection_comparison<false>(
+        coord - vertices[vix], helper_vectors[rel_vix],
+        helper_vectors[rel_vix + 1u], helper_scalars[0], helper_scalars[1]);
     if (res)
       break;
   }
@@ -691,14 +690,15 @@ MinkowskiVertices2D minkowski_difference_2D(const TileVertices<Coord2D> &a,
 } // namespace
 
 // Stage after the circumscribed-circle check of Mask::tiles_within_mask_range:
-// A' = A + offset and B are within the radius of each other iff the offset is
-// within it of B - A, whose distance is exact for every pair of convex
-// polygons (0 when they overlap)
+// A' = A + offset and B are within the radius of each other iff the offset
+// lies in B - A (they overlap) or within the radius of its perimeter, exact for
+// every pair of convex polygons
 bool tiles_within_range_2D(const Tile<Coord2D> &a, const Tile<Coord2D> &b,
                            const Coord2D &offset, const space_t radius2) {
-  return leq_test(
-      convex_polygon_distance2(
-          offset, minkowski_difference_2D(a.vertices_, b.vertices_)),
-      radius2);
+  const auto difference = minkowski_difference_2D(a.vertices_, b.vertices_);
+  return point_in_convex_polygon(offset, difference) ||
+         leq_test(distance2(offset, project_point_to_polygon_perimeter(
+                                        offset, difference)),
+                  radius2);
 }
 } // namespace sapi

@@ -301,9 +301,9 @@ bool coord_in_tile_3D(const Coord3D &coord,
 
   switch (shape) {
   case TILE_SHAPE::BOX:
-    return displacement_in_cell<false>(
-        coord - vertices[1], CellEdges<Coord3D>(helper_vectors.data(), 3),
-        helper_scalars[0], helper_scalars[1]);
+    return algebraic_projection_comparison<false>(
+        coord - vertices[1], helper_vectors[0], helper_vectors[1],
+        helper_vectors[2], helper_scalars[0], helper_scalars[1]);
 
   case TILE_SHAPE::TRIANGULAR_PRISM:
     return algebraic_projection_comparison<false, true>(
@@ -375,20 +375,21 @@ Coord3D project_point_to_prism_surface(const Coord3D &coord,
   const Coord3D displacement = coord - frame.base;
   const Coord2D point = construct_coord_2D(vector_dot(displacement, frame.u),
                                            vector_dot(displacement, frame.v));
+  const bool in_face = point_in_convex_polygon(point, frame.face);
   const space_t z = vector_dot(displacement, axis);
-  const Coord2D wall = project_point_to_polygon_perimeter(point, frame.face);
-
-  const bool in_face = convex_polygon_distance2(point, frame.face) == 0;
   const bool in_slab = 0 <= z && z <= height;
-  Coord2D surface_point = in_face ? point : wall;
-  space_t surface_z = std::clamp(z, space_t(0), height);
-  if (in_face && in_slab) {
-    const space_t cap_distance = std::fmin(z, height - z);
-    if (distance2(point, wall) <= cap_distance * cap_distance)
-      surface_point = wall;
-    else
-      surface_z = z < height - z ? 0 : height;
-  }
+  const Coord2D wall = project_point_to_polygon_perimeter(point, frame.face);
+  const space_t distance_to_wall2 = distance2(point, wall);
+
+  const bool face_and_slab = in_face && in_slab;
+  const space_t cap_distance = std::fmin(z, height - z);
+  const bool close_to_wall_and_slab =
+      std::islessequal(distance_to_wall2, cap_distance * cap_distance);
+  const Coord2D surface_point =
+      !in_face || (face_and_slab && close_to_wall_and_slab) ? wall : point;
+  const space_t surface_z = face_and_slab && !close_to_wall_and_slab
+                                ? z == cap_distance ? 0 : height
+                                : std::clamp(z, space_t(0), height);
 
   return frame.base + frame.u * surface_point.x_ + frame.v * surface_point.y_ +
          axis * surface_z;

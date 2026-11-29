@@ -37,7 +37,7 @@
 //                                   equidistance and the linear systems
 //   smallest_enclosing_ball         containment, diameter and Jung bounds,
 //                                   optimality certificate, perturbations
-//   convex_polygon_distance2, prism_distance2
+//   point_in_convex_polygon, prism_distance2
 //                                   half-planes, clamped edge projections and
 //                                   boundary or surface sampling
 //   projection_coord                orthogonality, collinearity, clamping
@@ -974,7 +974,7 @@ void test_smallest_enclosing_ball_random() {
 }
 
 // ---------------------------------------------------------------------------
-// convex_polygon_distance2, prism_distance2
+// point_in_convex_polygon, prism_distance2
 // ---------------------------------------------------------------------------
 
 double cross2(const V2 &a, const V2 &b) { return a[0] * b[1] - a[1] * b[0]; }
@@ -1066,7 +1066,17 @@ double polygon_distance2_sampled(const V2 &p, const std::vector<V2> &poly,
   return best;
 }
 
-void test_convex_polygon_distance2() {
+// Squared distance from a point to a convex polygon as SAPI's callers compose
+// it: 0 inside (point_in_convex_polygon), else the perimeter projection
+double composed_polygon_distance2(const Coord2D &point,
+                                  const std::vector<Coord2D> &polygon) {
+  return point_in_convex_polygon(point, polygon)
+             ? 0.
+             : distance2(point,
+                         project_point_to_polygon_perimeter(point, polygon));
+}
+
+void test_point_in_convex_polygon() {
   Rng rng(601);
   const int samples = 200;
   for (const auto &base : base_polygons())
@@ -1081,9 +1091,15 @@ void test_convex_polygon_distance2() {
 
       for (int s = 0; s < 60; ++s) {
         const V2 p{uniform(rng, -5, 5), uniform(rng, -5, 5)};
-        const double d2 =
-            convex_polygon_distance2(construct_coord_2D(p[0], p[1]), cpoly);
+        const Coord2D point = construct_coord_2D(p[0], p[1]);
+        const double d2 = composed_polygon_distance2(point, cpoly);
         const double expected = polygon_distance2_oracle(p, poly);
+        // Inside exactly when the oracle's distance is 0 (points within
+        // rounding of the boundary are not decided)
+        if (expected == 0)
+          require(point_in_convex_polygon(point, cpoly), "inside point");
+        else if (1e-12 < expected)
+          require(!point_in_convex_polygon(point, cpoly), "outside point");
         require(std::fabs(d2 - expected) <= 1e-12 * (1 + expected),
                 "polygon distance against the clamped projections");
         if (0 < expected) {
@@ -1101,17 +1117,17 @@ void test_convex_polygon_distance2() {
         centroid = {centroid[0] + poly[i][0] / static_cast<double>(poly.size()),
                     centroid[1] +
                         poly[i][1] / static_cast<double>(poly.size())};
-        require(convex_polygon_distance2(
+        require(composed_polygon_distance2(
                     construct_coord_2D(poly[i][0], poly[i][1]), cpoly) < 1e-15,
                 "vertex at distance 0");
-        require(convex_polygon_distance2(
+        require(composed_polygon_distance2(
                     construct_coord_2D((poly[i][0] + poly[j][0]) / 2,
                                        (poly[i][1] + poly[j][1]) / 2),
                     cpoly) < 1e-15,
                 "edge midpoint at distance 0");
       }
-      require(convex_polygon_distance2(
-                  construct_coord_2D(centroid[0], centroid[1]), cpoly) == 0,
+      require(point_in_convex_polygon(
+                  construct_coord_2D(centroid[0], centroid[1]), cpoly),
               "centroid inside");
     }
 }
@@ -1392,14 +1408,7 @@ void test_cells() {
     const space_t tol3 =
         cell_tolerance<Coord3D>(CellEdges<Coord3D>(e3), Coord3D());
     const Coord3D p = to_c3(random_v3(rng, -3, 3));
-    require(
-        displacement_in_cell<false>(p, CellEdges<Coord3D>(e3), det3, tol3) ==
-                algebraic_projection_comparison<false>(p, e3[0], e3[1], e3[2],
-                                                       det3, tol3) &&
-            displacement_in_cell<true>(p, CellEdges<Coord3D>(e3), det3, tol3) ==
-                algebraic_projection_comparison<true>(p, e3[0], e3[1], e3[2],
-                                                      det3, tol3),
-        "3D cell forwards to the comparison");
+    require(0 < tol3 && std::isfinite(tol3), "3D cell tolerance");
 
     const std::array<Coord2D, 2> e2{construct_coord_2D(e3[0].x_, e3[0].y_),
                                     construct_coord_2D(e3[1].x_, e3[1].y_)};
@@ -1419,11 +1428,11 @@ void test_cells() {
     const bool out_par =
         s < -margin || 1 + margin < s || t < -margin || 1 + margin < t;
     const bool got_par =
-        displacement_in_cell<false>(p2, CellEdges<Coord2D>(e2), det2, tol2);
+        algebraic_projection_comparison<false>(p2, e2[0], e2[1], det2, tol2);
     require(!(in_par && !out_par) || got_par, "2D parallelogram cell inside");
     require(!out_par || !got_par, "2D parallelogram cell outside");
     const bool got_tri =
-        displacement_in_cell<true>(p2, CellEdges<Coord2D>(e2), det2, tol2);
+        algebraic_projection_comparison<true>(p2, e2[0], e2[1], det2, tol2);
     if (s < -margin || t < -margin || 1 + margin < s + t)
       require(!got_tri, "2D triangle cell outside");
     else if (margin < s && margin < t && s + t < 1 - margin)
@@ -1462,7 +1471,7 @@ int main() {
   test_circumcenters();
   test_smallest_enclosing_ball_known();
   test_smallest_enclosing_ball_random();
-  test_convex_polygon_distance2();
+  test_point_in_convex_polygon();
   test_prism_distance2();
   test_projection_coord();
   test_clamped_projection_coord();

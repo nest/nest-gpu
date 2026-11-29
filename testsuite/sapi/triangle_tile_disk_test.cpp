@@ -27,8 +27,8 @@
 // Checked for every triangle of hexagon trees and of 1x1, 2x1, 3x1, 10x1 and
 // 1x3 triangle roots, near and far from the origin. Every tile of every tree
 // (rectangle trees too, under rotations) is counterclockwise, and
-// convex_polygon_distance2 gives the same distances for a tile and its
-// clockwise reversal.
+// point_in_convex_polygon (and the perimeter distance composed with it) gives
+// the same answers for a tile and its clockwise reversal.
 
 #include <algorithm>
 #include <cfloat>
@@ -134,13 +134,29 @@ void check_orientation(const Tile<Coord2D> &tile, const std::string &where) {
   const double scale = 64 * DBL_EPSILON *
                        (std::sqrt(norm2(tile.c_radius_.origin_)) +
                         std::sqrt(tile.c_radius_.radius2_));
+  // The distance as SAPI's callers compose it: 0 inside, else the perimeter
+  const auto distance2_to = [](const Coord2D &point, const auto &polygon) {
+    return point_in_convex_polygon(point, polygon)
+               ? 0.
+               : distance2(point,
+                           project_point_to_polygon_perimeter(point, polygon));
+  };
   for (const auto &point : {tile.c_radius_.origin_, outside})
-    require(std::fabs(convex_polygon_distance2(point, v) -
-                      convex_polygon_distance2(point, reversed)) <=
+    require(std::fabs(distance2_to(point, v) - distance2_to(point, reversed)) <=
                 scale * 16 * std::sqrt(tile.c_radius_.radius2_),
             "polygon distance depends on the orientation: " + where);
-  require(convex_polygon_distance2(tile.c_radius_.origin_, reversed) <=
-              scale * scale,
+  // The disk center may lie on an edge (obtuse tiles), where rounding decides;
+  // the vertex centroid is strictly inside and the far point strictly outside
+  Coord2D centroid = construct_coord_2D(0., 0.);
+  for (const auto &vertex : v)
+    centroid = centroid + vertex / static_cast<double>(v.size());
+  require(point_in_convex_polygon(centroid, v) &&
+              point_in_convex_polygon(centroid, reversed),
+          "centroid outside the polygon: " + where);
+  require(!point_in_convex_polygon(outside, v) &&
+              !point_in_convex_polygon(outside, reversed),
+          "far point inside the polygon: " + where);
+  require(distance2_to(tile.c_radius_.origin_, reversed) <= scale * scale,
           "disk center outside the clockwise polygon: " + where);
 }
 

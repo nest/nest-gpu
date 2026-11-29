@@ -240,7 +240,8 @@ inline Coord3D inverse_rotate_displacement(const Coord3D &displacement,
 // det, are compared with 0 and |det| directly. Closed within tolerance
 // (cell_tolerance), so points on the edges are in at every scale and a point
 // on an edge shared by two cells is in both. The 3D overload below takes three
-// numerators from scalar triple products. Reached through displacement_in_cell.
+// numerators from scalar triple products. Called with a cell's edges (tile
+// and mask helper vectors), cell_determinant and cell_tolerance.
 template <bool triangular_comparison>
 inline bool algebraic_projection_comparison(const Coord2D &vectorBA,
                                             const Coord2D &vectorBC,
@@ -336,21 +337,6 @@ space_t cell_tolerance(const CellEdges<CoordT> edges, const CoordT &corner) {
     return tolerance;
   else
     return tolerance * std::sqrt(max_length2);
-}
-
-// Whether the displacement from the corner lies in the closed parallelotope
-// (simplex: in the simplex) spanned by the edges; det is their
-// cell_determinant and tolerance their cell_tolerance
-template <bool simplex, Coordinate CoordT>
-inline bool displacement_in_cell(const CoordT &displacement,
-                                 const CellEdges<CoordT> edges,
-                                 const space_t det, const space_t tolerance) {
-  if constexpr (CoordT::D == 2)
-    return algebraic_projection_comparison<simplex>(displacement, edges[0],
-                                                    edges[1], det, tolerance);
-  else
-    return algebraic_projection_comparison<simplex>(
-        displacement, edges[0], edges[1], edges[2], det, tolerance);
 }
 
 // Barycentric weights (w0, w1, w2) of a uniform point in a triangle from two
@@ -655,16 +641,15 @@ Coord2D project_point_to_polygon_perimeter(const Coord2D &coord,
   return closest;
 }
 
-// Squared distance from a point to a convex polygon (0 inside or on it), the
+// Whether a point lies in a convex polygon (on its edges included), the
 // vertices in perimeter order of either orientation. A point is inside when it
 // lies on the inner side of every edge; which side is inner depends on the
 // orientation, so the edge tests are taken relative to the sign of the
 // polygon's signed area (shoelace sum from the first vertex). A clockwise
-// polygon then gives the same distances as its counterclockwise reversal,
+// polygon then gives the same answer as its counterclockwise reversal,
 // instead of reporting every interior point as outside.
 template <typename PointRange>
-space_t convex_polygon_distance2(const Coord2D &point,
-                                 const PointRange &vertices) {
+bool point_in_convex_polygon(const Coord2D &point, const PointRange &vertices) {
   const auto first = std::begin(vertices);
   space_t area2 = 0;
   for (auto it = std::next(first); std::next(it) != std::end(vertices); ++it)
@@ -674,9 +659,8 @@ space_t convex_polygon_distance2(const Coord2D &point,
   auto prev = std::prev(std::end(vertices));
   for (auto it = first; it != std::end(vertices); prev = it++)
     if (std::isless(sign * orientation(*prev, *it, point), 0))
-      return distance2(point,
-                       project_point_to_polygon_perimeter(point, vertices));
-  return 0;
+      return false;
+  return true;
 }
 
 // Squared distance from a point to a right prism, the convex polygon of the
@@ -690,9 +674,13 @@ inline space_t prism_distance2(const Coord3D &point,
                                const space_t bottom, const space_t top) {
   const space_t axial_gap =
       std::fmax(std::fmax(bottom - point.z_, point.z_ - top), 0);
-  return convex_polygon_distance2(construct_coord_2D(point.x_, point.y_),
-                                  face_vertices) +
-         axial_gap * axial_gap;
+
+  const Coord2D point2d = construct_coord_2D(point.x_, point.y_);
+  return point_in_convex_polygon(point2d, face_vertices)
+             ? axial_gap * axial_gap
+             : distance2(point2d, project_point_to_polygon_perimeter(
+                                      point2d, face_vertices)) +
+                   axial_gap * axial_gap;
 }
 
 // Point of points farthest along direction (the first one on ties): the support
