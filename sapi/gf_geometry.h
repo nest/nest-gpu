@@ -120,21 +120,7 @@ template <Coordinate CoordT>
 inline bool check_dimensions(const GridPosition<CoordT> &grid_dimensions,
                              const CachedTileCreator<CoordT> &ctc) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
-    switch (ctc.shape_) {
-    case TILE_SHAPE::RECTANGLE:
-      return check_rectangular_dimensions(grid_dimensions, ctc);
-
-    case TILE_SHAPE::TRIANGLE:
-      return check_triangular_dimensions(grid_dimensions, ctc);
-
-    case TILE_SHAPE::HEXAGON:
-      return check_hexagonal_dimensions(grid_dimensions, ctc);
-
-    default:
-      // The cached tile creator was validated when it was initialized
-      assert(false && "Invalid tile shape");
-      return false;
-    }
+    return check_dimensions_2D(grid_dimensions, ctc.shape_);
   } else {
     throw std::runtime_error("3D implementation not available yet");
   }

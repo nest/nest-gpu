@@ -152,7 +152,7 @@ rectangular_wrap_geometry(const GridPosition<Coord2D> &grid_dimensions,
 
 // Two triangles per rectangle (positions 2 i and 2 i + 1 share its origin):
 // the rectangles tile the grid's rectangle exactly, no stagger. The x
-// dimension is even (check_triangular_dimensions) except on a single-tile
+// dimension is even (check_dimensions_2D) except on a single-tile
 // grid, whose images are no translations by the period (not wrappable).
 inline WrapGeometry<Coord2D>
 triangular_wrap_geometry(const GridPosition<Coord2D> &grid_dimensions,
@@ -168,7 +168,7 @@ triangular_wrap_geometry(const GridPosition<Coord2D> &grid_dimensions,
 // column, rows 3 a / 2 apart with the hexagons' points reaching a / 2 into the
 // neighboring rows. Along x the offset rows extend half a column beyond the
 // period, along y the outer points half a side. The y dimension is even
-// (check_hexagonal_dimensions) except on a single-tile grid, whose row shift
+// (check_dimensions_2D) except on a single-tile grid, whose row shift
 // flips the row offset (not wrappable).
 inline WrapGeometry<Coord2D>
 hexagonal_wrap_geometry(const GridPosition<Coord2D> &grid_dimensions,
@@ -232,26 +232,29 @@ initialize_cached_tile_creator_2D(CachedTileCreator<Coord2D> &ctc,
   }
 }
 
-inline bool
-check_rectangular_dimensions(const GridPosition<Coord2D> &grid_dimensions,
-                             const CachedTileCreator<Coord2D> &ctc) {
-  return (grid_dimensions[0] + grid_dimensions[1] <= 2) ||
-         (ctc.angular_offsets_[0] % 45 == 0);
-}
+// Whether a grid of the 2D shape can be built with these dimensions. Any
+// angle can: tiles and lattice turn clockwise together, so the grid at an
+// angle is the grid at 0 turned rigidly about its origin. Triangle and hexagon
+// tiles alternate with the parity of one grid axis (x for triangles, y for
+// hexagons), whose dimension must be even except on a single-tile grid.
+inline bool check_dimensions_2D(const GridPosition<Coord2D> &grid_dimensions,
+                                const TILE_SHAPE shape) {
+  const bool single_tile = grid_dimensions[0] + grid_dimensions[1] <= 2;
+  switch (shape) {
+  case TILE_SHAPE::RECTANGLE:
+    return true;
 
-inline bool
-check_triangular_dimensions(const GridPosition<Coord2D> &grid_dimensions,
-                            const CachedTileCreator<Coord2D> &ctc) {
-  return (grid_dimensions[0] + grid_dimensions[1] <= 2) ||
-         ((ctc.angular_offsets_[1] % 180 == 0) &&
-          (grid_dimensions[0] % 2 == 0));
-}
+  case TILE_SHAPE::TRIANGLE:
+    return single_tile || evenTix(grid_dimensions[0]);
 
-inline bool
-check_hexagonal_dimensions(const GridPosition<Coord2D> &grid_dimensions,
-                           const CachedTileCreator<Coord2D> &ctc) {
-  return (grid_dimensions[0] + grid_dimensions[1] <= 2) ||
-         ((ctc.angular_offsets_[0] % 30 == 0) && (grid_dimensions[1] % 2 == 0));
+  case TILE_SHAPE::HEXAGON:
+    return single_tile || evenTix(grid_dimensions[1]);
+
+  default:
+    // The cached tile creator was validated when it was initialized
+    assert(false && "Invalid tile shape");
+    return false;
+  }
 }
 
 inline Tile<Coord2D> create_rectangle(const Coord2D &tile_origin,

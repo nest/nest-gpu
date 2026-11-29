@@ -81,7 +81,11 @@ validate_tile_parameters_2D(const TILE_SHAPE shape,
       throw std::invalid_argument("Invalid 2D radius");
   }
 
-  return angular_offsets.empty() ? angle_t(0) : angular_offsets[0];
+  // Reduced to (-360, 360): the partner angles of triangle and hexagon tiles
+  // (+180, +30) then stay within angle_t
+  return angular_offsets.empty()
+             ? angle_t(0)
+             : static_cast<angle_t>(angular_offsets[0] % 360);
 }
 
 void initialize_vertices_2D(TileVertices<Coord2D> &vertices,

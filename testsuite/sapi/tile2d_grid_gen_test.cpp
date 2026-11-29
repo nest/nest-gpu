@@ -236,12 +236,7 @@ int main() {
   initialize_ctc_registry(ctcr);
 
   for (const auto &tile_shape : {rectangle_str, triangle_str, hexagon_str}) {
-    for (angle_t tile_rotation = 0; tile_rotation <= 360; tile_rotation += 15) {
-      if ((tile_shape == rectangle_str && tile_rotation % 45 != 0) ||
-          (tile_shape == triangle_str && tile_rotation % 180 != 0) ||
-          (tile_shape == hexagon_str && tile_rotation % 30 != 0))
-        continue;
-
+    for (angle_t tile_rotation = 0; tile_rotation < 360; ++tile_rotation) {
       for (tileidx_t width = 1; width <= 10; ++width) {
         for (tileidx_t height = 1; height <= 10; ++height) {
           if (((((height + width) > 2) && width % 2 != 0) &&

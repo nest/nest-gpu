@@ -28,6 +28,7 @@ api_test_helpers.h
 
 set ( sapi_tests_sources
 tile2d_grid_gen_test.cpp
+grid_rotation_test.cpp
 node_generation_test.cpp
 node_slicing_test.cpp
 masks2d_test.cpp

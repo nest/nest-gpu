@@ -75,8 +75,8 @@ GFCollection<CoordT> construct_gf_collection(
 
   if (!gfc.ctc_.check_dimensions(gfc.grid_dimensions_))
     throw std::invalid_argument(
-        "Grid cannot be instantiated with the dimension | rotation | edge "
-        "wrapping combination");
+        "Grid dimensions do not fit the tile shape: triangle grids need an "
+        "even x and hexagon grids an even y dimension");
 
   return gfc;
 }

@@ -44,7 +44,7 @@ typedef uint8_t
 typedef uint8_t dim_t;   // For static coordinate dimension count
 typedef int8_t shift_t;  // Needs to be signed and smaller than tileidx_t
 typedef int32_t count_t; // Needs to be signed
-typedef int16_t angle_t; // Integer angular values are needed for grid coherence
+typedef int16_t angle_t; // Whole degrees: exact rotations at multiples of 90
 typedef double space_t;  // For spatial data
 typedef uint32_t conn_index_t; // For connection indexes
 typedef float conn_param_t;    // For connection parameters
