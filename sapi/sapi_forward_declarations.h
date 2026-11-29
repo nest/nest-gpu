@@ -77,6 +77,14 @@ template <Coordinate CoordT>
 using TileHelperScalars =
     InplaceVector<space_t, MAX_TILE_HELPER_SCALARS<CoordT::D>>;
 
+// Inline storage of a mask's helpers (capacities in sapi_config.h)
+template <Coordinate CoordT>
+using MaskHelperVectors =
+    InplaceVector<CoordT, MAX_MASK_HELPER_VECTORS<CoordT::D>>;
+template <Coordinate CoordT>
+using MaskHelperScalars =
+    InplaceVector<space_t, MAX_MASK_HELPER_SCALARS<CoordT::D>>;
+
 // Random engine result types supported by AnyRNG_T
 template <typename RT>
 concept RNGResult = std::same_as<RT, uint32_t> || std::same_as<RT, uint64_t>;

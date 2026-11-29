@@ -101,6 +101,12 @@ template <dim_t D>
 inline constexpr std::size_t MAX_TILE_VERTICES = D == 2 ? 6 : 12;
 template <dim_t D> inline constexpr std::size_t MAX_TILE_HELPER_VECTORS = 6;
 template <dim_t D> inline constexpr std::size_t MAX_TILE_HELPER_SCALARS = 2;
+// Capacities of the inline mask storage per dimension. 2D: the parallelogram
+// has 4 helper vectors (a0, a0 - a1, a0 + a1, a1) and 2 helper scalars (cell
+// determinant and tolerance). The 3D values are provisional until the 3D
+// masks fix their layout.
+template <dim_t D> inline constexpr std::size_t MAX_MASK_HELPER_VECTORS = 4;
+template <dim_t D> inline constexpr std::size_t MAX_MASK_HELPER_SCALARS = 2;
 
 // Grid constants
 // Grid periods a tile is shifted by along each dimension to form its images

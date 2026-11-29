@@ -47,8 +47,8 @@ template <Coordinate CoordT> struct Mask {
   // anchor is the center and lies outside the ring), on the shape
   // otherwise (smallest enclosing disk of a triangle)
   CircumscribedRadius<CoordT> bounding_disk_;
-  std::vector<CoordT> helper_vectors_;
-  std::vector<space_t> helper_scalars_;
+  MaskHelperVectors<CoordT> helper_vectors_;
+  MaskHelperScalars<CoordT> helper_scalars_;
 
   OptDisp<CoordT> coord_in_mask(const CoordT &coord) const;
 

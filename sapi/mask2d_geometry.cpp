@@ -29,6 +29,11 @@
 #include "mask2d_geometry.h"
 
 namespace sapi {
+// The inline mask storage holds the largest 2D shape: the parallelogram, with
+// 4 helper vectors and 2 helper scalars
+static_assert(4 <= MAX_MASK_HELPER_VECTORS<2> &&
+              2 <= MAX_MASK_HELPER_SCALARS<2>);
+
 // The size checks below (radii, axes, vector lengths) stay absolute: they
 // reject squared sizes within SP_EPSILON of zero (almost_zero) as degenerate.
 // Above it the node tests compare squared distances relative to the squared
@@ -60,7 +65,7 @@ void initialize_annular_mask_helpers(Mask<Coord2D> &mask,
 
   mask.bounding_disk_.radius2_ = outer_radius * outer_radius;
   mask.bounding_disk_.origin_ = mask.anchor_;
-  mask.helper_scalars_.resize(1, inner_radius * inner_radius);
+  mask.helper_scalars_ = {inner_radius * inner_radius};
 }
 
 void initialize_elliptical_mask_helpers(
@@ -80,16 +85,13 @@ void initialize_elliptical_mask_helpers(
   mask.bounding_disk_.radius2_ = std::fmax(axes.x_, axes.y_);
 
   const space_t rotation = 2 < mask_params.size() ? mask_params[2] : 0;
-  if (almost_zero(rotation)) {
-    mask.helper_vectors_.resize(1, axes);
-  } else {
-    mask.helper_vectors_.resize(2);
-    mask.helper_vectors_[0] = axes;
-    // The ellipse turns clockwise by rotation (degrees, any real value), like
-    // the tiles and grids (inverse_rotate_displacement maps into the frame of
-    // its axes)
-    mask.helper_vectors_[1] = create_angular_offset(rotation);
-  }
+  // The ellipse turns clockwise by rotation (degrees, any real value), like
+  // the tiles and grids (inverse_rotate_displacement maps into the frame of
+  // its axes)
+  if (almost_zero(rotation))
+    mask.helper_vectors_ = {axes};
+  else
+    mask.helper_vectors_ = {axes, create_angular_offset(rotation)};
 
   mask.bounding_disk_.origin_ = mask.anchor_;
 }
@@ -113,11 +115,8 @@ void initialize_parallelogram_mask_helpers(
   if (almost_zero(mask.bounding_disk_.radius2_))
     throw std::invalid_argument("Invalid parallelogram mask vectors");
 
-  mask.helper_vectors_.resize(4);
-  mask.helper_vectors_[0] = axial_vector0;
-  mask.helper_vectors_[1] = axial_vector0 - axial_vector1;
-  mask.helper_vectors_[2] = axial_vector0 + axial_vector1;
-  mask.helper_vectors_[3] = axial_vector1;
+  mask.helper_vectors_ = {axial_vector0, axial_vector0 - axial_vector1,
+                          axial_vector0 + axial_vector1, axial_vector1};
 
   // The cell spanned from the corner anchor_ - helper_vectors_[0]; its
   // distance from the origin is within |anchor_| plus an edge length
@@ -186,9 +185,7 @@ void initialize_triangular_mask_helpers(
   if (almost_zero(mask.bounding_disk_.radius2_))
     throw std::invalid_argument("Invalid triangular mask vectors");
 
-  mask.helper_vectors_.resize(2);
-  mask.helper_vectors_[0] = axial_vector0;
-  mask.helper_vectors_[1] = axial_vector1;
+  mask.helper_vectors_ = {axial_vector0, axial_vector1};
 
   const CellEdges<Coord2D> edges(mask.helper_vectors_.data(), 2);
   mask.helper_scalars_ = {cell_determinant<Coord2D>(edges),
