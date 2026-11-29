@@ -71,11 +71,11 @@ inline Coord3D vector_cross(const Coord3D &coordA, const Coord3D &coordB) {
 
 // Scalar 2D cross product (z component of the 3D cross product),
 // uncompensated: it rounds by a few ulps of the products, not of the result,
-// which the tests using it cover (cell_tolerance in the cell tests, the vertex
-// distances checked before edges_cross_2D). Kahan's compensated form keeps the
-// relative error within 2u (Jeannerod, Louvet, Muller, Further analysis of
-// Kahan's algorithm for the accurate computation of 2x2 determinants, Math.
-// Comp. 82(284):2245-2264, 2013,
+// which the tests using it cover (cell_tolerance in the cell tests, the edge
+// order of the Minkowski difference in tiles_within_range_2D). Kahan's
+// compensated form keeps the relative error within 2u (Jeannerod, Louvet,
+// Muller, Further analysis of Kahan's algorithm for the accurate computation of
+// 2x2 determinants, Math. Comp. 82(284):2245-2264, 2013,
 // https://doi.org/10.1090/S0025-5718-2013-02679-8), but it changed no
 // connection and made triangular masks 2-3% slower, and rotated ellipses too
 // through rotate_displacement (measured 2026-11-27).

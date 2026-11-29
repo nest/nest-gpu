@@ -135,13 +135,6 @@ split_t compute_minimal_splits_2D(const double expected_total_nodes,
 
 bool tiles_within_range_2D(const Tile<Coord2D> &a, const Tile<Coord2D> &b,
                            const Coord2D &offset, const space_t radius2);
-
-space_t min_vertex_edge_distance2_2D(const TileVertices<Coord2D> &from,
-                                     const Coord2D &shift,
-                                     const TileVertices<Coord2D> &to);
-
-bool edges_cross_2D(const TileVertices<Coord2D> &a, const Coord2D &shift,
-                    const TileVertices<Coord2D> &b);
 } // namespace sapi
 
 #endif

@@ -34,6 +34,9 @@
 #include "type_erasure_helpers.h"
 
 namespace sapi {
+// Vertices of the Minkowski difference of two 2D tiles
+using MinkowskiVertices2D = InplaceVector<Coord2D, 2 * MAX_TILE_VERTICES<2>>;
+
 // The inline tile storage holds the largest 2D shape: the hexagon, with 6
 // vertices, 6 helper vectors (3 cells of 2 edges) and 2 helper scalars
 static_assert(6 <= MAX_TILE_VERTICES<2> && 6 <= MAX_TILE_HELPER_VECTORS<2> &&
@@ -630,62 +633,72 @@ split_t compute_minimal_splits_2D(const double expected_total_nodes,
   }
 }
 
-// Stages after the circumscribed-circle check of Mask::tiles_within_mask_range:
-// the polygon distance between A' = A + offset and B, then overlap of A' and B
-// without a vertex close to the other perimeter
-bool tiles_within_range_2D(const Tile<Coord2D> &a, const Tile<Coord2D> &b,
-                           const Coord2D &offset, const space_t radius2) {
-  if (leq_test(std::fmin(min_vertex_edge_distance2_2D(a.vertices_, offset,
-                                                      b.vertices_),
-                         min_vertex_edge_distance2_2D(
-                             b.vertices_, offset.negative(), a.vertices_)),
-               radius2))
-    return true;
-
-  return std::ranges::any_of(
-             a.vertices_,
-             [&](const Coord2D &v) { return b.coord_in_tile(v + offset); }) ||
-         std::ranges::any_of(
-             b.vertices_,
-             [&](const Coord2D &w) { return a.coord_in_tile(w - offset); }) ||
-         edges_cross_2D(a.vertices_, offset, b.vertices_);
+namespace {
+// Index of the lowest vertex, the leftmost on ties: the start of a convex
+// polygon's edges in counterclockwise angle order from 0
+std::size_t lowest_vertex(const TileVertices<Coord2D> &vertices) {
+  std::size_t lowest = 0;
+  for (std::size_t v = 1; v < vertices.size(); ++v)
+    if (vertices[v].y_ < vertices[lowest].y_ ||
+        (vertices[v].y_ == vertices[lowest].y_ &&
+         vertices[v].x_ < vertices[lowest].x_))
+      lowest = v;
+  return lowest;
 }
 
-// Minimum squared distance from the vertices of `from`, translated by `shift`,
-// to the perimeter of `to`. For disjoint convex polygons the closest pair of
-// points always includes a vertex, so the minimum over both directions is the
-// polygon distance. 2D only: in 3D the closest points of two polytopes can
-// both lie inside edges, so a 3D range test needs a different method.
-space_t min_vertex_edge_distance2_2D(const TileVertices<Coord2D> &from,
-                                     const Coord2D &shift,
-                                     const TileVertices<Coord2D> &to) {
-  space_t min_d2 = std::numeric_limits<space_t>::max();
-  for (const auto &vertex : from) {
-    const Coord2D shifted = vertex + shift;
-    min_d2 = std::fmin(
-        min_d2,
-        distance2(shifted, project_point_to_polygon_perimeter(shifted, to)));
-  }
-  return min_d2;
-}
+// Vertices of the Minkowski difference B - A = B + (-A) of two counterclockwise
+// convex polygons (tiles are counterclockwise, and so is -A). Each polygon is
+// walked from its lowest vertex, whose sum is the lowest vertex of the result,
+// and their edges are merged in angle order: the next edge of B comes first
+// when the next edge of -A turns left from it, both on parallel edges. Every
+// pending edge lies within a half turn of the last merged one, so the sign of
+// the cross product orders them; on nearly parallel edges a wrong sign only
+// moves a vertex by the rounding of the products. -A advances whenever B does
+// not, also on a NaN cross product, so the loop always ends
+MinkowskiVertices2D minkowski_difference_2D(const TileVertices<Coord2D> &a,
+                                            const TileVertices<Coord2D> &b) {
+  TileVertices<Coord2D> negated_a;
+  for (const auto &vertex : a)
+    negated_a.push_back(vertex.negative());
 
-// Whether an edge of `a` translated by `shift` properly crosses an edge of `b`
-// (strict orientation signs: touching contacts are not crossings)
-bool edges_cross_2D(const TileVertices<Coord2D> &a, const Coord2D &shift,
-                    const TileVertices<Coord2D> &b) {
-  const vertidx_t a_count = static_cast<vertidx_t>(a.size());
-  const vertidx_t b_count = static_cast<vertidx_t>(b.size());
-  for (vertidx_t i = 0; i < a_count; ++i) {
-    const Coord2D a0 = a[i] + shift;
-    const Coord2D a1 = a[static_cast<vertidx_t>((i + 1) % a_count)] + shift;
-    for (vertidx_t j = 0; j < b_count; ++j) {
-      const Coord2D &b0 = b[j];
-      const Coord2D &b1 = b[static_cast<vertidx_t>((j + 1) % b_count)];
-      if (orientation(a0, a1, b0) * orientation(a0, a1, b1) < 0 &&
-          orientation(b0, b1, a0) * orientation(b0, b1, a1) < 0)
-        return true;
+  const std::size_t b_count = b.size();
+  const std::size_t a_count = negated_a.size();
+  std::size_t b_vertex = lowest_vertex(b);
+  std::size_t a_vertex = lowest_vertex(negated_a);
+
+  MinkowskiVertices2D difference;
+  for (std::size_t b_done = 0, a_done = 0;
+       b_done < b_count || a_done < a_count;) {
+    difference.push_back(b[b_vertex] + negated_a[a_vertex]);
+    const std::size_t b_next = (b_vertex + 1) % b_count;
+    const std::size_t a_next = (a_vertex + 1) % a_count;
+    const space_t turn = cross_2D(b[b_next] - b[b_vertex],
+                                  negated_a[a_next] - negated_a[a_vertex]);
+    const bool advance_b = a_done == a_count || (b_done < b_count && 0 <= turn);
+    const bool advance_a =
+        b_done == b_count || (a_done < a_count && !(0 < turn));
+    if (advance_b) {
+      b_vertex = b_next;
+      ++b_done;
+    }
+    if (advance_a) {
+      a_vertex = a_next;
+      ++a_done;
     }
   }
-  return false;
+  return difference;
+}
+} // namespace
+
+// Stage after the circumscribed-circle check of Mask::tiles_within_mask_range:
+// A' = A + offset and B are within the radius of each other iff the offset is
+// within it of B - A, whose distance is exact for every pair of convex
+// polygons (0 when they overlap)
+bool tiles_within_range_2D(const Tile<Coord2D> &a, const Tile<Coord2D> &b,
+                           const Coord2D &offset, const space_t radius2) {
+  return leq_test(
+      convex_polygon_distance2(
+          offset, minkowski_difference_2D(a.vertices_, b.vertices_)),
+      radius2);
 }
 } // namespace sapi
