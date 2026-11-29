@@ -261,11 +261,15 @@ inline bool algebraic_projection_comparison(const Coord2D &vectorBA,
 
 // Whether BA = s BC + t BD + u BE has 0 <= s, t, u <= 1 (the parallelepiped
 // spanned by BC, BD, BE from B) and, for a tetrahedron, s + t + u <= 1 (the
-// tetrahedron B, C, D, E). Closed within tolerance, like the 2D overload.
-template <bool tetrahedral_comparison>
+// tetrahedron B, C, D, E), or, for a triangular prism, s + t <= 1 (the
+// triangle B, C, D moved along BE). Closed within tolerance, like the 2D
+// overload.
+template <bool tetrahedral_comparison, bool prism_comparison = false>
 inline bool algebraic_projection_comparison(
     const Coord3D &vectorBA, const Coord3D &vectorBC, const Coord3D &vectorBD,
     const Coord3D &vectorBE, const space_t det_BCDE, const space_t tolerance) {
+  static_assert(!(tetrahedral_comparison && prism_comparison),
+                "a cell is a tetrahedron or a triangular prism, not both");
   const space_t sign = std::copysign(1., det_BCDE);
   const Coord3D numerators =
       construct_coord_3D(triple_product(vectorBA, vectorBD, vectorBE),
@@ -277,9 +281,12 @@ inline bool algebraic_projection_comparison(
          std::islessequal(-tolerance, numerators.y_) &&
          std::islessequal(-tolerance, numerators.z_) &&
          (tetrahedral_comparison ? std::islessequal(numerators.sum(), reach)
-                                 : std::islessequal(numerators.x_, reach) &&
-                                       std::islessequal(numerators.y_, reach) &&
-                                       std::islessequal(numerators.z_, reach));
+          : prism_comparison
+              ? std::islessequal(numerators.x_ + numerators.y_, reach) &&
+                    std::islessequal(numerators.z_, reach)
+              : std::islessequal(numerators.x_, reach) &&
+                    std::islessequal(numerators.y_, reach) &&
+                    std::islessequal(numerators.z_, reach));
 }
 
 // Signed volume of the parallelotope spanned by the edges: cross_2D in 2D,

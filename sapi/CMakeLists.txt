@@ -59,6 +59,8 @@ task_helpers.h
 thread_aligned_array.h
 task_helpers.cpp
 tile2d_geometry.cpp
+tile3d_geometry.h
+tile3d_geometry.cpp
 type_erasure_helpers.h
 CMakeLists.txt
 grid_neighborhood.h

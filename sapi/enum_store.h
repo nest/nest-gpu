@@ -27,19 +27,36 @@
 #include <cstdint>
 
 namespace sapi {
-enum class TILE_SHAPE : uint8_t { RECTANGLE, TRIANGLE, HEXAGON, NULL_TS };
+// 2D shapes, then the 3D prisms over the 2D faces (appended: the values of the
+// 2D shapes stay)
+enum class TILE_SHAPE : uint8_t {
+  RECTANGLE,
+  TRIANGLE,
+  HEXAGON,
+  BOX,
+  TRIANGULAR_PRISM,
+  HEXAGONAL_PRISM,
+  NULL_TS
+};
 
-constexpr static const char *const TILE_SHAPE_NAMES[uint8_t(
-    TILE_SHAPE::NULL_TS)] = {"rectangle", "triangle", "hexagon"};
+constexpr static const char *const
+    TILE_SHAPE_NAMES[uint8_t(TILE_SHAPE::NULL_TS)] = {
+        "rectangle", "triangle",         "hexagon",
+        "box",       "triangular_prism", "hexagonal_prism"};
 
-// Sub-tiles produced by one split of each (2D) tile shape. It is the radix of
-// every split level in the leaf numbering, so the split functions, the leaf
-// count and the per-level branches of the 2D layer must all use these values.
-// A hexagon splits into triangles, so its deeper levels use TRIANGLE_SPLITS.
+// Sub-tiles produced by one split of each tile shape. It is the radix of every
+// split level in the leaf numbering, so the split functions, the leaf count
+// and the per-level branches of each dimension's layer must all use these
+// values. A hexagon splits into triangles, so its deeper levels use
+// TRIANGLE_SPLITS; a prism splits its face as in 2D and halves its height, and
+// a hexagonal prism's deeper levels use TRIANGULAR_PRISM_SPLITS.
 enum class TILE_SPLITS : uint8_t {
   RECTANGLE_SPLITS = 4,
   TRIANGLE_SPLITS = 2,
-  HEXAGON_SPLITS = 6
+  HEXAGON_SPLITS = 6,
+  BOX_SPLITS = 8,
+  TRIANGULAR_PRISM_SPLITS = 4,
+  HEXAGONAL_PRISM_SPLITS = 12
 };
 
 // Requirement for every mask shape: a convex shape contains its anchor, which

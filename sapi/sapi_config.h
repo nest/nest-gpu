@@ -95,11 +95,13 @@ constexpr static const uint8_t GJK_MAX_ITERATIONS = 64;
 // Capacities of the inline tile storage (InplaceVector) per dimension: the
 // most any tile shape of that dimension uses. 2D: the hexagon has 6 vertices
 // and 6 helper vectors (3 cells of 2 edges); every 2D shape has 2 helper
-// scalars (cell determinant and tolerance). The 3D values are provisional
-// until the 3D tiles fix their layout (a hexagonal prism has 12 vertices).
+// scalars (cell determinant and tolerance). 3D: the hexagonal prism has 12
+// vertices and 7 helper vectors (3 cells of 2 face edges and their shared
+// height edge); every 3D shape has the same 2 helper scalars.
 template <dim_t D>
 inline constexpr std::size_t MAX_TILE_VERTICES = D == 2 ? 6 : 12;
-template <dim_t D> inline constexpr std::size_t MAX_TILE_HELPER_VECTORS = 6;
+template <dim_t D>
+inline constexpr std::size_t MAX_TILE_HELPER_VECTORS = D == 2 ? 6 : 7;
 template <dim_t D> inline constexpr std::size_t MAX_TILE_HELPER_SCALARS = 2;
 // Capacities of the inline mask storage per dimension. 2D: the parallelogram
 // has 4 helper vectors (a0, a0 - a1, a0 + a1, a1) and 2 helper scalars (cell

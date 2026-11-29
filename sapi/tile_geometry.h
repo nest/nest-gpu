@@ -34,12 +34,13 @@
 #include "enum_store.h"
 #include "sapi_forward_declarations.h"
 #include "tile2d_geometry.h"
+#include "tile3d_geometry.h"
 
 namespace sapi {
 // The tile functions below run inside parallel regions (grid generation,
 // splitting, node generation, insertion, slicing, mask overlap). Shapes come
 // from checked registry keys and no 3D manager can be built, so their default
-// and 3D branches assert instead of throwing.
+// branches and the 3D branches not implemented yet assert instead of throwing.
 template <Coordinate CoordT>
 inline void initialize_tile_vertices(
     TileVertices<CoordT> &vertices, CircumscribedRadius<CoordT> &c_radius,
@@ -49,7 +50,8 @@ inline void initialize_tile_vertices(
     initialize_tile_vertices_2D(vertices, c_radius, side_lengths,
                                 angular_offsets, shape);
   } else {
-    assert(false && "3D implementation not available yet");
+    initialize_tile_vertices_3D(vertices, c_radius, side_lengths,
+                                angular_offsets, shape);
   }
 }
 
@@ -82,7 +84,7 @@ inline void initialize_tile_helpers(TileHelperVectors<CoordT> &helper_vectors,
       assert(false && "Invalid tile shape");
     }
   } else {
-    assert(false && "3D implementation not available yet");
+    initialize_tile_helpers_3D(helper_vectors, helper_scalars, vertices, shape);
   }
 }
 
@@ -150,8 +152,8 @@ inline bool coord_in_tile(const CoordT &coord,
       return false;
     }
   } else {
-    assert(false && "3D implementation not available yet");
-    return false;
+    return coord_in_tile_3D(coord, c_radius, vertices, helper_vectors,
+                            helper_scalars, shape);
   }
 }
 
@@ -180,8 +182,8 @@ inline std::vector<std::pair<nodeidx_t, CoordT>> generate_coords_in_tile(
       return {};
     }
   } else {
-    assert(false && "3D implementation not available yet");
-    return {};
+    return generate_coords_in_tile_3D(first_index, coord_count, rng, vertices,
+                                      c_radius, shape);
   }
 }
 
@@ -201,8 +203,7 @@ inline CoordT project_point_to_surface(const CoordT &coord,
       return coord;
     }
   } else {
-    assert(false && "3D implementation not available yet");
-    return coord;
+    return project_point_to_prism_surface(coord, vertices);
   }
 }
 
@@ -228,8 +229,7 @@ inline tileidx_t compute_leaves_count(const split_t splits,
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     return compute_leaves_count_2D(splits, shape);
   } else {
-    assert(false && "3D implementation not available yet");
-    return 1;
+    return compute_leaves_count_3D(splits, shape);
   }
 }
 
@@ -240,8 +240,7 @@ get_possible_sub_tile_branches(const split_t splits, const TILE_SHAPE shape) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     return get_possible_sub_tile_branches_2D(splits, shape);
   } else {
-    assert(false && "3D implementation not available yet");
-    return {};
+    return get_possible_sub_tile_branches_3D(splits, shape);
   }
 }
 
@@ -277,7 +276,8 @@ inline split_t compute_minimal_splits(const double expected_total_nodes,
     return compute_minimal_splits_2D(expected_total_nodes, total_tiles,
                                      expected_nodes_per_leaf, shape);
   } else {
-    throw std::runtime_error("3D implementation not available yet");
+    return compute_minimal_splits_3D(expected_total_nodes, total_tiles,
+                                     expected_nodes_per_leaf, shape);
   }
 }
 } // namespace sapi
