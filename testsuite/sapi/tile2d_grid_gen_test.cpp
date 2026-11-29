@@ -1,3 +1,4 @@
+#include <array>
 #include <cstdio>
 
 #include "coordinate_geometry.h"
@@ -235,8 +236,13 @@ int main() {
   initialize_soc_registry(socr);
   initialize_ctc_registry(ctcr);
 
+  // Quarter turns (exact), angles the former per-shape rules allowed (30, 45,
+  // 180) and others; grid_rotation_test checks every integer angle
+  constexpr std::array<angle_t, 10> tile_rotations{0,  1,   30,  37,  45,
+                                                   90, 133, 180, 271, 359};
+
   for (const auto &tile_shape : {rectangle_str, triangle_str, hexagon_str}) {
-    for (angle_t tile_rotation = 0; tile_rotation < 360; ++tile_rotation) {
+    for (const angle_t tile_rotation : tile_rotations) {
       for (tileidx_t width = 1; width <= 10; ++width) {
         for (tileidx_t height = 1; height <= 10; ++height) {
           if (((((height + width) > 2) && width % 2 != 0) &&
