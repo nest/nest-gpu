@@ -133,10 +133,11 @@ constexpr static const char *const
         "displacement_z", "distance_x", "distance_y",     "distance_z",
 };
 
-enum class RNG32 : uint8_t { PCG, FAKE, NULL_RNG };
+// Appended: the values of the existing engines stay
+enum class RNG32 : uint8_t { PCG, FAKE, MT, NULL_RNG };
 
 constexpr static const char *const RNG_NAMES_32BIT[uint8_t(RNG32::NULL_RNG)] = {
-    "pcg", "fake"};
+    "pcg", "fake", "mersenne_twister"};
 
 enum class RNG64 : uint8_t { PCG, MT, FAKE, NULL_RNG };
 

@@ -23,11 +23,15 @@
 // Parameter checks reject NaN and infinite values, which pass the size
 // comparisons (a NaN side is neither almost zero nor negative): 2D and 3D tile
 // side lengths, the grid origin, the mask origin, offset and parameters of
-// every 2D shape.
+// every 2D shape. Also the 32-bit Mersenne Twister in the RNG registry:
+// registered, the std::mt19937 sequence (seeded like every SAPI engine),
+// reproducible and usable for node sampling.
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -39,12 +43,15 @@
 #include "grid_generation.h"
 #include "mask.h"
 #include "mask_creators.h"
+#include "rng_creators.h"
 #include "tile.h"
 #include "tile2d_geometry.h"
 #include "tile3d_geometry.h"
+#include "type_erasure_helpers.h"
 #include "vp_interface.h"
 
 #include "geometry_oracle.h"
+#include "randutils.hpp"
 
 using namespace sapi;
 using geometry_test::require;
@@ -130,12 +137,54 @@ void test_mask_parameters() {
     }
 }
 
+AnyRNG_T<uint32_t> mersenne_twister(const rng_seed_t seed) {
+  CreatorRegistry<AnyRNG_T<uint32_t>> registry;
+  initialize_rng_registry(registry);
+  auto rng =
+      registry.get_creator(RNG_NAMES_32BIT[uint8_t(RNG32::MT)])->create();
+  rng.seed({seed});
+  return rng;
+}
+
+void test_mersenne_twister_32() {
+  require(std::string(RNG_NAMES_32BIT[uint8_t(RNG32::MT)]) ==
+              "mersenne_twister",
+          "32-bit Mersenne Twister name");
+
+  // The std::mt19937 output, seeded like every SAPI engine (RNGModel::seed)
+  auto rng = mersenne_twister(7);
+  std::independent_bits_engine<std::mt19937, 32, std::uint32_t> reference;
+  randutils::auto_seed_256 seq({rng_seed_t(7)});
+  reference.seed(seq);
+  for (int k = 0; k < 1000; ++k)
+    require(rng() == reference(), "not the mt19937 sequence");
+
+  auto again = mersenne_twister(7);
+  auto other = mersenne_twister(8);
+  auto first = mersenne_twister(7);
+  bool differs = false;
+  for (int k = 0; k < 100; ++k) {
+    const auto value = first();
+    require(again() == value, "not reproducible");
+    differs |= other() != value;
+  }
+  require(differs, "different seeds give the same sequence");
+
+  // Node sampling draws from it like from the default engine
+  AnyRNG sampler = mersenne_twister(11);
+  const Tile<Coord2D> tile(TILE_SHAPE::HEXAGON, construct_coord_2D(1, 2), {1},
+                           {0});
+  for (const auto &[index, coord] :
+       tile.generate_coords_in_tile(0, 200, sampler))
+    require(tile.coord_in_tile(coord), "sample outside the tile");
+}
 } // namespace
 
 int main() {
   test_tile_sides();
   test_grid_origin();
   test_mask_parameters();
+  test_mersenne_twister_32();
   std::printf("finite_parameters_test passed\n");
   return 0;
 }

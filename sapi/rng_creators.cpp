@@ -20,9 +20,12 @@
  *
  */
 
-#include "rng_creators.h"
+#include <cstdint>
+#include <random>
+
 #include "creator_registry.h"
 #include "enum_store.h"
+#include "rng_creators.h"
 #include "type_erasure_helpers.h"
 
 // Third party
@@ -59,6 +62,16 @@ struct PCGGenerator64 final : public StateLessCreator<AnyRNG_T<uint64_t>> {
   }
 };
 
+// The result type of std::mt19937 is std::uint_fast32_t, 64 bits wide on LP64
+// systems: its 32 output bits are taken through independent_bits_engine to
+// give the std::uint32_t results of AnyRNG_T<uint32_t>
+struct MersenneTwister32 final : public StateLessCreator<AnyRNG_T<uint32_t>> {
+  AnyRNG_T<uint32_t> create() const override {
+    return AnyRNG_T<uint32_t>(
+        std::independent_bits_engine<std::mt19937, 32, std::uint32_t>{});
+  }
+};
+
 struct MersenneTwister64 final : public StateLessCreator<AnyRNG_T<uint64_t>> {
   AnyRNG_T<uint64_t> create() const override {
     return AnyRNG_T<uint64_t>(std::mt19937_64{});
@@ -74,6 +87,7 @@ void initialize_rng_registry(CreatorRegistry<AnyRNG_T<uint32_t>> &anr) {
   anr.register_creator<PCGGenerator32>(RNG_NAMES_32BIT[uint8_t(RNG32::PCG)]);
   anr.register_creator<FakeGenerator<uint32_t>>(
       RNG_NAMES_32BIT[uint8_t(RNG32::FAKE)]);
+  anr.register_creator<MersenneTwister32>(RNG_NAMES_32BIT[uint8_t(RNG32::MT)]);
 }
 
 void initialize_rng_registry(CreatorRegistry<AnyRNG_T<uint64_t>> &anr) {
