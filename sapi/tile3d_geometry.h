@@ -67,6 +67,26 @@ void initialize_tile_helpers_3D(TileHelperVectors<Coord3D> &helper_vectors,
                                 const TileVertices<Coord3D> &vertices,
                                 const TILE_SHAPE shape);
 
+// Each split cuts the face as the 2D split does and halves the height: the
+// sub-prism of face part f and height half z (0 the lower) is partition
+// 2 f + z. Sub-prisms are built from midpoints of the 3D vertices.
+void split_box(std::vector<Tile<Coord3D>> &sub_tiles,
+               std::vector<const Tile<Coord3D> *> &leaf_tiles,
+               const TileVertices<Coord3D> &vertices, const tileidx_t prefix,
+               const split_t splits, const bool generate_total_leaves_vector);
+
+void split_triangular_prism(std::vector<Tile<Coord3D>> &sub_tiles,
+                            std::vector<const Tile<Coord3D> *> &leaf_tiles,
+                            const TileVertices<Coord3D> &vertices,
+                            const tileidx_t prefix, const split_t splits,
+                            const bool generate_total_leaves_vector);
+
+void split_hexagonal_prism(std::vector<Tile<Coord3D>> &sub_tiles,
+                           std::vector<const Tile<Coord3D> *> &leaf_tiles,
+                           const TileVertices<Coord3D> &vertices,
+                           const tileidx_t prefix, const split_t splits,
+                           const bool generate_total_leaves_vector);
+
 bool coord_in_tile_3D(const Coord3D &coord,
                       const CircumscribedRadius<Coord3D> &c_radius,
                       const TileVertices<Coord3D> &vertices,

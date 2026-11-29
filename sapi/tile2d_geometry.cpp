@@ -196,32 +196,6 @@ void initialize_hexagon_helpers(TileHelperVectors<Coord2D> &helper_vectors,
   assert(helper_scalars[0] != 0);
 }
 
-namespace {
-// Shared body of the split taskloops: initializes the helpers of a sub-tile
-// and, at the last split, assigns its leaf index and registers it. Returns
-// whether the sub-tile has to be split further.
-bool prepare_sub_tile(Tile<Coord2D> &sub_tile,
-                      std::vector<const Tile<Coord2D> *> &leaf_tiles,
-                      const tileidx_t child_prefix, const split_t rem_splits,
-                      const bool generate_total_leaves_vector) {
-  initialize_helpers_2D(sub_tile.helper_vectors_, sub_tile.helper_scalars_,
-                        sub_tile.vertices_);
-
-  if (0 < rem_splits)
-    return true;
-
-  sub_tile.index_ = child_prefix;
-
-  if (generate_total_leaves_vector) {
-    const auto lt_it = leaf_tiles.begin() + sub_tile.index_;
-    assert(lt_it != leaf_tiles.end() && *lt_it == nullptr);
-    *lt_it = &sub_tile;
-  }
-
-  return false;
-}
-} // namespace
-
 // Leaf indices are the mixed-radix number of the partitions taken from the
 // root, most significant first, with each split's fan-out as its radix (see
 // get_possible_sub_tile_branches). prefix carries the digits above this split.

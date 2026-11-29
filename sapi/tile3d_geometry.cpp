@@ -30,6 +30,8 @@
 #include <vector>
 
 #include "coordinate_geometry.h"
+#include "coordinates.h"
+#include "sapi_config.h"
 #include "tile.h"
 #include "tile3d_geometry.h"
 #include "tile_geometry.h"
@@ -133,6 +135,67 @@ TileVertices<Coord2D> local_face(const TILE_SHAPE shape,
                                       sign_depth ? -half_depth : half_depth));
   }
   return face;
+}
+
+// The face points of a split at the bottom, middle and top levels: the middle
+// level is the midpoints of the bottom and top points. Points shared by two
+// sub-prisms (and by the sub-prisms of a neighboring tile, whose shared
+// vertices are the same) are computed once, so their faces coincide exactly.
+template <std::size_t P>
+std::array<std::array<Coord3D, P>, 3>
+split_levels(const std::array<Coord3D, P> &bottom,
+             const std::array<Coord3D, P> &top) {
+  std::array<std::array<Coord3D, P>, 3> levels{bottom, {}, top};
+  for (std::size_t point = 0; point < P; ++point)
+    levels[1][point] = midpoint(bottom[point], top[point]);
+  return levels;
+}
+
+// Sphere around a sub-prism: a box's center is the midpoint of a diagonal, a
+// triangular prism's lies midway between the smallest disks of its two faces
+CircumscribedRadius<Coord3D>
+sub_prism_sphere(const TILE_SHAPE shape,
+                 const TileVertices<Coord3D> &vertices) {
+  const std::size_t face_count = vertices.size() / 2;
+  Coord3D center;
+  if (shape == TILE_SHAPE::BOX) {
+    center = midpoint(vertices[0], vertices[face_count + 2]);
+  } else {
+    assert(face_count == 3);
+    const std::array<Coord3D, 3> bottom{vertices[0], vertices[1], vertices[2]};
+    const std::array<Coord3D, 3> top{vertices[3], vertices[4], vertices[5]};
+    center = midpoint(smallest_enclosing_ball<Coord3D>(bottom).origin_,
+                      smallest_enclosing_ball<Coord3D>(top).origin_);
+  }
+  return {.radius2_ = max_distance2(vertices, center), .origin_ = center};
+}
+
+// Sub-prisms of the face parts (indices into the face points of a level, in
+// the parent's face order), each as its lower then its upper half: partition
+// 2 f + z for face part f and half z
+template <std::size_t P, std::size_t N, std::size_t F>
+void emplace_sub_prisms(
+    std::vector<Tile<Coord3D>> &sub_tiles, const TILE_SHAPE shape,
+    const std::array<std::array<Coord3D, P>, 3> &levels,
+    const std::array<std::array<std::size_t, N>, F> &face_parts) {
+  for (const auto &part : face_parts)
+    for (std::size_t half = 0; half < 2; ++half) {
+      TileVertices<Coord3D> vertices;
+      for (const std::size_t level : {half, half + 1})
+        for (const std::size_t point : part)
+          vertices.push_back(levels[level][point]);
+      sub_tiles.emplace_back(shape, sub_prism_sphere(shape, vertices),
+                             vertices);
+    }
+}
+
+// Index of a bottom vertex (the sorted triangle returns coordinates)
+std::size_t vertex_index(const TileVertices<Coord3D> &vertices,
+                         const Coord3D &coord) {
+  std::size_t vert = 0;
+  while (!(vertices[vert] == coord))
+    ++vert;
+  return vert;
 }
 
 PrismFrame prism_frame(const TileVertices<Coord3D> &vertices) {
@@ -288,6 +351,145 @@ void initialize_tile_helpers_3D(TileHelperVectors<Coord3D> &helper_vectors,
   }
 
   assert(helper_scalars.empty() || helper_scalars[0] != 0);
+}
+
+// Leaf indices are the mixed-radix number of the partitions taken from the
+// root, as in 2D (see get_possible_sub_tile_branches_3D)
+void split_box(std::vector<Tile<Coord3D>> &sub_tiles,
+               std::vector<const Tile<Coord3D> *> &leaf_tiles,
+               const TileVertices<Coord3D> &vertices, const tileidx_t prefix,
+               const split_t splits, const bool generate_total_leaves_vector) {
+  assert(0 < splits && sub_tiles.empty() && 0 <= prefix &&
+         leaf_tiles.empty() != generate_total_leaves_vector &&
+         vertices.size() == 8);
+
+  constexpr split_t branches = split_t(TILE_SPLITS::BOX_SPLITS);
+  sub_tiles.reserve(branches);
+  const split_t rem_splits = splits - 1;
+
+  // Face points: corners 0-3, edge midpoints 4-7 (4 + i between corners i
+  // and i + 1), center 8; the quarters are cut as the 2D rectangle's
+  std::array<Coord3D, 9> bottom, top;
+  for (std::size_t corner = 0; corner < 4; ++corner) {
+    bottom[corner] = vertices[corner];
+    top[corner] = vertices[4 + corner];
+  }
+  for (std::size_t corner = 0; corner < 4; ++corner) {
+    bottom[4 + corner] = midpoint(bottom[corner], bottom[(corner + 1) % 4]);
+    top[4 + corner] = midpoint(top[corner], top[(corner + 1) % 4]);
+  }
+  bottom[8] = midpoint(bottom[0], bottom[2]);
+  top[8] = midpoint(top[0], top[2]);
+
+  constexpr std::array<std::array<std::size_t, 4>, 4> quarters{
+      {{0, 4, 8, 7}, {1, 5, 8, 4}, {2, 6, 8, 5}, {3, 7, 8, 6}}};
+  emplace_sub_prisms(sub_tiles, TILE_SHAPE::BOX, split_levels(bottom, top),
+                     quarters);
+
+#pragma omp taskloop num_tasks(strict : 8)                                     \
+    mergeable final(rem_splits < 2) default(none)                              \
+    shared(sub_tiles, leaf_tiles)                                              \
+    firstprivate(prefix, rem_splits, generate_total_leaves_vector)
+  for (split_t partition = 0; partition < branches; ++partition) {
+    auto &sub_tile = sub_tiles[static_cast<std::size_t>(partition)];
+    const tileidx_t child_prefix = prefix * branches + partition;
+
+    if (prepare_sub_tile(sub_tile, leaf_tiles, child_prefix, rem_splits,
+                         generate_total_leaves_vector))
+      split_box(sub_tile.sub_tiles_, leaf_tiles, sub_tile.vertices_,
+                child_prefix, rem_splits, generate_total_leaves_vector);
+  }
+}
+
+void split_triangular_prism(std::vector<Tile<Coord3D>> &sub_tiles,
+                            std::vector<const Tile<Coord3D> *> &leaf_tiles,
+                            const TileVertices<Coord3D> &vertices,
+                            const tileidx_t prefix, const split_t splits,
+                            const bool generate_total_leaves_vector) {
+  assert(0 < splits && sub_tiles.empty() && 0 <= prefix &&
+         leaf_tiles.empty() != generate_total_leaves_vector &&
+         vertices.size() == 6);
+
+  constexpr split_t branches = split_t(TILE_SPLITS::TRIANGULAR_PRISM_SPLITS);
+  sub_tiles.reserve(branches);
+  const split_t rem_splits = splits - 1;
+
+  // The face is cut as the 2D triangle's (sort_triangular_vertices: AB the
+  // split edge, D its midpoint, halves C, A, D and C, D, B keeping the
+  // orientation); the top face follows the bottom vertices it lies over
+  const TileVertices<Coord3D> face{vertices[0], vertices[1], vertices[2]};
+  const auto sorted = sort_triangular_vertices(face);
+  std::array<Coord3D, 4> bottom, top;
+  for (std::size_t point = 0; point < 3; ++point) {
+    bottom[point] = sorted[point];
+    top[point] = vertices[3 + vertex_index(face, sorted[point])];
+  }
+  bottom[3] = midpoint(bottom[0], bottom[1]);
+  top[3] = midpoint(top[0], top[1]);
+
+  constexpr std::array<std::array<std::size_t, 3>, 2> halves{
+      {{2, 0, 3}, {2, 3, 1}}};
+  emplace_sub_prisms(sub_tiles, TILE_SHAPE::TRIANGULAR_PRISM,
+                     split_levels(bottom, top), halves);
+
+#pragma omp taskloop num_tasks(strict : 4)                                     \
+    mergeable final(rem_splits < 3) default(none)                              \
+    shared(sub_tiles, leaf_tiles)                                              \
+    firstprivate(prefix, rem_splits, generate_total_leaves_vector)
+  for (split_t partition = 0; partition < branches; ++partition) {
+    auto &sub_tile = sub_tiles[static_cast<std::size_t>(partition)];
+    const tileidx_t child_prefix = prefix * branches + partition;
+
+    if (prepare_sub_tile(sub_tile, leaf_tiles, child_prefix, rem_splits,
+                         generate_total_leaves_vector))
+      split_triangular_prism(sub_tile.sub_tiles_, leaf_tiles,
+                             sub_tile.vertices_, child_prefix, rem_splits,
+                             generate_total_leaves_vector);
+  }
+}
+
+void split_hexagonal_prism(std::vector<Tile<Coord3D>> &sub_tiles,
+                           std::vector<const Tile<Coord3D> *> &leaf_tiles,
+                           const TileVertices<Coord3D> &vertices,
+                           const tileidx_t prefix, const split_t splits,
+                           const bool generate_total_leaves_vector) {
+  assert(0 < splits && sub_tiles.empty() && 0 <= prefix &&
+         leaf_tiles.empty() != generate_total_leaves_vector &&
+         vertices.size() == 12);
+
+  constexpr split_t branches = split_t(TILE_SPLITS::HEXAGONAL_PRISM_SPLITS);
+  sub_tiles.reserve(branches);
+  const split_t rem_splits = splits - 1;
+
+  // Face points: vertices 0-5 and the center 6 (the midpoint of opposite
+  // vertices); the six sectors center, k, k + 1 as the 2D hexagon's
+  std::array<Coord3D, 7> bottom, top;
+  for (std::size_t vert = 0; vert < 6; ++vert) {
+    bottom[vert] = vertices[vert];
+    top[vert] = vertices[6 + vert];
+  }
+  bottom[6] = midpoint(bottom[0], bottom[3]);
+  top[6] = midpoint(top[0], top[3]);
+
+  constexpr std::array<std::array<std::size_t, 3>, 6> sectors{
+      {{6, 0, 1}, {6, 1, 2}, {6, 2, 3}, {6, 3, 4}, {6, 4, 5}, {6, 5, 0}}};
+  emplace_sub_prisms(sub_tiles, TILE_SHAPE::TRIANGULAR_PRISM,
+                     split_levels(bottom, top), sectors);
+
+#pragma omp taskloop num_tasks(strict : 6)                                     \
+    mergeable final(rem_splits < 2) default(none)                              \
+    shared(sub_tiles, leaf_tiles)                                              \
+    firstprivate(prefix, rem_splits, generate_total_leaves_vector)
+  for (split_t partition = 0; partition < branches; ++partition) {
+    auto &sub_tile = sub_tiles[static_cast<std::size_t>(partition)];
+    const tileidx_t child_prefix = prefix * branches + partition;
+
+    if (prepare_sub_tile(sub_tile, leaf_tiles, child_prefix, rem_splits,
+                         generate_total_leaves_vector))
+      split_triangular_prism(sub_tile.sub_tiles_, leaf_tiles,
+                             sub_tile.vertices_, child_prefix, rem_splits,
+                             generate_total_leaves_vector);
+  }
 }
 
 bool coord_in_tile_3D(const Coord3D &coord,

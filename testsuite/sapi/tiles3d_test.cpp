@@ -37,6 +37,9 @@
 //                            every rotation
 //   test_projection          closest surface point against the exact distance
 //   test_support             the support point is the farthest vertex
+//   test_split               leaf counts and indices, partition order,
+//                            orientation, spheres, leaves inside the parent,
+//                            volumes, coverage, rotation independence
 //   test_leaves              leaf counts, branches, max_splits, minimal splits
 
 #include <algorithm>
@@ -48,6 +51,7 @@
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "coordinate_geometry.h"
@@ -452,6 +456,121 @@ void test_support(const std::vector<TileCase> &cases, std::mt19937 &gen) {
   }
 }
 
+// Volume of a prism tile: face area times height, from triple products of
+// its bottom edges and height edge
+real prism_volume(const Tile<Coord3D> &tile) {
+  const auto &v = tile.vertices_;
+  const std::size_t n = v.size() / 2;
+  const V3 height = geometry3d_test::from(v[n]) - geometry3d_test::from(v[0]);
+  real twice_area_volume = 0;
+  // Fan of the face from vertex 0 (convex)
+  for (std::size_t i = 1; i + 1 < n; ++i) {
+    const V3 a = geometry3d_test::from(v[i]) - geometry3d_test::from(v[0]);
+    const V3 b = geometry3d_test::from(v[i + 1]) - geometry3d_test::from(v[0]);
+    const V3 cross{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z,
+                   a.x * b.y - a.y * b.x};
+    twice_area_volume += geometry3d_test::dot(cross, height);
+  }
+  return twice_area_volume / 2;
+}
+
+// Leaves reached from the root: index = mixed-radix number of the partitions
+void check_indices(const Tile<Coord3D> &tile, const tileidx_t prefix,
+                   const std::string &where_) {
+  if (tile.sub_tiles_.empty()) {
+    require(tile.index_ == prefix, "leaf index: " + where_);
+    return;
+  }
+  const auto branches = static_cast<tileidx_t>(tile.sub_tiles_.size());
+  for (tileidx_t p = 0; p < branches; ++p)
+    check_indices(tile.sub_tiles_[static_cast<std::size_t>(p)],
+                  prefix * branches + p, where_);
+}
+
+// Splitting under random rotations: leaf counts and indices, the partition
+// order (face part, then lower and upper half), orientation, enclosing
+// spheres, leaves inside the parent, volumes adding up and every point of the
+// parent in some leaf; the leaves of a turned tile are the turned leaves
+void test_split(const std::vector<TileCase> &cases, std::mt19937 &gen) {
+  std::uniform_real_distribution<real> unit(-1, 1);
+  for (std::size_t k = 0; k < cases.size(); k += 3) {
+    const auto &c = cases[k];
+    const Prism p = oracle(c);
+    const real tol = 1e3L * tolerance(p);
+    const TileCase still{c.shape, c.sides, {}, c.center};
+    const Prism p0 = oracle(still);
+    for (split_t splits = 1; splits <= 3; ++splits) {
+      const std::string at = where(c) + " splits " + std::to_string(splits);
+      Tile<Coord3D> tile(c.shape, c.center, c.sides, c.angles);
+      Tile<Coord3D> tile0(c.shape, c.center, c.sides, {});
+      tile.split(splits, true);
+      tile0.split(splits, true);
+
+      const auto leaves = compute_leaves_count<Coord3D>(splits, c.shape);
+      require(std::cmp_equal(tile.leaf_tiles_.size(), leaves),
+              "leaf count: " + at);
+      check_indices(tile, 0, at);
+
+      // Lower half before upper half at the first level
+      for (std::size_t part = 0; part < tile.sub_tiles_.size(); part += 2)
+        require(p.local(geometry3d_test::from(
+                            tile.sub_tiles_[part].c_radius_.origin_))
+                        .z <
+                    p.local(geometry3d_test::from(
+                                tile.sub_tiles_[part + 1].c_radius_.origin_))
+                        .z,
+                "lower half first: " + at);
+
+      real volume = 0;
+      for (std::size_t i = 0; i < tile.leaf_tiles_.size(); ++i) {
+        const auto *leaf = tile.leaf_tiles_[i];
+        require(leaf != nullptr && leaf->index_ == static_cast<tileidx_t>(i),
+                "leaf registration: " + at);
+        require(leaf->shape_ == (c.shape == TILE_SHAPE::BOX
+                                     ? TILE_SHAPE::BOX
+                                     : TILE_SHAPE::TRIANGULAR_PRISM),
+                "leaf shape: " + at);
+        const real leaf_volume = prism_volume(*leaf);
+        require(0 < leaf_volume, "leaf orientation: " + at);
+        volume += leaf_volume;
+        require(leaf->coord_in_tile(leaf->c_radius_.origin_),
+                "leaf center outside the leaf: " + at);
+        for (const auto &v : leaf->vertices_) {
+          require(distance2(v, leaf->c_radius_.origin_) <=
+                      leaf->c_radius_.radius2_,
+                  "vertex outside the leaf sphere: " + at);
+          require(-tol <= p.slack(p.local(geometry3d_test::from(v))),
+                  "leaf outside the parent: " + at);
+          require(leaf->coord_in_tile(v), "leaf vertex not in leaf: " + at);
+        }
+        // The turned tile's leaf is the unturned tile's leaf, turned
+        const auto *leaf0 = tile0.leaf_tiles_[i];
+        for (std::size_t v = 0; v < leaf->vertices_.size(); ++v)
+          require(geometry3d_test::norm(
+                      p.local(geometry3d_test::from(leaf->vertices_[v])) -
+                      p0.local(geometry3d_test::from(leaf0->vertices_[v]))) <=
+                      tol,
+                  "leaves depend on the rotation: " + at);
+      }
+      require(std::fabs(volume - prism_volume(tile)) <=
+                  1e-9L * prism_volume(tile),
+              "leaf volumes: " + at);
+
+      for (int sample = 0; sample < 200; ++sample) {
+        const V3 q{unit(gen) * p.radius(), unit(gen) * p.radius(),
+                   unit(gen) * p.radius()};
+        if (!(tol < p.slack(q)))
+          continue;
+        const auto coord = geometry3d_test::to_coord(p.world(q));
+        bool covered = false;
+        for (const auto *leaf : tile.leaf_tiles_)
+          covered |= leaf->coord_in_tile(coord);
+        require(covered, "point of the tile in no leaf: " + at);
+      }
+    }
+  }
+}
+
 void test_leaves() {
   const struct {
     TILE_SHAPE shape;
@@ -509,6 +628,7 @@ int main() {
   test_sampling_rotation();
   test_projection(cases, gen);
   test_support(cases, gen);
+  test_split(cases, gen);
   test_leaves();
 
   std::printf("tiles3d_test passed (%zu tile cases)\n", cases.size());

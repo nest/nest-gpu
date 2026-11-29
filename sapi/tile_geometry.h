@@ -88,6 +88,33 @@ inline void initialize_tile_helpers(TileHelperVectors<CoordT> &helper_vectors,
   }
 }
 
+// Shared body of the split taskloops of both dimensions: initializes the
+// helpers of a sub-tile and, at the last split, assigns its leaf index and
+// registers it. Returns whether the sub-tile has to be split further.
+template <Coordinate CoordT>
+inline bool prepare_sub_tile(Tile<CoordT> &sub_tile,
+                             std::vector<const Tile<CoordT> *> &leaf_tiles,
+                             const tileidx_t child_prefix,
+                             const split_t rem_splits,
+                             const bool generate_total_leaves_vector) {
+  initialize_tile_helpers<CoordT>(sub_tile.helper_vectors_,
+                                  sub_tile.helper_scalars_, sub_tile.vertices_,
+                                  sub_tile.shape_);
+
+  if (0 < rem_splits)
+    return true;
+
+  sub_tile.index_ = child_prefix;
+
+  if (generate_total_leaves_vector) {
+    const auto lt_it = leaf_tiles.begin() + sub_tile.index_;
+    assert(lt_it != leaf_tiles.end() && *lt_it == nullptr);
+    *lt_it = &sub_tile;
+  }
+
+  return false;
+}
+
 template <Coordinate CoordT>
 inline void
 split_tile(std::vector<Tile<CoordT>> &sub_tiles,
@@ -122,7 +149,25 @@ split_tile(std::vector<Tile<CoordT>> &sub_tiles,
       assert(false && "Invalid tile shape");
     }
   } else {
-    assert(false && "3D implementation not available yet");
+    switch (shape) {
+    case TILE_SHAPE::BOX:
+      split_box(sub_tiles, leaf_tiles, vertices, 0, splits,
+                generate_total_leaves_vector);
+      break;
+
+    case TILE_SHAPE::TRIANGULAR_PRISM:
+      split_triangular_prism(sub_tiles, leaf_tiles, vertices, 0, splits,
+                             generate_total_leaves_vector);
+      break;
+
+    case TILE_SHAPE::HEXAGONAL_PRISM:
+      split_hexagonal_prism(sub_tiles, leaf_tiles, vertices, 0, splits,
+                            generate_total_leaves_vector);
+      break;
+
+    default:
+      assert(false && "Invalid tile shape");
+    }
   }
 }
 
