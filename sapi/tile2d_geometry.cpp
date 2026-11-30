@@ -25,6 +25,7 @@
 #include <cassert>
 #include <cmath>
 #include <random>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -210,6 +211,7 @@ void split_rectangle(std::vector<Tile<Coord2D>> &sub_tiles,
   const split_t rem_splits = splits - 1;
   const space_t radius2 = c_radius.radius2_ / 4;
   assert(0 < radius2);
+  assert(4 <= vertices.size());
 
   Coord2D midpoints[4];
   for (vertidx_t vix = 0; vix < 4; ++vix)
@@ -250,6 +252,8 @@ void split_triangle(std::vector<Tile<Coord2D>> &sub_tiles,
   assert(0 < splits && sub_tiles.empty() && 0 <= prefix &&
          leaf_tiles.empty() != generate_total_leaves_vector);
 
+  assert(3 <= vertices.size());
+
   // The two halves are built explicitly below.
   constexpr split_t branches = split_t(TILE_SPLITS::TRIANGLE_SPLITS);
   static_assert(branches == 2);
@@ -262,7 +266,8 @@ void split_triangle(std::vector<Tile<Coord2D>> &sub_tiles,
   // family: the right triangle of angle alpha from a rectangle and its two
   // isosceles halves, and the equilateral, 30-60-90 and 120-degree isosceles
   // triangles of hexagon trees.
-  const auto sorted_coords = sort_triangular_vertices(vertices);
+  const auto sorted_coords =
+      sort_triangular_vertices(std::span<const Coord2D, 3>(vertices.data(), 3));
 
   // D, the midpoint of AB, is a vertex of both halves, which have equal
   // areas. ABC is a cyclic rotation of the tile's vertices, so it keeps their
@@ -322,6 +327,7 @@ void split_hexagon(std::vector<Tile<Coord2D>> &sub_tiles,
   const split_t rem_splits = splits - 1;
   const space_t radius2 = c_radius.radius2_ / 3;
   assert(0 < radius2);
+  assert(6 <= vertices.size());
 
   for (split_t partition = 0; partition < branches; ++partition) {
     const split_t next_partition = static_cast<split_t>((partition + 1) % 6);
@@ -360,6 +366,9 @@ bool coord_in_rectangle(const Coord2D &coord,
     return false;
 
   // The cell spanned by the edges from vertex 1
+  assert(2 <= helper_vectors.size());
+  assert(1 < vertices.size());
+  assert(2 <= helper_scalars.size());
   return algebraic_projection_comparison<false>(
       coord - vertices[1], helper_vectors[0], helper_vectors[1],
       helper_scalars[0], helper_scalars[1]);
@@ -374,6 +383,9 @@ bool coord_in_triangle(const Coord2D &coord,
     return false;
 
   // The simplex spanned by the edges from vertex 1
+  assert(2 <= helper_vectors.size());
+  assert(1 < vertices.size());
+  assert(2 <= helper_scalars.size());
   return algebraic_projection_comparison<true>(
       coord - vertices[1], helper_vectors[0], helper_vectors[1],
       helper_scalars[0], helper_scalars[1]);
@@ -388,6 +400,9 @@ bool coord_in_hexagon(const Coord2D &coord,
     return false;
 
   // Parallelogram based comparison using rotating rectangles
+  assert(6 <= helper_vectors.size());
+  assert(3 <= vertices.size());
+  assert(2 <= helper_scalars.size());
   bool res = false;
   vertidx_t rel_vix;
   for (vertidx_t vix = 0; vix < 3; ++vix) {
@@ -408,6 +423,7 @@ generate_coords_in_rectangle(const nodeidx_t first_index,
                              const TileVertices<Coord2D> &vertices,
                              const TileHelperVectors<Coord2D> &helper_vectors) {
   assert(0 <= first_index && 0 < coord_count);
+  assert(1 < vertices.size() && 1 < helper_vectors.size());
   std::vector<std::pair<nodeidx_t, Coord2D>> vec;
   vec.reserve(static_cast<std::size_t>(coord_count));
 
@@ -432,6 +448,7 @@ generate_coords_in_triangle(const nodeidx_t first_index,
                             const nodeidx_t coord_count, AnyRNG &rng,
                             const TileVertices<Coord2D> &vertices) {
   assert(0 <= first_index && 0 < coord_count);
+  assert(3 <= vertices.size());
   std::vector<std::pair<nodeidx_t, Coord2D>> vec;
   vec.reserve(static_cast<std::size_t>(coord_count));
 
@@ -460,6 +477,7 @@ generate_coords_in_hexagon(const nodeidx_t first_index,
                            const TileVertices<Coord2D> &vertices,
                            const CircumscribedRadius<Coord2D> &c_radius) {
   assert(0 <= first_index && 0 < coord_count);
+  assert(6 <= vertices.size());
   std::vector<std::pair<nodeidx_t, Coord2D>> vec;
   vec.reserve(static_cast<std::size_t>(coord_count));
 
@@ -633,6 +651,7 @@ MinkowskiVertices2D minkowski_difference_2D(const TileVertices<Coord2D> &a,
 
   const std::size_t b_count = b.size();
   const std::size_t a_count = negated_a.size();
+  assert(0 < b_count && 0 < a_count);
   std::size_t b_vertex = lowest_vertex(b);
   std::size_t a_vertex = lowest_vertex(negated_a);
 

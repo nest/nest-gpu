@@ -25,6 +25,7 @@
 #include <cassert>
 #include <cmath>
 #include <random>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -126,13 +127,16 @@ sub_prism_sphere(const TILE_SHAPE shape,
   const std::size_t face_count = vertices.size() / 2;
   Coord3D center;
   if (shape == TILE_SHAPE::BOX) {
+    assert(face_count + 2 < vertices.size());
     center = midpoint(vertices[0], vertices[face_count + 2]);
   } else {
     assert(face_count == 3);
-    const std::array<Coord3D, 3> bottom{vertices[0], vertices[1], vertices[2]};
-    const std::array<Coord3D, 3> top{vertices[3], vertices[4], vertices[5]};
-    center = midpoint(smallest_enclosing_ball<Coord3D>(bottom).origin_,
-                      smallest_enclosing_ball<Coord3D>(top).origin_);
+    center = midpoint(smallest_enclosing_ball<Coord3D>(
+                          std::span<const Coord3D, 3>(vertices.data(), 3))
+                          .origin_,
+                      smallest_enclosing_ball<Coord3D>(
+                          std::span<const Coord3D, 3>(vertices.data() + 3, 3))
+                          .origin_);
   }
   return {.radius2_ = max_distance2(vertices, center), .origin_ = center};
 }
@@ -157,16 +161,19 @@ void emplace_sub_prisms(
 }
 
 // Index of a bottom vertex (the sorted triangle returns coordinates)
-std::size_t vertex_index(const TileVertices<Coord3D> &vertices,
+std::size_t vertex_index(const std::span<const Coord3D, 3> vertices,
                          const Coord3D &coord) {
   std::size_t vert = 0;
-  while (!(vertices[vert] == coord))
+  while (!(vertices[vert] == coord) && (vert + 1 < vertices.size())) {
     ++vert;
+  }
+  assert(vertices[vert] == coord);
   return vert;
 }
 
 PrismFrame prism_frame(const TileVertices<Coord3D> &vertices) {
   const std::size_t face_count = vertices.size() / 2;
+  assert(1 < vertices.size() && face_count < vertices.size());
   PrismFrame frame{.base = vertices[0],
                    .u = vertices[1] - vertices[0],
                    .v = {},
@@ -312,6 +319,7 @@ void initialize_tile_helpers_3D(TileHelperVectors<Coord3D> &helper_vectors,
     // The cell (box) or prism spanned from bottom vertex 1 by the edges to
     // bottom vertices 0 and 2 and by the height edge
     assert(face_count == 4 || face_count == 3);
+    assert(face_count + 1 < vertices.size());
     helper_vectors = {vertices[0] - vertices[1], vertices[2] - vertices[1],
                       vertices[face_count + 1] - vertices[1]};
     const CellEdges<Coord3D> edges(helper_vectors.data(), 3);
@@ -326,6 +334,7 @@ void initialize_tile_helpers_3D(TileHelperVectors<Coord3D> &helper_vectors,
     // helper vector). The cells are congruent, so they share the determinant
     // and the tolerance of the first.
     assert(face_count == 6);
+    assert(6 < vertices.size());
     for (std::size_t vert = 0; vert < 3; ++vert) {
       helper_vectors.push_back(vertices[vert + 1] - vertices[vert]);
       helper_vectors.push_back(vertices[(vert + 4) % 6] - vertices[vert]);
@@ -410,7 +419,7 @@ void split_triangular_prism(std::vector<Tile<Coord3D>> &sub_tiles,
   // The face is cut as the 2D triangle's (sort_triangular_vertices: AB the
   // split edge, D its midpoint, halves C, A, D and C, D, B keeping the
   // orientation); the top face follows the bottom vertices it lies over
-  const TileVertices<Coord3D> face{vertices[0], vertices[1], vertices[2]};
+  const std::span<const Coord3D, 3> face(vertices.data(), 3);
   const auto sorted = sort_triangular_vertices(face);
   std::array<Coord3D, 4> bottom, top;
   for (std::size_t point = 0; point < 3; ++point) {
@@ -496,16 +505,22 @@ bool coord_in_tile_3D(const Coord3D &coord,
 
   switch (shape) {
   case TILE_SHAPE::BOX:
+    assert(3 <= helper_vectors.size());
+    assert(2 <= helper_scalars.size() && 2 <= vertices.size());
     return algebraic_projection_comparison<false>(
         coord - vertices[1], helper_vectors[0], helper_vectors[1],
         helper_vectors[2], helper_scalars[0], helper_scalars[1]);
 
   case TILE_SHAPE::TRIANGULAR_PRISM:
+    assert(3 <= helper_vectors.size());
+    assert(2 <= helper_scalars.size() && 2 <= vertices.size());
     return algebraic_projection_comparison<false, true>(
         coord - vertices[1], helper_vectors[0], helper_vectors[1],
         helper_vectors[2], helper_scalars[0], helper_scalars[1]);
 
   case TILE_SHAPE::HEXAGONAL_PRISM:
+    assert(7 <= helper_vectors.size());
+    assert(2 <= helper_scalars.size() && 3 <= vertices.size());
     for (std::size_t vert = 0; vert < 3; ++vert)
       if (algebraic_projection_comparison<false>(
               coord - vertices[vert], helper_vectors[2 * vert],

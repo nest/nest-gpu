@@ -43,7 +43,7 @@ namespace sapi {
 // have initializers). Copies (moves too: the elements are trivially copyable)
 // and swaps touch only the used elements, never an indeterminate slot.
 // Exceeding the capacity is a programming error, checked by assert (the
-// capacities are set per tile shape).
+// capacities are set per tile shape); indexing is not checked.
 template <typename T, std::size_t N> class InplaceVector {
   static_assert(std::is_trivially_copyable_v<T>);
   static_assert(0 < N && N <= UINT8_MAX);
@@ -104,12 +104,11 @@ public:
     return const_reverse_iterator(begin());
   }
 
-  constexpr T &operator[](const size_type i) noexcept {
-    assert(i < size_);
-    return data_[i];
-  }
+  // Unchecked, like std::vector's: callers check the size once (e.g. that the
+  // helper vectors hold a cell's edges) rather than on every access, which
+  // the per-pair node tests would pay for
+  constexpr T &operator[](const size_type i) noexcept { return data_[i]; }
   constexpr const T &operator[](const size_type i) const noexcept {
-    assert(i < size_);
     return data_[i];
   }
 

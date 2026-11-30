@@ -389,9 +389,7 @@ inline Coord3D circumscribed_center(const Coord3D &a, const Coord3D &b,
 // within the rounding of edge products (edge_product_tolerance)
 template <Coordinate CoordT>
 std::array<CoordT, 3>
-sort_triangular_vertices(const TileVertices<CoordT> &coord_in) {
-  assert(coord_in.size() == 3);
-
+sort_triangular_vertices(const std::span<const CoordT, 3> coord_in) {
   vertidx_t A_vix = 0, B_vix = 0, C_vix = 0, equal_lengths = 0;
   space_t largest_length = 0, prev_length = 0, max_coord2 = 0;
 
