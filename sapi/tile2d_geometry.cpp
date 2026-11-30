@@ -42,11 +42,11 @@ using MinkowskiVertices2D = InplaceVector<Coord2D, 2 * MAX_TILE_VERTICES<2>>;
 static_assert(6 <= MAX_TILE_VERTICES<2> && 6 <= MAX_TILE_HELPER_VECTORS<2> &&
               2 <= MAX_TILE_HELPER_SCALARS<2>);
 
-angle_t
+space_t
 validate_tile_parameters_2D(const TILE_SHAPE shape,
                             const std::vector<space_t> &side_lengths,
-                            const std::vector<angle_t> &angular_offsets) {
-  if (1 < angular_offsets.size())
+                            const std::vector<space_t> &angular_offsets) {
+  if (1 < angular_offsets.size() || !all_finite(angular_offsets))
     throw std::invalid_argument("Invalid offsets for tile 2D");
   const auto lengths = side_lengths.size();
 
@@ -84,17 +84,14 @@ validate_tile_parameters_2D(const TILE_SHAPE shape,
       throw std::invalid_argument("Invalid 2D radius");
   }
 
-  // Reduced to (-360, 360): the partner angles of triangle and hexagon tiles
-  // (+180, +30) then stay within angle_t
-  return angular_offsets.empty()
-             ? angle_t(0)
-             : static_cast<angle_t>(angular_offsets[0] % 360);
+  // Reduced to (-360, 360) (fmod is exact): large angles keep their rotation
+  return angular_offsets.empty() ? 0. : std::fmod(angular_offsets[0], 360.);
 }
 
 void initialize_vertices_2D(TileVertices<Coord2D> &vertices,
                             CircumscribedRadius<Coord2D> &c_radius,
                             const std::vector<space_t> &side_lengths,
-                            const angle_t angular_offset,
+                            const space_t angular_offset,
                             const bool triangular_vertices) {
   assert(vertices.empty());
   // Side values and radius are checked in validate_tile_parameters_2D
@@ -130,7 +127,7 @@ void initialize_vertices_2D(TileVertices<Coord2D> &vertices,
 void initialize_hexagon_vertices(TileVertices<Coord2D> &vertices,
                                  CircumscribedRadius<Coord2D> &c_radius,
                                  const space_t side_length,
-                                 const angle_t angular_offset) {
+                                 const space_t angular_offset) {
   assert(vertices.empty());
 
   c_radius.radius2_ = side_length * side_length;
@@ -140,7 +137,7 @@ void initialize_hexagon_vertices(TileVertices<Coord2D> &vertices,
   // Vertex k at 60 k degrees, turned clockwise by angular_offset like the
   // other tiles and the grids (rotate_displacement)
   vertices.reserve(6);
-  for (angle_t angle_ix = 0; angle_ix < 6; ++angle_ix)
+  for (int angle_ix = 0; angle_ix < 6; ++angle_ix)
     vertices.emplace_back(
         c_radius.origin_ +
         (create_angular_offset(angle_ix * 60 - angular_offset) * side_length));
@@ -494,13 +491,13 @@ generate_coords_in_hexagon(const nodeidx_t first_index,
 void initialize_tile_vertices_2D(TileVertices<Coord2D> &vertices,
                                  CircumscribedRadius<Coord2D> &c_radius,
                                  const std::vector<space_t> &side_lengths,
-                                 const std::vector<angle_t> &angular_offsets,
+                                 const std::vector<space_t> &angular_offsets,
                                  const TILE_SHAPE shape) {
   // Runs per tile inside grid generation tasks: the parameters were checked
   // once by initialize_ctc (validate_tile_parameters_2D) before the region
   assert(angular_offsets.size() < 2);
-  const angle_t angular_offset =
-      angular_offsets.empty() ? angle_t(0) : angular_offsets[0];
+  const space_t angular_offset =
+      angular_offsets.empty() ? space_t(0) : angular_offsets[0];
 
   switch (shape) {
   case TILE_SHAPE::RECTANGLE:

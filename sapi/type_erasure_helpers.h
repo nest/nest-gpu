@@ -59,7 +59,7 @@ template <typename RT> struct StateLessCreator {
   virtual RT create(const std::vector<space_t> &) const;
 
   virtual RT create(const std::vector<space_t> &,
-                    const std::vector<angle_t> &) const;
+                    const std::vector<space_t> &) const;
 
   virtual RT create(const std::vector<space_t> &, const std::vector<space_t> &,
                     const std::vector<space_t> &) const;
@@ -76,7 +76,7 @@ inline RT StateLessCreator<RT>::create(const std::vector<space_t> &) const {
 
 template <typename RT>
 inline RT StateLessCreator<RT>::create(const std::vector<space_t> &,
-                                       const std::vector<angle_t> &) const {
+                                       const std::vector<space_t> &) const {
   throw std::runtime_error("Undefined creation method for state-less creator");
 }
 

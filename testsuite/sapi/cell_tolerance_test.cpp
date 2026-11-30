@@ -197,7 +197,7 @@ void test_closed_tiles(std::mt19937_64 &rng) {
       for (const double offset : OFFSETS) {
         const Tile<Coord2D> tile(shape,
                                  construct_coord_2D(0.6 * offset, 0.8 * offset),
-                                 {scale}, {angle_t(17)});
+                                 {scale}, {space_t(17)});
         const auto &v = tile.vertices_;
         for (std::size_t e = 0; e < v.size(); ++e)
           for (int i = 0; i < SAMPLES / 4; ++i) {
@@ -223,7 +223,7 @@ void test_full_by_vertices(std::mt19937_64 &rng) {
         // Cell edges e (turned clockwise by a whole number of degrees, which
         // tiles can match) and f; the parallelogram's half-diagonals are
         // (e + f) / 2 and (f - e) / 2, its corner anchor - (e + f) / 2
-        constexpr angle_t degrees = 30;
+        constexpr space_t degrees = 30;
         const Coord2D rotation = create_angular_offset(degrees);
         const Coord2D e =
             rotate_displacement(construct_coord_2D(scale, 0.), rotation);

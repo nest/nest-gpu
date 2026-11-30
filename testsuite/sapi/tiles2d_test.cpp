@@ -55,7 +55,7 @@ int main() {
   init_omp();
   test_num_splits();
   Tile<Coord2D> tiles[7];
-  for (const angle_t rotation : {0, 90, 180, 270}) {
+  for (const space_t rotation : {0, 90, 180, 270}) {
     for (const auto &x_step : {-1, 0, 1}) {
       for (const auto &y_step : {-1, 0, 1}) {
         for (const auto &radius : {0.00001, 1.}) {

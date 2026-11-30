@@ -101,15 +101,21 @@ const std::vector<GridCase> CASES{
     {TILE_SHAPE::HEXAGONAL_PRISM, {0.5}, {2, 2, 3}},
     {TILE_SHAPE::HEXAGONAL_PRISM, {1, 2}, {1, 1, 2}}};
 
-const std::vector<std::vector<angle_t>> ANGLES{
-    {},         {90},        {37, -61, 113}, {180, 90, -90},
-    {0, 23, 0}, {0, 0, -41}, {271, 333, 7},  {-200, 145, 60}};
+const std::vector<std::vector<space_t>> ANGLES{{},
+                                               {90},
+                                               {37, -61, 113},
+                                               {180, 90, -90},
+                                               {0, 23, 0},
+                                               {0, 0, -41},
+                                               {271, 333, 7},
+                                               {-200, 145, 60},
+                                               {37.5, -12.25, 101.75}};
 
 std::string name(const TILE_SHAPE shape) {
   return TILE_SHAPE_NAMES[uint8_t(shape)];
 }
 
-std::string where(const GridCase &c, const std::vector<angle_t> &angles) {
+std::string where(const GridCase &c, const std::vector<space_t> &angles) {
   std::string s = name(c.shape) + " " + std::to_string(c.dims[0]) + "x" +
                   std::to_string(c.dims[1]) + "x" + std::to_string(c.dims[2]) +
                   " angles";
@@ -119,7 +125,7 @@ std::string where(const GridCase &c, const std::vector<angle_t> &angles) {
 }
 
 Built build(TAArray<GFCollection<Coord3D>> &gc_array, const Registries &reg,
-            const GridCase &c, const std::vector<angle_t> &angles) {
+            const GridCase &c, const std::vector<space_t> &angles) {
   Built b{construct_gf_collection<Coord3D>(
               GRID_ORIGIN, {c.dims[0], c.dims[1], c.dims[2]}, name(c.shape),
               c.sides, angles, reg.gscr, reg.socr, reg.ctcr),
@@ -164,7 +170,7 @@ V3 lattice_point(const GridCase &c, const tileidx_t i, const tileidx_t j,
 
 V3 origin() { return {GRID_ORIGIN[0], GRID_ORIGIN[1], GRID_ORIGIN[2]}; }
 
-std::array<real, 3> angle_triple(const std::vector<angle_t> &angles) {
+std::array<real, 3> angle_triple(const std::vector<space_t> &angles) {
   std::array<real, 3> a{0, 0, 0};
   for (std::size_t i = 0; i < angles.size(); ++i)
     a[i] = angles[i];
@@ -190,7 +196,7 @@ real max_dev(const TileVertices<Coord3D> &a, const std::vector<V3> &b) {
 }
 
 void test_lattice(const Built &b, const GridCase &c,
-                  const std::vector<angle_t> &angles) {
+                  const std::vector<space_t> &angles) {
   const std::string at = where(c, angles);
   const auto a = angle_triple(angles);
   const auto rows = geometry3d_test::rotation_rows(a[0], a[1], a[2]);
@@ -241,7 +247,7 @@ AnyRNG seeded_rng(const rng_seed_t seed) {
 }
 
 void test_tessellation(const Built &b, const GridCase &c,
-                       const std::vector<angle_t> &angles) {
+                       const std::vector<space_t> &angles) {
   const std::string at = where(c, angles);
   const auto &positions = b.grid.positions_;
   for (std::size_t s = 0; s < positions.size(); ++s)
@@ -279,7 +285,7 @@ void test_tessellation(const Built &b, const GridCase &c,
 }
 
 void test_wrap(const Built &b, const GridCase &c,
-               const std::vector<angle_t> &angles) {
+               const std::vector<space_t> &angles) {
   const std::string at = where(c, angles);
   const auto a = angle_triple(angles);
   const auto rows = geometry3d_test::rotation_rows(a[0], a[1], a[2]);
@@ -343,7 +349,7 @@ void test_wrap(const Built &b, const GridCase &c,
 }
 
 void test_rigid(const Built &b, const Built &still, const GridCase &c,
-                const std::vector<angle_t> &angles) {
+                const std::vector<space_t> &angles) {
   const std::string at = where(c, angles);
   const auto r = validate_tile_parameters_3D(c.shape, c.sides, angles);
   const auto rotation = create_rotation_3D(r[0], r[1], r[2]);
@@ -393,7 +399,7 @@ void check_boxes(const BoundingBox<Coord3D> &box, const TileGrid<Coord3D> &tg,
 }
 
 void test_bounding(const Built &b, const GridCase &c,
-                   const std::vector<angle_t> &angles) {
+                   const std::vector<space_t> &angles) {
   std::set<tileidx_t> seen;
   check_boxes(b.grid.bounding_box_, b.grid, seen, where(c, angles));
   require(std::cmp_equal(seen.size(), b.grid.positions_.size()),

@@ -45,7 +45,7 @@ namespace sapi {
 inline void initialize_shifted_origin_creator_3D(
     ShiftedOriginCreator<Coord3D> &soc,
     const std::vector<space_t> &side_lengths,
-    const std::vector<angle_t> &angular_offsets) {
+    const std::vector<space_t> &angular_offsets) {
   const TileAngles3D angles =
       validate_tile_parameters_3D(soc.shape_, side_lengths, angular_offsets);
   const PrismDimensions dims = prism_dimensions(soc.shape_, side_lengths);
@@ -152,23 +152,20 @@ wrap_geometry_3D(const GridPosition<Coord3D> &grid_dimensions,
 
 // The side lengths and the prisms' angles: the grid's angles with the 2D
 // tile's offset added to alpha (box 0, hexagonal prism 30); the triangular
-// prism keeps a second triple for the odd x positions (alpha + 180). The
-// angles are reduced modulo 360, so the offsets stay within angle_t.
+// prism keeps a second triple for the odd x positions (alpha + 180).
 inline void
 initialize_cached_tile_creator_3D(CachedTileCreator<Coord3D> &ctc,
                                   const std::vector<space_t> &side_lengths,
-                                  const std::vector<angle_t> &angular_offsets) {
+                                  const std::vector<space_t> &angular_offsets) {
   const TileAngles3D angles =
       validate_tile_parameters_3D(ctc.shape_, side_lengths, angular_offsets);
   ctc.side_lengths_ = side_lengths;
 
-  const angle_t base = ctc.shape_ == TILE_SHAPE::HEXAGONAL_PRISM ? 30 : 0;
-  ctc.angular_offsets_ = {static_cast<angle_t>(angles[0] + base), angles[1],
-                          angles[2]};
+  const space_t base = ctc.shape_ == TILE_SHAPE::HEXAGONAL_PRISM ? 30 : 0;
+  ctc.angular_offsets_ = {angles[0] + base, angles[1], angles[2]};
   if (ctc.shape_ == TILE_SHAPE::TRIANGULAR_PRISM)
-    ctc.angular_offsets_.insert(
-        ctc.angular_offsets_.end(),
-        {static_cast<angle_t>(angles[0] + 180), angles[1], angles[2]});
+    ctc.angular_offsets_.insert(ctc.angular_offsets_.end(),
+                                {angles[0] + 180, angles[1], angles[2]});
 }
 
 // The triangular prism at an odd x position takes the second angle triple
@@ -182,7 +179,7 @@ create_tile_3D(const Coord3D &tile_origin,
            ? 3
            : 0);
   return Tile<Coord3D>(ctc.shape_, tile_origin, ctc.side_lengths_,
-                       std::vector<angle_t>(first, first + 3));
+                       std::vector<space_t>(first, first + 3));
 }
 } // namespace sapi
 

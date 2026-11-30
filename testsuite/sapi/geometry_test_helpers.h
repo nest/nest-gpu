@@ -185,7 +185,7 @@ inline std::vector<NamedTile> tile_catalog(std::deque<Tile<Coord2D>> &roots,
     TILE_SHAPE shape;
     Coord2D origin;
     std::vector<sapi::space_t> sides;
-    std::vector<sapi::angle_t> angles;
+    std::vector<sapi::space_t> angles;
   };
   const std::vector<Root> spec{{"square",
                                 TILE_SHAPE::RECTANGLE,

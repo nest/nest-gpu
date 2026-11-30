@@ -88,6 +88,8 @@ def main() -> None:
             "grid_dimensions": (1, 1),
             "tile_type": "rectangle",
             "tile_side_lengths": (1,),
+            # Real-valued angle (degrees), passed as a ctypes double
+            "tile_angular_offsets": (37.5,),
         },
         rank_tile_ownership="shared",
     )

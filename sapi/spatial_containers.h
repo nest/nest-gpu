@@ -70,7 +70,7 @@ struct GridParameters {
   // Tile type and size
   std::string tile_type_;
   std::vector<space_t> tile_side_lengths_;
-  std::vector<angle_t> tile_angular_offsets_;
+  std::vector<space_t> tile_angular_offsets_;
 
   // Split parameters
   bool compute_splits_ = false;

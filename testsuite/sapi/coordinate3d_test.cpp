@@ -276,7 +276,7 @@ void test_create_angular_offset() {
   const std::array<double, 4> cos_table{1, 0, -1, 0};
   const std::array<double, 4> sin_table{0, 1, 0, -1};
   for (int deg = -720; deg <= 720; ++deg) {
-    const Coord2D o = create_angular_offset(static_cast<angle_t>(deg));
+    const Coord2D o = create_angular_offset(static_cast<space_t>(deg));
     if (deg % 90 == 0) {
       const int k = ((deg / 90) % 4 + 4) % 4;
       require(o.x_ == cos_table[static_cast<std::size_t>(k)] &&
@@ -333,9 +333,9 @@ void test_rotation_general() {
     const int alpha = random_int(rng, -360, 360);
     const int beta = random_int(rng, -360, 360);
     const int gamma = random_int(rng, -360, 360);
-    const auto rot = create_rotation_3D(static_cast<angle_t>(alpha),
-                                        static_cast<angle_t>(beta),
-                                        static_cast<angle_t>(gamma));
+    const auto rot = create_rotation_3D(static_cast<space_t>(alpha),
+                                        static_cast<space_t>(beta),
+                                        static_cast<space_t>(gamma));
     const Mat3 m = to_mat(rot);
     const Mat3 ref = reference_rotation(alpha, beta, gamma);
 
@@ -393,7 +393,7 @@ void test_rotation_general() {
 void test_rotation_alpha_only() {
   Rng rng(203);
   for (int alpha = -360; alpha <= 360; alpha += 3) {
-    const auto rot = create_rotation_3D(static_cast<angle_t>(alpha), 0, 0);
+    const auto rot = create_rotation_3D(static_cast<space_t>(alpha), 0, 0);
     const V3 d = random_v3(rng, -5, 5);
     const Coord3D r3 = rotate_displacement(to_c3(d), rot);
     const Coord2D r2 =
@@ -412,9 +412,9 @@ void test_rotation_right_angles() {
   for (const int alpha : angles)
     for (const int beta : angles)
       for (const int gamma : angles) {
-        const auto rot = create_rotation_3D(static_cast<angle_t>(alpha),
-                                            static_cast<angle_t>(beta),
-                                            static_cast<angle_t>(gamma));
+        const auto rot = create_rotation_3D(static_cast<space_t>(alpha),
+                                            static_cast<space_t>(beta),
+                                            static_cast<space_t>(gamma));
         const IMat3 ref = int_mul(int_mul(int_rot_z(alpha), int_rot_y(beta)),
                                   int_rot_x(gamma));
         const Mat3 m = to_mat(rot);
@@ -1217,9 +1217,9 @@ void test_prism_distance2() {
     for (int variant = 0; variant < 20; ++variant) {
       const PrismCase p = random_prism(rng, base);
       const std::vector<Coord2D> face = to_coords2(p.face);
-      const auto rot = create_rotation_3D(static_cast<angle_t>(p.alpha),
-                                          static_cast<angle_t>(p.beta),
-                                          static_cast<angle_t>(p.gamma));
+      const auto rot = create_rotation_3D(static_cast<space_t>(p.alpha),
+                                          static_cast<space_t>(p.beta),
+                                          static_cast<space_t>(p.gamma));
       const Mat3 R = reference_rotation(p.alpha, p.beta, p.gamma);
       const std::vector<V3> samples = prism_surface_samples(p, 25);
 

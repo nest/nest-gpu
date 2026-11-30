@@ -12,7 +12,7 @@ int main(int argc, char **argv) {
   RandomManager rng_manager;
   rng_manager.set_rng_seed(12345u);
   std::vector<Tile<Coord2D>> tiles2d(7);
-  for (const auto &tile_rotation : std::vector<angle_t>{0, 10, 20}) {
+  for (const auto &tile_rotation : std::vector<space_t>{0, 10, 20}) {
     for (const auto &x_step : {-8, 0, 8}) {
       for (const auto &y_step : {-8, 0, 8}) {
         for (const auto &r_step : {-8, 0, 8}) {

@@ -19,7 +19,7 @@ constexpr const auto *const triangle_str = "triangle";
 constexpr const auto *const hexagon_str = "hexagon";
 
 void tile_test() {
-  for (angle_t tile_rotation = 0; tile_rotation < 360; ++tile_rotation) {
+  for (space_t tile_rotation = 0; tile_rotation < 360; ++tile_rotation) {
     std::vector<Tile<Coord2D>> tiles2d(7);
     tiles2d[0] =
         Tile<Coord2D>(TILE_SHAPE::RECTANGLE, Coord2D(), {1}, {tile_rotation});
@@ -76,7 +76,7 @@ int main() {
   initialize_soc_registry(socr);
   initialize_ctc_registry(ctcr);
 
-  for (angle_t tile_rotation = 0; tile_rotation < 360; ++tile_rotation) {
+  for (space_t tile_rotation = 0; tile_rotation < 360; ++tile_rotation) {
     for (tileidx_t width = 1; width <= 10; ++width) {
       for (tileidx_t height = 1; height <= 10; ++height) {
         for (const auto &tile_shape :

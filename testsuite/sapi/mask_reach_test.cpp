@@ -270,7 +270,7 @@ void wrap_geometry_test(ApiTest &t) {
     const char *shape;
     std::vector<tileidx_t> dims;
     std::vector<space_t> sides;
-    angle_t angle;
+    space_t angle;
   };
   CreatorRegistry<GridTargetPositionShifts<Coord2D>> gscr;
   CreatorRegistry<ShiftedOriginCreator<Coord2D>> socr;

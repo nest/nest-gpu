@@ -39,8 +39,8 @@ namespace sapi {
 inline void initialize_shifted_origin_creator_2D(
     ShiftedOriginCreator<Coord2D> &soc,
     const std::vector<space_t> &side_lengths,
-    const std::vector<angle_t> &angular_offsets) {
-  const angle_t angular_offset =
+    const std::vector<space_t> &angular_offsets) {
+  const space_t angular_offset =
       validate_tile_parameters_2D(soc.shape_, side_lengths, angular_offsets);
   soc.helper_scalars_ = face_lattice_scalars(soc.shape_, side_lengths);
   if (angular_offset != 0)
@@ -135,14 +135,14 @@ hexagonal_wrap_geometry(const GridPosition<Coord2D> &grid_dimensions,
 
 inline void initialize_rectangular_ctc(CachedTileCreator<Coord2D> &ctc,
                                        const std::vector<space_t> &side_lengths,
-                                       const angle_t angular_offset) {
+                                       const space_t angular_offset) {
   ctc.side_lengths_ = side_lengths;
   ctc.angular_offsets_.resize(1, angular_offset);
 }
 
 inline void initialize_triangular_ctc(CachedTileCreator<Coord2D> &ctc,
                                       const std::vector<space_t> &side_lengths,
-                                      const angle_t angular_offset) {
+                                      const space_t angular_offset) {
   ctc.side_lengths_ = side_lengths;
   ctc.angular_offsets_.resize(2);
   ctc.angular_offsets_[0] = angular_offset;
@@ -151,7 +151,7 @@ inline void initialize_triangular_ctc(CachedTileCreator<Coord2D> &ctc,
 
 inline void initialize_hexagonal_ctc(CachedTileCreator<Coord2D> &ctc,
                                      const std::vector<space_t> &side_lengths,
-                                     const angle_t angular_offset) {
+                                     const space_t angular_offset) {
   ctc.side_lengths_ = side_lengths;
   ctc.angular_offsets_.resize(1, angular_offset + 30);
 }
@@ -161,8 +161,8 @@ inline void initialize_hexagonal_ctc(CachedTileCreator<Coord2D> &ctc,
 inline void
 initialize_cached_tile_creator_2D(CachedTileCreator<Coord2D> &ctc,
                                   const std::vector<space_t> &side_lengths,
-                                  const std::vector<angle_t> &angular_offsets) {
-  const angle_t angular_offset =
+                                  const std::vector<space_t> &angular_offsets) {
+  const space_t angular_offset =
       validate_tile_parameters_2D(ctc.shape_, side_lengths, angular_offsets);
 
   switch (ctc.shape_) {

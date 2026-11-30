@@ -233,16 +233,16 @@ Rows3 frame_rotation(const V &m, const V &e, const V &big_n, const V &t) {
 }
 
 // A multiple of 90 degrees a quarter of the times
-angle_t random_angle(Rng &rng) {
+space_t random_angle(Rng &rng) {
   if (rng() % 4 == 0)
-    return static_cast<angle_t>(90 * uniform_int(rng, -4, 4));
-  return static_cast<angle_t>(uniform_int(rng, -360, 360));
+    return static_cast<space_t>(90 * uniform_int(rng, -4, 4));
+  return static_cast<space_t>(uniform_int(rng, -360, 360));
 }
 
 std::array<Coord3D, 3> random_rotation(Rng &rng) {
-  const angle_t alpha = random_angle(rng);
-  const angle_t beta = random_angle(rng);
-  const angle_t gamma = random_angle(rng);
+  const space_t alpha = random_angle(rng);
+  const space_t beta = random_angle(rng);
+  const space_t gamma = random_angle(rng);
   return create_rotation_3D(alpha, beta, gamma);
 }
 
@@ -558,9 +558,9 @@ void test_rotation() {
     for (auto &a : degrees)
       a = quarter_turns ? 90 * uniform_int(rng, -4, 4)
                         : uniform_int(rng, -360, 360);
-    const auto rotation = create_rotation_3D(static_cast<angle_t>(degrees[0]),
-                                             static_cast<angle_t>(degrees[1]),
-                                             static_cast<angle_t>(degrees[2]));
+    const auto rotation = create_rotation_3D(static_cast<space_t>(degrees[0]),
+                                             static_cast<space_t>(degrees[1]),
+                                             static_cast<space_t>(degrees[2]));
     const Rows3 reference =
         reference_rotation(degrees[0], degrees[1], degrees[2]);
     const std::string where = "rotation " + std::to_string(degrees[0]) + " " +
@@ -601,7 +601,7 @@ void test_rotation() {
 
   // A rotation about z alone is the 2D rotation, z kept
   for (int alpha = -360; alpha <= 360; alpha += 7) {
-    const auto rotation = create_rotation_3D(static_cast<angle_t>(alpha), 0, 0);
+    const auto rotation = create_rotation_3D(static_cast<space_t>(alpha), 0, 0);
     const Coord3D d = random_point(rng, 10.);
     const Coord3D got = rotate_displacement(d, rotation);
     const Coord2D flat =
@@ -621,9 +621,9 @@ void test_rotation() {
     const std::array<int, 3> degrees{uniform_int(rng, -360, 360),
                                      uniform_int(rng, -360, 360),
                                      uniform_int(rng, -360, 360)};
-    const auto rotation = create_rotation_3D(static_cast<angle_t>(degrees[0]),
-                                             static_cast<angle_t>(degrees[1]),
-                                             static_cast<angle_t>(degrees[2]));
+    const auto rotation = create_rotation_3D(static_cast<space_t>(degrees[0]),
+                                             static_cast<space_t>(degrees[1]),
+                                             static_cast<space_t>(degrees[2]));
     const Rows3 reference =
         reference_rotation(degrees[0], degrees[1], degrees[2]);
     Hull box;
@@ -675,9 +675,9 @@ void test_exact_boxes() {
   Rng rng(4242);
   constexpr std::array<int, 4> turns{0, 90, 180, 270};
   const auto rotation_of = [&](const std::size_t index) {
-    return create_rotation_3D(static_cast<angle_t>(turns[index / 16]),
-                              static_cast<angle_t>(turns[index / 4 % 4]),
-                              static_cast<angle_t>(turns[index % 4]));
+    return create_rotation_3D(static_cast<space_t>(turns[index / 16]),
+                              static_cast<space_t>(turns[index / 4 % 4]),
+                              static_cast<space_t>(turns[index % 4]));
   };
   long checked = 0;
   for (std::size_t ia = 0; ia < 64; ++ia) {

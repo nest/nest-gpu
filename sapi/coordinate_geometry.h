@@ -203,11 +203,11 @@ inline space_t triple_product(const Coord3D &a, const Coord3D &b,
 }
 
 // Rotation R = Rz(alpha) Ry(beta) Rx(gamma), intrinsic z-y'-x'' angles in
-// integer degrees, by rows. Multiples of 90 degrees give exact entries (0 and
+// degrees, by rows. Exact multiples of 90 degrees give exact entries (0 and
 // +-1).
-inline std::array<Coord3D, 3> create_rotation_3D(const angle_t alpha,
-                                                 const angle_t beta,
-                                                 const angle_t gamma) {
+inline std::array<Coord3D, 3> create_rotation_3D(const space_t alpha,
+                                                 const space_t beta,
+                                                 const space_t gamma) {
   const Coord2D a = create_angular_offset(alpha);
   const Coord2D b = create_angular_offset(beta);
   const Coord2D g = create_angular_offset(gamma);

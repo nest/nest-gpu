@@ -90,7 +90,7 @@ void test_grid(TAArray<GFCollection<Coord2D>> &gc_array,
                const CreatorRegistry<CachedTileCreator<Coord2D>> &ctcr,
                const tileidx_t width, const tileidx_t height,
                const std::string tile_shape, const space_t side_length,
-               const angle_t tile_rotation) {
+               const space_t tile_rotation) {
   for (const bool double_height : {true, false}) {
     if (double_height && tile_shape == hexagon_str)
       continue;
@@ -237,12 +237,12 @@ int main() {
   initialize_ctc_registry(ctcr);
 
   // Quarter turns (exact), angles the former per-shape rules allowed (30, 45,
-  // 180) and others; grid_rotation_test checks every integer angle
-  constexpr std::array<angle_t, 10> tile_rotations{0,  1,   30,  37,  45,
+  // 180) and others; grid_rotation_test checks every quarter degree
+  constexpr std::array<space_t, 10> tile_rotations{0,  1,   30,  37,  45,
                                                    90, 133, 180, 271, 359};
 
   for (const auto &tile_shape : {rectangle_str, triangle_str, hexagon_str}) {
-    for (const angle_t tile_rotation : tile_rotations) {
+    for (const space_t tile_rotation : tile_rotations) {
       for (tileidx_t width = 1; width <= 10; ++width) {
         for (tileidx_t height = 1; height <= 10; ++height) {
           if (((((height + width) > 2) && width % 2 != 0) &&

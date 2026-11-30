@@ -38,21 +38,21 @@ namespace sapi {
 // shape (the same conditions the tile vertices are built under, see
 // initialize_vertices_2D and initialize_hexagon_vertices). Returns the angular
 // offset, 0 when none is given.
-angle_t
+space_t
 validate_tile_parameters_2D(const TILE_SHAPE shape,
                             const std::vector<space_t> &side_lengths,
-                            const std::vector<angle_t> &angular_offsets);
+                            const std::vector<space_t> &angular_offsets);
 
 void initialize_vertices_2D(TileVertices<Coord2D> &vertices,
                             CircumscribedRadius<Coord2D> &c_radius,
                             const std::vector<space_t> &side_lengths,
-                            const angle_t angular_offset,
+                            const space_t angular_offset,
                             const bool triangular_vertices);
 
 void initialize_hexagon_vertices(TileVertices<Coord2D> &vertices,
                                  CircumscribedRadius<Coord2D> &c_radius,
                                  const space_t side_length,
-                                 const angle_t angular_offset);
+                                 const space_t angular_offset);
 
 void initialize_helpers_2D(TileHelperVectors<Coord2D> &helper_vectors,
                            TileHelperScalars<Coord2D> &helper_scalars,
@@ -120,7 +120,7 @@ generate_coords_in_hexagon(const nodeidx_t first_index,
 void initialize_tile_vertices_2D(TileVertices<Coord2D> &vertices,
                                  CircumscribedRadius<Coord2D> &c_radius,
                                  const std::vector<space_t> &side_lengths,
-                                 const std::vector<angle_t> &angular_offsets,
+                                 const std::vector<space_t> &angular_offsets,
                                  const TILE_SHAPE shape);
 
 tileidx_t compute_leaves_count_2D(const split_t splits, const TILE_SHAPE shape);

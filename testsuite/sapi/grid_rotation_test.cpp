@@ -21,12 +21,12 @@
  */
 
 // Rotated 2D grids. Tiles and lattice turn clockwise together, so the grid at
-// any integer angle is the grid at 0 turned rigidly about the grid origin:
-// checked for every angle in [0, 360) and every tile shape, on the tiles, the
+// any angle is the grid at 0 turned rigidly about the grid origin: checked
+// every quarter degree in [0, 360) for every tile shape, on the tiles, the
 // edge-wrap images and their displacements, the neighborhoods and the wrap
-// geometry. Angles beyond a full turn give the grid of the angle reduced
-// modulo 360 bit for bit, also where the partner angles of triangle (+180)
-// and hexagon (+30) tiles would leave angle_t. The dimension rules stay:
+// geometry. Angles beyond a full turn (up to 1e15 degrees, negative and
+// fractional) give the grid of the angle reduced modulo 360 (fmod) bit for
+// bit. The dimension rules stay:
 // triangle grids need an even width and hexagon grids an even height, except
 // single-tile grids, at any angle.
 
@@ -82,7 +82,7 @@ struct BuiltGrid {
 
 BuiltGrid build_grid(TAArray<GFCollection<Coord2D>> &gc_array,
                      const Registries &reg, const GridCase &c,
-                     const angle_t angle) {
+                     const space_t angle) {
   BuiltGrid built{construct_gf_collection<Coord2D>(
                       GRID_ORIGIN, {c.width, c.height}, c.shape, c.sides,
                       {angle}, reg.gscr, reg.socr, reg.ctcr),
@@ -123,7 +123,7 @@ void test_rigid_rotation(TAArray<GFCollection<Coord2D>> &gc_array,
   const space_t tolerance =
       64 * std::numeric_limits<space_t>::epsilon() * extent;
 
-  for (angle_t angle = 0; angle < 360; ++angle) {
+  for (space_t angle = 0; angle < 360; angle += 0.25) {
     const std::string where = c.shape + " " + std::to_string(c.width) + "x" +
                               std::to_string(c.height) + " side " +
                               std::to_string(c.sides[0]) + " at " +
@@ -174,17 +174,13 @@ bool same_tile(const Tile<Coord2D> &a, const Tile<Coord2D> &b) {
          std::ranges::equal(a.vertices_, b.vertices_);
 }
 
-// Angles beyond a full turn, up to the limits of angle_t: the multiples of
-// 360 next to them are exact for every shape, so the partner angles must not
-// wrap around
+// Angles beyond a full turn, negative and fractional: the validation reduces
+// them with fmod (exact), so they build the grid of the reduced angle
 void test_large_angles(TAArray<GFCollection<Coord2D>> &gc_array,
                        const Registries &reg, const GridCase &c) {
-  constexpr angle_t max_angle = std::numeric_limits<angle_t>::max();
-  constexpr angle_t min_angle = std::numeric_limits<angle_t>::min();
-  for (const angle_t angle :
-       {angle_t(360), angle_t(-360), angle_t(397), angle_t(-397),
-        angle_t(32760), angle_t(-32760), max_angle, min_angle}) {
-    const auto reduced = static_cast<angle_t>(angle % 360);
+  for (const space_t angle : {360., -360., 397., -397., 32760., -32760.,
+                              1e6 + 37.5, -1e9 - 0.25, 1e15 + 90.}) {
+    const space_t reduced = std::fmod(angle, 360.);
     const auto turned = build_grid(gc_array, reg, c, angle);
     const auto reference = build_grid(gc_array, reg, c, reduced);
     const std::string where = c.shape + " at " + std::to_string(angle) +
@@ -204,7 +200,7 @@ void test_large_angles(TAArray<GFCollection<Coord2D>> &gc_array,
 // Whether the grid functors accept the dimensions at the angle
 bool accepted(const Registries &reg, const std::string &shape,
               const tileidx_t width, const tileidx_t height,
-              const angle_t angle) {
+              const space_t angle) {
   try {
     static_cast<void>(construct_gf_collection<Coord2D>(
         GRID_ORIGIN, {width, height}, shape, {1}, {angle}, reg.gscr, reg.socr,
@@ -216,7 +212,7 @@ bool accepted(const Registries &reg, const std::string &shape,
 }
 
 void test_dimension_rules(const Registries &reg) {
-  for (const angle_t angle : {angle_t(0), angle_t(37), angle_t(180)}) {
+  for (const space_t angle : {space_t(0), space_t(37), space_t(180)}) {
     const std::string at = " at " + std::to_string(angle);
     require(accepted(reg, "rectangle", 3, 5, angle), "odd rectangle" + at);
     require(!accepted(reg, "triangle", 3, 2, angle), "odd-width triangle" + at);

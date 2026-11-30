@@ -99,7 +99,6 @@ typedef TripletT<std::size_t, nodeidx_t, nodeidx_t> SpatialNodeSequence;
 typedef ArrayT<char> CharArray;
 typedef ArrayT<space_t> SpaceTArray;
 typedef ArrayT<tileidx_t> TileIdxArray;
-typedef ArrayT<angle_t> AngleTArray;
 
 typedef ArrayT<CharArray> NestedCharArray;
 typedef ArrayT<SpaceTArray> NestedSpaceTArray;
@@ -127,9 +126,9 @@ struct GPStruct {
   // Tile type and size
   CharArray tile_type_;
   SpaceTArray tile_side_lengths_;
-  // Whole degrees, turned clockwise (tiles, grids and the ellipse mask all
-  // turn clockwise)
-  AngleTArray tile_angular_offsets_;
+  // Degrees (real-valued), turned clockwise (tiles, grids and the ellipse mask
+  // all turn clockwise)
+  SpaceTArray tile_angular_offsets_;
 
   // Split parameters
   bool compute_splits_ = false;

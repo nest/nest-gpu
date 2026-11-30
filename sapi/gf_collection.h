@@ -53,7 +53,7 @@ GFCollection<CoordT> construct_gf_collection(
     const std::vector<space_t> &grid_origin,
     const std::vector<tileidx_t> &grid_dimensions, const std::string &tile_type,
     const std::vector<space_t> &tile_side_lengths,
-    const std::vector<angle_t> &tile_angular_offsets,
+    const std::vector<space_t> &tile_angular_offsets,
     const CreatorRegistry<GridTargetPositionShifts<CoordT>> &gpsr,
     const CreatorRegistry<ShiftedOriginCreator<CoordT>> &socr,
     const CreatorRegistry<CachedTileCreator<CoordT>> &ctcr) {

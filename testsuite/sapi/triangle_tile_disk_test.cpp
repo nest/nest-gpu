@@ -173,7 +173,7 @@ void check_tree(const std::string &label, const TILE_SHAPE shape,
                 const std::vector<space_t> &sides, const split_t splits,
                 const bool expect_obtuse) {
   for (const double offset : {0., 1e4})
-    for (const angle_t angle : {angle_t(0), angle_t(35), angle_t(135)}) {
+    for (const space_t angle : {space_t(0), space_t(35), space_t(135)}) {
       Tile<Coord2D> root(shape, construct_coord_2D(offset, 0.5 * offset), sides,
                          {angle});
       root.split(splits, false);

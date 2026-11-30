@@ -89,7 +89,7 @@ constexpr TILE_SHAPE SHAPES[] = {TILE_SHAPE::BOX, TILE_SHAPE::TRIANGULAR_PRISM,
 struct TileCase {
   TILE_SHAPE shape;
   std::vector<space_t> sides;
-  std::vector<angle_t> angles;
+  std::vector<space_t> angles;
   Coord3D center;
 };
 
@@ -122,9 +122,9 @@ std::vector<TileCase> random_cases(std::mt19937 &gen, const int per_set) {
       for (const auto &sides : side_sets(shape, scale))
         for (int k = 0; k < per_set; ++k) {
           const bool quarter_turns = k % 4 == 0;
-          std::vector<angle_t> angles;
+          std::vector<space_t> angles;
           for (int a = 0; a < 3; ++a)
-            angles.push_back(static_cast<angle_t>(
+            angles.push_back(static_cast<space_t>(
                 quarter_turns ? 90 * quarter(gen) : angle(gen)));
           cases.push_back(
               {shape, sides, angles,
@@ -168,7 +168,7 @@ template <typename F> bool throws_with(F f, const std::string &message) {
 void test_validation() {
   const auto check = [](const TILE_SHAPE shape,
                         const std::vector<space_t> &sides,
-                        const std::vector<angle_t> &angles,
+                        const std::vector<space_t> &angles,
                         const std::string &message) {
     require(
         throws_with([&] { validate_tile_parameters_3D(shape, sides, angles); },
@@ -204,7 +204,7 @@ void test_validation() {
 // forms build the same tile as the full ones
 void test_length_forms() {
   const Coord3D center = construct_coord_3D(0.5, -1, 2);
-  const std::vector<angle_t> angles{17, -40, 95};
+  const std::vector<space_t> angles{17, -40, 95};
   const auto same = [&](const TILE_SHAPE shape,
                         const std::vector<space_t> &short_form,
                         const std::vector<space_t> &full_form) {
@@ -241,7 +241,7 @@ void test_vertices(const std::vector<TileCase> &cases) {
 
 // alpha alone: the bottom face, moved to z = 0, is the 2D tile of the face
 void test_z_rotation_as_2d() {
-  for (angle_t alpha = -360; alpha <= 360; alpha += 15) {
+  for (space_t alpha = -360; alpha <= 360; alpha += 15) {
     const std::pair<TILE_SHAPE, std::vector<space_t>> pairs3d[] = {
         {TILE_SHAPE::BOX, {2, 1, 3}},
         {TILE_SHAPE::TRIANGULAR_PRISM, {2, 1, 3}},
@@ -266,7 +266,8 @@ void test_z_rotation_as_2d() {
                     " alpha " + std::to_string(alpha));
         // Quarter turns of exact corners stay exact; hexagon vertices round
         // cos and sin of 60 k and of 60 k - alpha differently
-        if (alpha % 90 == 0 && pairs3d[s].first != TILE_SHAPE::HEXAGONAL_PRISM)
+        if (std::fmod(alpha, 90.) == 0 &&
+            pairs3d[s].first != TILE_SHAPE::HEXAGONAL_PRISM)
           require(b.x_ == f.x_ && b.y_ == f.y_,
                   "quarter turn not exact: " + name(pairs3d[s].first));
       }
@@ -394,8 +395,8 @@ void test_sampling_rotation() {
       const TileCase still{shape, sides, {}, construct_coord_3D(3, 1, -2)};
       const Tile<Coord3D> t0(shape, still.center, sides, {});
       const Prism p0 = oracle(still);
-      for (const std::vector<angle_t> &angles :
-           {std::vector<angle_t>{90}, {37, -61, 113}, {180, 90, -90}}) {
+      for (const std::vector<space_t> &angles :
+           {std::vector<space_t>{90}, {37, -61, 113}, {180, 90, -90}}) {
         const TileCase turned{shape, sides, angles, still.center};
         const Tile<Coord3D> t1(shape, turned.center, sides, angles);
         const Prism p1 = oracle(turned);

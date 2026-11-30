@@ -54,7 +54,7 @@ template <Coordinate CoordT> struct Tile {
 
   Tile(const TILE_SHAPE shape, const CoordT &origin,
        const std::vector<space_t> &side_lengths,
-       const std::vector<angle_t> &angular_offsets);
+       const std::vector<space_t> &angular_offsets);
 
   Tile(const TILE_SHAPE shape, CircumscribedRadius<CoordT> &&c_radius,
        const TileVertices<CoordT> &vertices) noexcept;
@@ -91,7 +91,7 @@ template <Coordinate CoordT> struct Tile {
 template <Coordinate CoordT>
 Tile<CoordT>::Tile(const TILE_SHAPE shape, const CoordT &origin,
                    const std::vector<space_t> &side_lengths,
-                   const std::vector<angle_t> &angular_offsets)
+                   const std::vector<space_t> &angular_offsets)
     : shape_(shape) {
   // Built inside grid generation tasks from validated side lengths
   assert(!side_lengths.empty());

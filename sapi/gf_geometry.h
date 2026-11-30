@@ -41,7 +41,7 @@ namespace sapi {
 template <Coordinate CoordT>
 inline void initialize_soc(ShiftedOriginCreator<CoordT> &soc,
                            const std::vector<space_t> &side_lengths,
-                           const std::vector<angle_t> &angular_offsets) {
+                           const std::vector<space_t> &angular_offsets) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     initialize_shifted_origin_creator_2D(soc, side_lengths, angular_offsets);
   } else {
@@ -80,7 +80,7 @@ create_shifted_origin(const CoordT &grid_origin,
 template <Coordinate CoordT>
 inline void initialize_ctc(CachedTileCreator<CoordT> &ctc,
                            const std::vector<space_t> &side_lengths,
-                           const std::vector<angle_t> &angular_offsets) {
+                           const std::vector<space_t> &angular_offsets) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     initialize_cached_tile_creator_2D(ctc, side_lengths, angular_offsets);
   } else {

@@ -52,7 +52,7 @@ template <Coordinate CoordT> struct ShiftedOriginCreator {
 template <Coordinate CoordT> struct CachedTileCreator {
   TILE_SHAPE shape_ = TILE_SHAPE::NULL_TS;
   std::vector<space_t> side_lengths_;
-  std::vector<angle_t> angular_offsets_;
+  std::vector<space_t> angular_offsets_;
 
   bool check_dimensions(const GridPosition<CoordT> &grid_dimensions) const;
 
@@ -74,7 +74,7 @@ template <Coordinate CoordT>
 inline ShiftedOriginCreator<CoordT>
 construct_shifted_origin_creator(const TILE_SHAPE shape,
                                  const std::vector<space_t> &side_lengths,
-                                 const std::vector<angle_t> &angular_offsets) {
+                                 const std::vector<space_t> &angular_offsets) {
   ShiftedOriginCreator<CoordT> soc;
   soc.shape_ = shape;
   sapi::initialize_soc(soc, side_lengths, angular_offsets);
@@ -99,7 +99,7 @@ template <Coordinate CoordT>
 inline CachedTileCreator<CoordT>
 construct_cached_tile_creator(const TILE_SHAPE shape,
                               const std::vector<space_t> &side_lengths,
-                              const std::vector<angle_t> &angular_offsets) {
+                              const std::vector<space_t> &angular_offsets) {
   CachedTileCreator<CoordT> ctc;
   ctc.shape_ = shape;
   sapi::initialize_ctc(ctc, side_lengths, angular_offsets);

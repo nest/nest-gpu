@@ -87,7 +87,7 @@ TileVertices<Coord2D> local_face(const TILE_SHAPE shape,
                                  const PrismDimensions &dims) {
   TileVertices<Coord2D> face;
   if (shape == TILE_SHAPE::HEXAGONAL_PRISM) {
-    for (angle_t angle_ix = 0; angle_ix < 6; ++angle_ix)
+    for (int angle_ix = 0; angle_ix < 6; ++angle_ix)
       face.push_back(create_angular_offset(angle_ix * 60) *
                      dims.face_lengths[0]);
     return face;
@@ -214,8 +214,8 @@ PrismDimensions prism_dimensions(const TILE_SHAPE shape,
 TileAngles3D
 validate_tile_parameters_3D(const TILE_SHAPE shape,
                             const std::vector<space_t> &side_lengths,
-                            const std::vector<angle_t> &angular_offsets) {
-  if (3 < angular_offsets.size())
+                            const std::vector<space_t> &angular_offsets) {
+  if (3 < angular_offsets.size() || !all_finite(angular_offsets))
     throw std::invalid_argument("Invalid offsets for tile 3D");
   const auto lengths = side_lengths.size();
 
@@ -249,7 +249,7 @@ validate_tile_parameters_3D(const TILE_SHAPE shape,
   // Reduced to (-360, 360) like the 2D angle
   TileAngles3D angles{};
   for (std::size_t axis = 0; axis < angular_offsets.size(); ++axis)
-    angles[axis] = static_cast<angle_t>(angular_offsets[axis] % 360);
+    angles[axis] = std::fmod(angular_offsets[axis], 360.);
   return angles;
 }
 
@@ -277,7 +277,7 @@ TILE_SHAPE face_shape_3D(const TILE_SHAPE shape) {
 void initialize_tile_vertices_3D(TileVertices<Coord3D> &vertices,
                                  CircumscribedRadius<Coord3D> &c_radius,
                                  const std::vector<space_t> &side_lengths,
-                                 const std::vector<angle_t> &angular_offsets,
+                                 const std::vector<space_t> &angular_offsets,
                                  const TILE_SHAPE shape) {
   assert(vertices.empty() && angular_offsets.size() <= 3);
   const PrismDimensions dims = prism_dimensions(shape, side_lengths);

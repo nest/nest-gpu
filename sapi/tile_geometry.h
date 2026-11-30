@@ -45,7 +45,7 @@ template <Coordinate CoordT>
 inline void initialize_tile_vertices(
     TileVertices<CoordT> &vertices, CircumscribedRadius<CoordT> &c_radius,
     const std::vector<space_t> &side_lengths,
-    const std::vector<angle_t> &angular_offsets, const TILE_SHAPE shape) {
+    const std::vector<space_t> &angular_offsets, const TILE_SHAPE shape) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     initialize_tile_vertices_2D(vertices, c_radius, side_lengths,
                                 angular_offsets, shape);

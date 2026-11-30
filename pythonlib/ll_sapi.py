@@ -9,6 +9,7 @@ Authors: JoseJVS.
 """
 
 import ctypes
+import math
 import pathlib
 import sys
 import typing
@@ -31,7 +32,6 @@ tix_t: typing.TypeAlias = ctypes.c_int32
 dim_t: typing.TypeAlias = ctypes.c_uint8
 split_t: typing.TypeAlias = ctypes.c_uint8
 count_t: typing.TypeAlias = ctypes.c_int32
-angle_t: typing.TypeAlias = ctypes.c_int16
 space_t: typing.TypeAlias = ctypes.c_double
 conn_index_t: typing.TypeAlias = ctypes.c_uint32
 conn_param_t: typing.TypeAlias = ctypes.c_float
@@ -868,7 +868,6 @@ SpatialNodeSequence = triplet_template(ctypes.c_size_t, nix_t, nix_t)
 CharArray = array_template(ctypes.c_char)
 SpaceTArray = array_template(space_t)
 TileIdxArray = array_template(tix_t)
-AngleTArray = array_template(angle_t)
 NodeIdxArray = array_template(nix_t)
 
 NestedCharArray = array_template(CharArray)
@@ -1037,7 +1036,6 @@ _CONVERTERS = {
         nested_num_arr_to_nested_num_seq,
         lambda nested_seq: nested_num_seq_to_nested_arr(NestedTileIdxArray, nested_seq),
     ),
-    AngleTArray: (num_arr_to_num_seq, lambda seq: num_seq_to_num_arr(AngleTArray, seq)),
 }
 
 _GPS_FIELDS = (
@@ -1057,9 +1055,9 @@ _GPS_FIELDS = (
     ),
     (
         "tile_angular_offsets",
-        AngleTArray,
+        SpaceTArray,
         lambda: tuple(),
-        lambda tao: all(-(1 << 16) < a < (1 << 16) for a in tao),
+        lambda tao: len(tao) <= 3 and all(math.isfinite(a) for a in tao),
     ),
     (
         "compute_splits",

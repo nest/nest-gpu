@@ -22,7 +22,8 @@
 
 // Parameter checks reject NaN and infinite values, which pass the size
 // comparisons (a NaN side is neither almost zero nor negative): 2D and 3D tile
-// side lengths, the grid origin, the mask origin, offset and parameters of
+// side lengths and angles, the grid origin, the mask origin, offset and
+// parameters of
 // every 2D shape; inserted positions with such coordinates are in no bounding
 // box (returned as leftovers). Also the 32-bit Mersenne Twister in the RNG
 // registry: registered, the std::mt19937 sequence (seeded like every SAPI
@@ -90,6 +91,20 @@ void test_tile_sides() {
                              TILE_SHAPE::HEXAGONAL_PRISM})
       expect_rejected([&] { validate_tile_parameters_3D(shape, {1, bad}, {}); },
                       "Invalid 3D side length", "3D side");
+  }
+}
+
+// Angles are real degrees: NaN and infinite ones are rejected
+void test_angles() {
+  for (const space_t bad : NON_FINITE) {
+    expect_rejected(
+        [&] { validate_tile_parameters_2D(TILE_SHAPE::RECTANGLE, {1}, {bad}); },
+        "Invalid offsets for tile 2D", "2D angle");
+    expect_rejected(
+        [&] {
+          validate_tile_parameters_3D(TILE_SHAPE::BOX, {1}, {0., bad, 0.});
+        },
+        "Invalid offsets for tile 3D", "3D angle");
   }
 }
 
@@ -198,6 +213,7 @@ void test_mersenne_twister_32() {
 
 int main() {
   test_tile_sides();
+  test_angles();
   test_grid_origin();
   test_mask_parameters();
   test_bounding_box();

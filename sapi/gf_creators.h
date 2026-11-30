@@ -37,7 +37,7 @@ struct SOCCreator final
     : public StateLessCreator<ShiftedOriginCreator<CoordT>> {
   ShiftedOriginCreator<CoordT>
   create(const std::vector<space_t> &side_lengths,
-         const std::vector<angle_t> &angular_offsets) const override {
+         const std::vector<space_t> &angular_offsets) const override {
     return construct_shifted_origin_creator<CoordT>(shape, side_lengths,
                                                     angular_offsets);
   }
@@ -47,7 +47,7 @@ template <Coordinate CoordT, TILE_SHAPE shape>
 struct CTCCreator final : public StateLessCreator<CachedTileCreator<CoordT>> {
   CachedTileCreator<CoordT>
   create(const std::vector<space_t> &side_lengths,
-         const std::vector<angle_t> &angular_offsets) const override {
+         const std::vector<space_t> &angular_offsets) const override {
     return construct_cached_tile_creator<CoordT>(shape, side_lengths,
                                                  angular_offsets);
   }
