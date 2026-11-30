@@ -87,18 +87,21 @@ std::vector<MaskDef> triangle_defs() {
 }
 
 std::vector<MaskDef> centered_defs() {
-  return {{"circle", MASK_SHAPE::CIRCULAR, {0.35}},
-          {"ellipse", MASK_SHAPE::ELLIPTICAL, {2., 0.2, 30.}},
-          {"parallelogram", MASK_SHAPE::PARALLELOGRAM, {1., 0.2, -0.3, 0.8}}};
+  return {
+      {"circle", MASK_SHAPE::CIRCULAR, {0.35}},
+      {"ellipse", MASK_SHAPE::ELLIPTICAL, {2., 0.2, 30.}},
+      {"parallelogram", MASK_SHAPE::PARALLELOGRAM, {0.65, -0.3, 0.35, 0.5}}};
 }
 
-// Polygon of a triangular or parallelogram mask in absolute coordinates
+// Polygon of a triangular mask (edge vectors a0, a1 from the anchor vertex) or
+// a parallelogram mask (half-edges e0, e1, corners anchor +- e0 +- e1) in
+// absolute coordinates
 std::vector<P> mask_polygon(const MaskDef &def, const P anchor) {
-  const P a0{def.params[0], def.params[1]}, a1{def.params[2], def.params[3]};
-  std::vector<P> v =
-      def.shape == MASK_SHAPE::TRIANGULAR
-          ? std::vector<P>{anchor, anchor + a0, anchor + a1}
-          : std::vector<P>{anchor + a0, anchor + a1, anchor - a0, anchor - a1};
+  const P v0{def.params[0], def.params[1]}, v1{def.params[2], def.params[3]};
+  std::vector<P> v = def.shape == MASK_SHAPE::TRIANGULAR
+                         ? std::vector<P>{anchor, anchor + v0, anchor + v1}
+                         : std::vector<P>{anchor + v0 + v1, anchor - v0 + v1,
+                                          anchor - v0 - v1, anchor + v0 - v1};
   if (orientation(v) < 0)
     std::reverse(v.begin(), v.end());
   return v;

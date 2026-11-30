@@ -128,7 +128,7 @@ int main(int argc, char **argv) {
 
   mp.source_mask_name_ = "parallelogram";
   mp.source_mask_origin_ = {0, 0};
-  mp.source_mask_params_ = {0, 1, 0.25, 0.75};
+  mp.source_mask_params_ = {-0.125, 0.125, 0.125, 0.875};
 
   spam.get_nodes({dist_tns_idx1}, mp);
 

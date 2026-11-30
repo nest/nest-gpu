@@ -17,7 +17,7 @@ int main() {
          almost_equal(m.bounding_disk_.radius2_, 0.25) && m.anchor_.is_null() &&
          m.helper_scalars_.empty() && m.helper_vectors_.empty());
 
-  m = mkr.get_creator("parallelogram")->create({1, 2}, {1, 1, -1, 1}, {});
+  m = mkr.get_creator("parallelogram")->create({1, 2}, {1, 0, 0, 1}, {});
   // The disk through the corners, widened like the triangle's
   assert(m.shape_ == MASK_SHAPE::PARALLELOGRAM &&
          almost_equal(m.bounding_disk_.radius2_,

@@ -372,7 +372,7 @@ int main(int argc, char **argv) {
       {"elliptical", MASK_SHAPE::ELLIPTICAL, {2., 0.2, 45.}, {0.5, 0.5}},
       {"parallelogram",
        MASK_SHAPE::PARALLELOGRAM,
-       {0.8, 0., 0.2, 0.4},
+       {0.3, -0.2, 0.5, 0.2},
        {0.5, 0.5}},
       {"triangular", MASK_SHAPE::TRIANGULAR, {0.9, 0., 0., 0.9}, {}}};
 

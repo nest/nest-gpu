@@ -74,9 +74,9 @@ const std::vector<MaskDef> MASKS{
     {MASK_SHAPE::ELLIPTICAL, {2., 0.2, 45.}},
     {MASK_SHAPE::ELLIPTICAL, {0.5, 1.2, -60.}},
     {MASK_SHAPE::ELLIPTICAL, {1.5, 0.015, 30.}}, // 1:100
-    {MASK_SHAPE::PARALLELOGRAM, {1., 0.2, -0.3, 0.8}},
-    {MASK_SHAPE::PARALLELOGRAM, {0.8, 0., 0.2, 0.4}},
-    {MASK_SHAPE::PARALLELOGRAM, {1., 0., 1., 1e-2}}, // thin
+    {MASK_SHAPE::PARALLELOGRAM, {0.65, -0.3, 0.35, 0.5}},
+    {MASK_SHAPE::PARALLELOGRAM, {0.3, -0.2, 0.5, 0.2}},
+    {MASK_SHAPE::PARALLELOGRAM, {0., -5e-3, 1., 5e-3}}, // thin
     {MASK_SHAPE::TRIANGULAR, {1.2, 0., 0., 1.2}},
     {MASK_SHAPE::TRIANGULAR, {0., 0.9, 0.9, 0.}},    // clockwise
     {MASK_SHAPE::TRIANGULAR, {1.5, 0.1, -0.4, 0.3}}, // obtuse
@@ -525,7 +525,7 @@ void test_analytic() {
   const MaskDef circle{MASK_SHAPE::CIRCULAR, {0.5}};
   const MaskDef ellipse{MASK_SHAPE::ELLIPTICAL, {2., 0.5}};
   const MaskDef ellipse90{MASK_SHAPE::ELLIPTICAL, {2., 0.5, 90.}};
-  const MaskDef diamond{MASK_SHAPE::PARALLELOGRAM, {0.5, 0.5, -0.5, 0.5}};
+  const MaskDef diamond{MASK_SHAPE::PARALLELOGRAM, {0.5, 0., 0., 0.5}};
   const MaskDef corner{MASK_SHAPE::TRIANGULAR, {1., 0., 0., 1.}};
 
   const auto overlaps = [](const Mask<Coord2D> &m, const Tile<Coord2D> &t) {

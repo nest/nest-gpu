@@ -128,7 +128,7 @@ void test_mask_parameters() {
   const std::pair<MASK_SHAPE, std::vector<space_t>> shapes[] = {
       {MASK_SHAPE::CIRCULAR, {1}},
       {MASK_SHAPE::ELLIPTICAL, {2, 1, 30}},
-      {MASK_SHAPE::PARALLELOGRAM, {1, 0, 0, 1}},
+      {MASK_SHAPE::PARALLELOGRAM, {0.5, -0.5, 0.5, 0.5}},
       {MASK_SHAPE::TRIANGULAR, {1, 0, 0, 1}},
       {MASK_SHAPE::ANNULAR, {0.5, 1}}};
   for (const space_t bad : NON_FINITE)

@@ -26,12 +26,13 @@
 // 2D exact oracle for geometry_oracle.h. The shapes are rebuilt from the mask
 // parameters with the documented conventions only (no SAPI geometry code):
 //   circle {r}; ellipse {a, b[, degrees]}, semi-axis a along the rotated x
-//   axis; parallelogram {a0, a1}, vertices -a0, -a1, a0, a1; triangle {a0, a1},
-//   vertices 0, a0, a1, all relative to the anchor; annulus {r_in, r_out}, the
-//   closed ring r_in <= |d| <= r_out (not convex, so never tested as a convex
-//   set: a convex polygon meets it iff its farthest vertex is at least r_in
-//   from the anchor and its nearest point at most r_out, since the distance
-//   to the anchor takes every value in between on the connected polygon).
+//   axis; parallelogram {e0, e1} (half-edges), vertices +-e0 +-e1; triangle
+//   {a0, a1}, vertices 0, a0, a1, all relative to the anchor; annulus {r_in,
+//   r_out}, the closed ring r_in <= |d| <= r_out (not convex, so never tested
+//   as a convex set: a convex polygon meets it iff its farthest vertex is at
+//   least r_in from the anchor and its nearest point at most r_out, since the
+//   distance to the anchor takes every value in between on the connected
+//   polygon).
 // Two independent deciders:
 //   analytic: an ellipse maps to the unit disk by its inverse affine map, which
 //             keeps the region convex, so it meets the region iff the mapped
@@ -276,8 +277,11 @@ template <> struct GeometryOracle<sapi::Coord2D> {
       s.a = s.b = p[1];
       break;
     case sapi::MASK_SHAPE::PARALLELOGRAM:
-      s.vertices = convex_hull(
-          {{-p[0], -p[1]}, {-p[2], -p[3]}, {p[0], p[1]}, {p[2], p[3]}});
+      // Half-edges e0, e1: corners +- e0 +- e1
+      s.vertices = convex_hull({{p[0] + p[2], p[1] + p[3]},
+                                {p[0] - p[2], p[1] - p[3]},
+                                {-p[0] + p[2], -p[1] + p[3]},
+                                {-p[0] - p[2], -p[1] - p[3]}});
       break;
     case sapi::MASK_SHAPE::TRIANGULAR:
       s.vertices = convex_hull({{0, 0}, {p[0], p[1]}, {p[2], p[3]}});

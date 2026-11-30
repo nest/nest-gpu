@@ -221,8 +221,8 @@ void test_full_by_vertices(std::mt19937_64 &rng) {
           continue;
         const Coord2D anchor = construct_coord_2D(0.8 * offset, 0.6 * offset);
         // Cell edges e (turned clockwise by a whole number of degrees, which
-        // tiles can match) and f; the parallelogram's half-diagonals are
-        // (e + f) / 2 and (f - e) / 2, its corner anchor - (e + f) / 2
+        // tiles can match) and f; the parallelogram's half-edges are e / 2
+        // and f / 2, its corner anchor - (e + f) / 2
         constexpr space_t degrees = 30;
         const Coord2D rotation = create_angular_offset(degrees);
         const Coord2D e =
@@ -230,11 +230,11 @@ void test_full_by_vertices(std::mt19937_64 &rng) {
         const Coord2D f = rotate_displacement(
             construct_coord_2D(0.2 * scale, 0.7 * scale), rotation);
         const bool triangle = shape == MASK_SHAPE::TRIANGULAR;
-        const Coord2D a0 = triangle ? e : (e + f) * 0.5;
-        const Coord2D a1 = triangle ? f : (f - e) * 0.5;
+        const Coord2D a0 = triangle ? e : e * 0.5;
+        const Coord2D a1 = triangle ? f : f * 0.5;
         const auto mask = construct_mask<Coord2D>(
             shape, {anchor.x_, anchor.y_}, {a0.x_, a0.y_, a1.x_, a1.y_}, {});
-        const Coord2D corner = triangle ? anchor : anchor - a0;
+        const Coord2D corner = triangle ? anchor : anchor - (a0 + a1);
         const Coord2D inward =
             construct_coord_2D(-e.y_, e.x_) *
             (std::copysign(1., cross_2D(e, f)) / std::sqrt(vector_norm2(e)));

@@ -117,14 +117,14 @@ bool constructs(const MASK_SHAPE shape, const std::vector<double> &params) {
 
 // Mask params whose cell edges have length `scale` and the angle `angle`
 // between them: the triangle's edges are its vectors, the parallelogram's
-// edges are the differences and sums of its half-diagonals
+// edges are twice its half-edges
 std::vector<double> cell_params(const MASK_SHAPE shape, const double scale,
                                 const double angle) {
   const double e0x = scale, e0y = 0.;
   const double e1x = scale * std::cos(angle), e1y = scale * std::sin(angle);
   if (shape == MASK_SHAPE::TRIANGULAR)
     return {e0x, e0y, e1x, e1y};
-  return {(e0x + e1x) / 2, (e0y + e1y) / 2, (e1x - e0x) / 2, (e1y - e0y) / 2};
+  return {e0x / 2, e0y / 2, e1x / 2, e1y / 2};
 }
 
 // Flat cells (the sign of the determinant within rounding) are rejected at

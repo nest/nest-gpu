@@ -96,27 +96,29 @@ void initialize_elliptical_mask_helpers(
   mask.bounding_disk_.origin_ = mask.anchor_;
 }
 
-// The params are two half-diagonals a0, a1 from the anchor, the center: the
-// corners are anchor - a0, anchor - a1, anchor + a0 and anchor + a1, and the
-// edges from the corner anchor - a0 are a0 - a1 and a0 + a1. (Triangular
-// params are instead the two edge vectors from the anchor vertex.)
+// The params are two half-edge vectors e0, e1 from the anchor, the center:
+// the corners are anchor +- e0 +- e1, and the edges from the corner
+// anchor - (e0 + e1) are 2 e0 and 2 e1. (Triangular params are instead the two
+// edge vectors from the anchor vertex.)
 void initialize_parallelogram_mask_helpers(
     Mask<Coord2D> &mask, const std::vector<space_t> &mask_params) {
   if (mask_params.size() != 4)
     throw std::invalid_argument("Invalid parallelogram mask params vector");
 
   auto it = mask_params.begin();
-  auto axial_vector0 = Coord2D::copy_from_vec(it);
-  auto axial_vector1 = Coord2D::copy_from_vec(it);
+  const auto e0 = Coord2D::copy_from_vec(it);
+  const auto e1 = Coord2D::copy_from_vec(it);
+
+  // Half-diagonals e0 + e1 and e1 - e0: their ends and opposites are the
+  // corners
+  mask.helper_vectors_ = {e0 + e1, e0 * 2, e1 * 2, e1 - e0};
 
   mask.bounding_disk_.radius2_ =
-      std::fmax(vector_norm2(axial_vector0), vector_norm2(axial_vector1));
+      std::fmax(vector_norm2(mask.helper_vectors_[0]),
+                vector_norm2(mask.helper_vectors_[3]));
 
   if (almost_zero(mask.bounding_disk_.radius2_))
     throw std::invalid_argument("Invalid parallelogram mask vectors");
-
-  mask.helper_vectors_ = {axial_vector0, axial_vector0 - axial_vector1,
-                          axial_vector0 + axial_vector1, axial_vector1};
 
   // The cell spanned from the corner anchor_ - helper_vectors_[0]; its
   // distance from the origin is within |anchor_| plus an edge length

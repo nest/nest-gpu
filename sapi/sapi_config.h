@@ -103,9 +103,9 @@ template <dim_t D>
 inline constexpr std::size_t MAX_TILE_HELPER_VECTORS = D == 2 ? 6 : 7;
 template <dim_t D> inline constexpr std::size_t MAX_TILE_HELPER_SCALARS = 2;
 // Capacities of the inline mask storage per dimension. 2D: the parallelogram
-// has 4 helper vectors (a0, a0 - a1, a0 + a1, a1) and 2 helper scalars (cell
-// determinant and tolerance). The 3D values are provisional until the 3D
-// masks fix their layout.
+// has 4 helper vectors (e0 + e1, 2 e0, 2 e1, e1 - e0 for its half-edges e0,
+// e1) and 2 helper scalars (cell determinant and tolerance). The 3D values are
+// provisional until the 3D masks fix their layout.
 template <dim_t D> inline constexpr std::size_t MAX_MASK_HELPER_VECTORS = 4;
 template <dim_t D> inline constexpr std::size_t MAX_MASK_HELPER_SCALARS = 2;
 

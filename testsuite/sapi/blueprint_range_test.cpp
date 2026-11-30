@@ -57,7 +57,7 @@ const std::vector<BlueprintDef> BLUEPRINTS{
     {MASK_SHAPE::CIRCULAR, {1.2}},
     {MASK_SHAPE::ELLIPTICAL, {2., 0.2}},
     {MASK_SHAPE::ELLIPTICAL, {2., 0.2, 45.}},
-    {MASK_SHAPE::PARALLELOGRAM, {0.8, 0., 0.2, 0.4}},
+    {MASK_SHAPE::PARALLELOGRAM, {0.3, -0.2, 0.5, 0.2}},
     {MASK_SHAPE::TRIANGULAR, {0.9, 0., 0., 0.9}},
     {MASK_SHAPE::ANNULAR, {0.3, 0.9}},
     {MASK_SHAPE::ANNULAR, {1.5, 2.2}},

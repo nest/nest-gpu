@@ -26,7 +26,7 @@ void test_square() {
   assert(leaf_tiles.empty());
 
   Mask<Coord2D> rmask = construct_mask<Coord2D>(
-      MASK_SHAPE::PARALLELOGRAM, {0.0, 0.0}, {0.5, 0.5, -0.5, 0.5}, {});
+      MASK_SHAPE::PARALLELOGRAM, {0.0, 0.0}, {0.5, 0., 0., 0.5}, {});
   leaf_tiles = rmask.get_overlapping_leaf_sub_tiles(square);
   assert(leaf_tiles.size() == 4);
   leaf_tiles.clear();
@@ -56,7 +56,7 @@ void test_triangle() {
          4);
 
   Mask<Coord2D> pmask = construct_mask<Coord2D>(
-      MASK_SHAPE::PARALLELOGRAM, {1.0, -1.0}, {0.5, 0.5, -0.5, 0.5}, {});
+      MASK_SHAPE::PARALLELOGRAM, {1.0, -1.0}, {0.5, 0., 0., 0.5}, {});
   assert(pmask.get_overlapping_leaf_sub_tiles(triangle).empty());
   assert(Mask<Coord2D>(pmask).get_overlapping_leaf_sub_tiles(triangle).empty());
 
@@ -79,7 +79,7 @@ void test_hexagon() {
          6);
 
   Mask<Coord2D> pmask = construct_mask<Coord2D>(MASK_SHAPE::PARALLELOGRAM,
-                                                {-1.0, 1.0}, {-2, 2, 2, 2}, {});
+                                                {-1.0, 1.0}, {-2, 0, 0, 2}, {});
   assert(pmask.get_overlapping_leaf_sub_tiles(hexagon).size() == 6);
   assert(Mask<Coord2D>(pmask).get_overlapping_leaf_sub_tiles(hexagon).size() ==
          6);
@@ -92,8 +92,8 @@ void test_hexagon() {
 }
 
 void test_updated_dist_check() {
-  Mask<Coord2D> pmask = construct_mask<Coord2D>(MASK_SHAPE::PARALLELOGRAM,
-                                                {0, 0}, {1, 0, 0, 0.5}, {});
+  Mask<Coord2D> pmask = construct_mask<Coord2D>(
+      MASK_SHAPE::PARALLELOGRAM, {0, 0}, {0.5, -0.25, 0.5, 0.25}, {});
   Mask<Coord2D> emask =
       construct_mask<Coord2D>(MASK_SHAPE::ELLIPTICAL, {0, 0}, {1, 0.5}, {});
 
@@ -116,9 +116,8 @@ void test_updated_dist_check() {
 void test_offset() {
   Mask<Coord2D> cmask =
       construct_mask<Coord2D>(MASK_SHAPE::CIRCULAR, {0, 0}, {1.0}, {});
-  Mask<Coord2D> pmask =
-      construct_mask<Coord2D>(MASK_SHAPE::PARALLELOGRAM, {0, 0},
-                              {M_SQRT2, M_SQRT2, M_SQRT2, -M_SQRT2}, {});
+  Mask<Coord2D> pmask = construct_mask<Coord2D>(
+      MASK_SHAPE::PARALLELOGRAM, {0, 0}, {0, M_SQRT2, M_SQRT2, 0}, {});
   Mask<Coord2D> emask =
       construct_mask<Coord2D>(MASK_SHAPE::ELLIPTICAL, {0, 0}, {2, 1}, {});
 
@@ -130,9 +129,8 @@ void test_offset() {
          !emask.coord_in_mask(c).first);
 
   cmask = construct_mask<Coord2D>(MASK_SHAPE::CIRCULAR, {0, 0}, {1.0}, {2, 1});
-  pmask =
-      construct_mask<Coord2D>(MASK_SHAPE::PARALLELOGRAM, {0, 0},
-                              {M_SQRT2, M_SQRT2, M_SQRT2, -M_SQRT2}, {1, 1});
+  pmask = construct_mask<Coord2D>(MASK_SHAPE::PARALLELOGRAM, {0, 0},
+                                  {0, M_SQRT2, M_SQRT2, 0}, {1, 1});
   emask =
       construct_mask<Coord2D>(MASK_SHAPE::ELLIPTICAL, {0, 0}, {2, 1}, {0, 2});
 
@@ -142,9 +140,8 @@ void test_offset() {
   // for the two-argument query
   const auto cblueprint =
       construct_mask<Coord2D>(MASK_SHAPE::CIRCULAR, {}, {1.0}, {2, 1});
-  const auto pblueprint =
-      construct_mask<Coord2D>(MASK_SHAPE::PARALLELOGRAM, {},
-                              {M_SQRT2, M_SQRT2, M_SQRT2, -M_SQRT2}, {1, 1});
+  const auto pblueprint = construct_mask<Coord2D>(
+      MASK_SHAPE::PARALLELOGRAM, {}, {0, M_SQRT2, M_SQRT2, 0}, {1, 1});
   const auto eblueprint =
       construct_mask<Coord2D>(MASK_SHAPE::ELLIPTICAL, {}, {2, 1}, {0, 2});
   assert(cblueprint.coord_in_mask(Coord2D(), c).first &&
@@ -156,9 +153,8 @@ void test_triangular_mask() {
   Mask<Coord2D> tmask =
       construct_mask<Coord2D>(MASK_SHAPE::TRIANGULAR, {0, 0},
                               {M_SQRT2, M_SQRT2, M_SQRT2, -M_SQRT2}, {});
-  Mask<Coord2D> pmask =
-      construct_mask<Coord2D>(MASK_SHAPE::PARALLELOGRAM, {0, 0},
-                              {M_SQRT2, M_SQRT2, M_SQRT2, -M_SQRT2}, {});
+  Mask<Coord2D> pmask = construct_mask<Coord2D>(
+      MASK_SHAPE::PARALLELOGRAM, {0, 0}, {0, M_SQRT2, M_SQRT2, 0}, {});
 
   vertidx_t triangular_comparisons = 0;
   for (const auto &x : {M_SQRT2, -M_SQRT2, 1., 0., -1., 0.5, -0.5}) {

@@ -103,14 +103,13 @@ void check_scale(const double s, const std::vector<space_t> &origin) {
   check_boundary(annulus, construct_coord_2D(0.3 * s, 0.4 * s), false,
                  "annular (inner edge)", s);
 
-  // Half-diagonals a0, a1: the edge midpoint (a0 - a1) / 2 seen from the
-  // center lies on the boundary
-  const auto parallelogram = construct_mask<Coord2D>(
-      MASK_SHAPE::PARALLELOGRAM, origin, {s, 0.2 * s, 0.3 * s, 0.5 * s}, {});
-  check_boundary(
-      parallelogram,
-      construct_coord_2D(0.5 * (s - 0.3 * s), 0.5 * (0.2 * s - 0.5 * s)), true,
-      "parallelogram", s);
+  // Half-edges e0, e1: the edge midpoint e0 seen from the center lies on the
+  // boundary
+  const auto parallelogram =
+      construct_mask<Coord2D>(MASK_SHAPE::PARALLELOGRAM, origin,
+                              {0.35 * s, -0.15 * s, 0.65 * s, 0.35 * s}, {});
+  check_boundary(parallelogram, construct_coord_2D(0.35 * s, -0.15 * s), true,
+                 "parallelogram", s);
 
   // Edge vectors u, v from the anchor vertex: (u + v) / 2 lies on the
   // opposite edge
@@ -122,18 +121,18 @@ void check_scale(const double s, const std::vector<space_t> &origin) {
       "triangular", s);
 }
 
-// Corners seen from the anchor: the parallelogram's are the half-diagonals
-// and their opposites, the triangle's the anchor vertex and the edge vectors.
+// Corners seen from the anchor: the parallelogram's are +- e0 +- e1 for its
+// half-edges, the triangle's the anchor vertex and the edge vectors.
 // Nodes on them are in the mask, with the anchor and the source node 1e5 mask
 // sizes from the origin
 void check_far_corners(const double s) {
   const std::vector<space_t> origin = {1e5 * s, -0.7e5 * s};
   const Coord2D source = construct_coord_2D(-0.4e5 * s, 0.9e5 * s);
-  const Coord2D a0 = construct_coord_2D(s, 0.2 * s);
-  const Coord2D a1 = construct_coord_2D(0.3 * s, 0.5 * s);
+  const Coord2D e0 = construct_coord_2D(0.35 * s, -0.15 * s);
+  const Coord2D e1 = construct_coord_2D(0.65 * s, 0.35 * s);
   const auto parallelogram = construct_mask<Coord2D>(
-      MASK_SHAPE::PARALLELOGRAM, origin, {a0.x_, a0.y_, a1.x_, a1.y_}, {});
-  for (const Coord2D &corner : {a0, a1, a0 * -1., a1 * -1.}) {
+      MASK_SHAPE::PARALLELOGRAM, origin, {e0.x_, e0.y_, e1.x_, e1.y_}, {});
+  for (const Coord2D &corner : {e0 + e1, e1 - e0, (e0 + e1) * -1., e0 - e1}) {
     require(parallelogram.coord_in_mask(parallelogram.anchor_ + corner).first,
             at("corner node rejected", "parallelogram", s, false));
     require(parallelogram

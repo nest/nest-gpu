@@ -208,8 +208,9 @@ inline Coord2D ellipse_support(const Mask<Coord2D> &mask,
 // the frame of anchor_ (absolute for source/target masks, an offset from the
 // driver node for blueprints). Circles and the annulus have exact closed-form
 // tile tests and never reach GJK. Vertices relative to the anchor:
-// parallelogram a0, a1, -a0, -a1 (helper_vectors_[0] and [3]); triangle 0 (the
-// anchor), a0, a1 (helper_vectors_[0] and [1]).
+// parallelogram the half-diagonals e0 + e1, e1 - e0 (helper_vectors_[0] and
+// [3]) and their opposites; triangle 0 (the anchor) and its edge vectors a0,
+// a1 (helper_vectors_[0] and [1]).
 inline Coord2D mask_support(const Mask<Coord2D> &mask,
                             const Coord2D &direction) {
   switch (mask.shape_) {

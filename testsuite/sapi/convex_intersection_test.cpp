@@ -100,10 +100,10 @@ std::vector<MaskDef> mask_defs() {
     defs.push_back({MASK_SHAPE::ELLIPTICAL, {1.5, 0.015, double(degrees)}});
   }
   for (const auto &params :
-       std::vector<std::vector<space_t>>{{1., 0.2, -0.3, 0.8},
-                                         {0.8, 0., 0.2, 0.4},
-                                         {1., 0., 1., 1e-2},
-                                         {-0.5, -0.5, 0.5, -0.5}})
+       std::vector<std::vector<space_t>>{{0.65, -0.3, 0.35, 0.5},
+                                         {0.3, -0.2, 0.5, 0.2},
+                                         {0., -5e-3, 1., 5e-3},
+                                         {-0.5, 0., 0., -0.5}})
     defs.push_back({MASK_SHAPE::PARALLELOGRAM, params});
   for (const auto &params :
        std::vector<std::vector<space_t>>{{1.2, 0., 0., 1.2},
