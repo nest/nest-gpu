@@ -44,6 +44,8 @@ timer_manager.cpp
 gf_creators.h
 numerics.h
 gf2d_geometry.h
+gf2d_lattice.h
+gf3d_geometry.h
 node_insertion.h
 node_creation.h
 grid_functors.h
@@ -93,7 +95,7 @@ vp_interface.h
 mask2d_geometry.cpp
 algebraic_functors.h
 mask.h
-gf_creators.cpp
+gf3d_creators.cpp
 gf2d_creators.cpp
 coordinate_geometry.h
 convex_intersection.h

@@ -76,8 +76,9 @@ GFCollection<CoordT> construct_gf_collection(
 
   if (!gfc.ctc_.check_dimensions(gfc.grid_dimensions_))
     throw std::invalid_argument(
-        "Grid dimensions do not fit the tile shape: triangle grids need an "
-        "even x and hexagon grids an even y dimension");
+        "Grid dimensions do not fit the tile shape: triangle and triangular "
+        "prism grids need an even x, hexagon and hexagonal prism grids an "
+        "even y dimension");
 
   return gfc;
 }

@@ -38,8 +38,10 @@
 #include "sapi_forward_declarations.h"
 
 namespace sapi {
-// 3D rotation R stored by its rows (see create_rotation_3D)
-typedef std::array<Coord3D, 3> Rotation3D;
+// 3D rotation R by its rows: a view of three Coord3D, such as the array
+// create_rotation_3D returns or rows stored in helper vectors. A view: keep the
+// array it refers to alive (hold create_rotation_3D's result, not a view of it)
+using Rotation3D = std::span<const Coord3D, 3>;
 
 // Cells: the parallelotope (parallelogram, parallelepiped) or simplex
 // (triangle, tetrahedron) spanned by D edge vectors from a corner, given as a
@@ -203,8 +205,9 @@ inline space_t triple_product(const Coord3D &a, const Coord3D &b,
 // Rotation R = Rz(alpha) Ry(beta) Rx(gamma), intrinsic z-y'-x'' angles in
 // integer degrees, by rows. Multiples of 90 degrees give exact entries (0 and
 // +-1).
-inline Rotation3D create_rotation_3D(const angle_t alpha, const angle_t beta,
-                                     const angle_t gamma) {
+inline std::array<Coord3D, 3> create_rotation_3D(const angle_t alpha,
+                                                 const angle_t beta,
+                                                 const angle_t gamma) {
   const Coord2D a = create_angular_offset(alpha);
   const Coord2D b = create_angular_offset(beta);
   const Coord2D g = create_angular_offset(gamma);
@@ -221,14 +224,14 @@ inline Rotation3D create_rotation_3D(const angle_t alpha, const angle_t beta,
 // x and y (up to rounding, exactly for multiples of 90 degrees) and keeps z.
 // Like the 2D tiles and grids, a body placed with it turns clockwise.
 inline Coord3D rotate_displacement(const Coord3D &displacement,
-                                   const Rotation3D &rotation) {
+                                   const Rotation3D rotation) {
   return rotation[0] * displacement.x_ + rotation[1] * displacement.y_ +
          rotation[2] * displacement.z_;
 }
 
 // R d, the inverse of rotate_displacement
 inline Coord3D inverse_rotate_displacement(const Coord3D &displacement,
-                                           const Rotation3D &rotation) {
+                                           const Rotation3D rotation) {
   return construct_coord_3D(vector_dot(rotation[0], displacement),
                             vector_dot(rotation[1], displacement),
                             vector_dot(rotation[2], displacement));

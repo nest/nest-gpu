@@ -34,7 +34,7 @@
 #include "sapi_forward_declarations.h"
 
 // Dimension-agnostic dispatch of the grid functor queries; the dimension- and
-// shape-aware implementations are in gf2d_geometry.h (future gf3d_geometry.h),
+// shape-aware implementations are in gf2d_geometry.h and gf3d_geometry.h,
 // which grid_functors.h includes after defining the functor types, so the
 // dependent calls below find them at instantiation.
 namespace sapi {
@@ -45,7 +45,7 @@ inline void initialize_soc(ShiftedOriginCreator<CoordT> &soc,
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     initialize_shifted_origin_creator_2D(soc, side_lengths, angular_offsets);
   } else {
-    throw std::runtime_error("3D implementation not available yet");
+    initialize_shifted_origin_creator_3D(soc, side_lengths, angular_offsets);
   }
 }
 
@@ -56,23 +56,9 @@ inline WrapGeometry<CoordT>
 wrap_geometry(const GridPosition<CoordT> &grid_dimensions,
               const ShiftedOriginCreator<CoordT> &soc) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
-    switch (soc.shape_) {
-    case TILE_SHAPE::RECTANGLE:
-      return rectangular_wrap_geometry(grid_dimensions, soc);
-
-    case TILE_SHAPE::TRIANGLE:
-      return triangular_wrap_geometry(grid_dimensions, soc);
-
-    case TILE_SHAPE::HEXAGON:
-      return hexagonal_wrap_geometry(grid_dimensions, soc);
-
-    default:
-      assert(false && "Invalid tile shape");
-      return {};
-    }
+    return wrap_geometry_2D(grid_dimensions, soc);
   } else {
-    assert(false && "3D implementation not available yet");
-    return {};
+    return wrap_geometry_3D(grid_dimensions, soc);
   }
 }
 
@@ -83,25 +69,11 @@ create_shifted_origin(const CoordT &grid_origin,
                       const GridPositionParity<CoordT> &grid_position_parity,
                       const ShiftedOriginCreator<CoordT> &soc) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
-    switch (soc.shape_) {
-    case TILE_SHAPE::RECTANGLE:
-      return create_shifted_rectangular_origin(grid_origin, grid_position, soc);
-
-    case TILE_SHAPE::TRIANGLE:
-      return create_shifted_triangular_origin(grid_origin, grid_position,
-                                              grid_position_parity, soc);
-
-    case TILE_SHAPE::HEXAGON:
-      return create_shifted_hexagonal_origin(grid_origin, grid_position,
-                                             grid_position_parity, soc);
-
-    default:
-      assert(false && "Invalid tile shape");
-      return grid_origin;
-    }
+    return create_shifted_origin_2D(grid_origin, grid_position,
+                                    grid_position_parity, soc);
   } else {
-    assert(false && "3D implementation not available yet");
-    return grid_origin;
+    return create_shifted_origin_3D(grid_origin, grid_position,
+                                    grid_position_parity, soc);
   }
 }
 
@@ -112,7 +84,7 @@ inline void initialize_ctc(CachedTileCreator<CoordT> &ctc,
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     initialize_cached_tile_creator_2D(ctc, side_lengths, angular_offsets);
   } else {
-    throw std::runtime_error("3D implementation not available yet");
+    initialize_cached_tile_creator_3D(ctc, side_lengths, angular_offsets);
   }
 }
 
@@ -120,9 +92,11 @@ template <Coordinate CoordT>
 inline bool check_dimensions(const GridPosition<CoordT> &grid_dimensions,
                              const CachedTileCreator<CoordT> &ctc) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
-    return check_dimensions_2D(grid_dimensions, ctc.shape_);
+    return check_face_dimensions(grid_dimensions[0], grid_dimensions[1],
+                                 ctc.shape_);
   } else {
-    throw std::runtime_error("3D implementation not available yet");
+    return check_face_dimensions(grid_dimensions[0], grid_dimensions[1],
+                                 face_shape_3D(ctc.shape_));
   }
 }
 
@@ -132,23 +106,9 @@ create_tile(const CoordT &tile_origin,
             const GridPositionParity<CoordT> &grid_position_parity,
             const CachedTileCreator<CoordT> &ctc) {
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
-    switch (ctc.shape_) {
-    case TILE_SHAPE::RECTANGLE:
-      return create_rectangle(tile_origin, ctc);
-
-    case TILE_SHAPE::TRIANGLE:
-      return create_triangle(tile_origin, grid_position_parity, ctc);
-
-    case TILE_SHAPE::HEXAGON:
-      return create_hexagon(tile_origin, ctc);
-
-    default:
-      assert(false && "Invalid tile shape");
-      return Tile<CoordT>{};
-    }
+    return create_tile_2D(tile_origin, grid_position_parity, ctc);
   } else {
-    assert(false && "3D implementation not available yet");
-    return Tile<CoordT>{};
+    return create_tile_3D(tile_origin, grid_position_parity, ctc);
   }
 }
 } // namespace sapi

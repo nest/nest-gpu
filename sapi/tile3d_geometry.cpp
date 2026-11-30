@@ -46,11 +46,6 @@ static_assert(12 <= MAX_TILE_VERTICES<3> && 7 <= MAX_TILE_HELPER_VECTORS<3> &&
               2 <= MAX_TILE_HELPER_SCALARS<3>);
 
 namespace {
-// Face lengths (as the 2D face shape takes them) and height of a 3D tile
-struct PrismDimensions {
-  std::vector<space_t> face_lengths;
-  space_t height;
-};
 
 // Face of a 3D tile in a frame built from its vertices: bottom vertex 0 is the
 // origin, u points to bottom vertex 1, v = axis x u with the axis along the
@@ -64,34 +59,6 @@ struct PrismFrame {
   Coord3D height_edge;
   TileVertices<Coord2D> face;
 };
-
-// Validated lengths, see validate_tile_parameters_3D
-PrismDimensions prism_dimensions(const TILE_SHAPE shape,
-                                 const std::vector<space_t> &side_lengths) {
-  const auto lengths = side_lengths.size();
-  switch (shape) {
-  case TILE_SHAPE::BOX:
-    if (lengths == 1)
-      return {{side_lengths[0]}, side_lengths[0]};
-    if (lengths == 2)
-      return {{side_lengths[0]}, side_lengths[1]};
-    return {{side_lengths[0], side_lengths[1]}, side_lengths[2]};
-
-  case TILE_SHAPE::TRIANGULAR_PRISM:
-    if (lengths == 1)
-      return {{side_lengths[0]}, side_lengths[0]};
-    if (lengths == 2)
-      return {{side_lengths[0]}, side_lengths[1]};
-    return {{side_lengths[0], side_lengths[1]}, side_lengths[2]};
-
-  case TILE_SHAPE::HEXAGONAL_PRISM:
-    return {{side_lengths[0]}, side_lengths.back()};
-
-  default:
-    assert(false && "Invalid tile shape");
-    return {{1.}, 1.};
-  }
-}
 
 // Half width and half depth of the rectangle or triangle face, the depth
 // defaulting to the width
@@ -217,6 +184,33 @@ PrismFrame prism_frame(const TileVertices<Coord3D> &vertices) {
 }
 } // namespace
 
+PrismDimensions prism_dimensions(const TILE_SHAPE shape,
+                                 const std::vector<space_t> &side_lengths) {
+  const auto lengths = side_lengths.size();
+  switch (shape) {
+  case TILE_SHAPE::BOX:
+    if (lengths == 1)
+      return {{side_lengths[0]}, side_lengths[0]};
+    if (lengths == 2)
+      return {{side_lengths[0]}, side_lengths[1]};
+    return {{side_lengths[0], side_lengths[1]}, side_lengths[2]};
+
+  case TILE_SHAPE::TRIANGULAR_PRISM:
+    if (lengths == 1)
+      return {{side_lengths[0]}, side_lengths[0]};
+    if (lengths == 2)
+      return {{side_lengths[0]}, side_lengths[1]};
+    return {{side_lengths[0], side_lengths[1]}, side_lengths[2]};
+
+  case TILE_SHAPE::HEXAGONAL_PRISM:
+    return {{side_lengths[0]}, side_lengths.back()};
+
+  default:
+    assert(false && "Invalid tile shape");
+    return {{1.}, 1.};
+  }
+}
+
 TileAngles3D
 validate_tile_parameters_3D(const TILE_SHAPE shape,
                             const std::vector<space_t> &side_lengths,
@@ -291,8 +285,7 @@ void initialize_tile_vertices_3D(TileVertices<Coord3D> &vertices,
 
   TileAngles3D angles{};
   std::ranges::copy(angular_offsets, angles.begin());
-  const Rotation3D rotation =
-      create_rotation_3D(angles[0], angles[1], angles[2]);
+  const auto rotation = create_rotation_3D(angles[0], angles[1], angles[2]);
 
   for (const space_t height : {-dims.height / 2, dims.height / 2})
     for (const auto &face_vertex : face)

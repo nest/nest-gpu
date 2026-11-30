@@ -239,7 +239,7 @@ angle_t random_angle(Rng &rng) {
   return static_cast<angle_t>(uniform_int(rng, -360, 360));
 }
 
-Rotation3D random_rotation(Rng &rng) {
+std::array<Coord3D, 3> random_rotation(Rng &rng) {
   const angle_t alpha = random_angle(rng);
   const angle_t beta = random_angle(rng);
   const angle_t gamma = random_angle(rng);
@@ -409,7 +409,7 @@ struct TestBody {
 TestBody polytope_body(const PolyKind kind, Rng &rng, const double scale,
                        const Coord3D &offset) {
   const Cloud local = local_polytope(kind, rng);
-  const Rotation3D rotation = random_rotation(rng);
+  const auto rotation = random_rotation(rng);
   TestBody body;
   body.label = kind_name(kind);
   for (const auto &p : local)
@@ -558,9 +558,9 @@ void test_rotation() {
     for (auto &a : degrees)
       a = quarter_turns ? 90 * uniform_int(rng, -4, 4)
                         : uniform_int(rng, -360, 360);
-    const Rotation3D rotation = create_rotation_3D(
-        static_cast<angle_t>(degrees[0]), static_cast<angle_t>(degrees[1]),
-        static_cast<angle_t>(degrees[2]));
+    const auto rotation = create_rotation_3D(static_cast<angle_t>(degrees[0]),
+                                             static_cast<angle_t>(degrees[1]),
+                                             static_cast<angle_t>(degrees[2]));
     const Rows3 reference =
         reference_rotation(degrees[0], degrees[1], degrees[2]);
     const std::string where = "rotation " + std::to_string(degrees[0]) + " " +
@@ -601,8 +601,7 @@ void test_rotation() {
 
   // A rotation about z alone is the 2D rotation, z kept
   for (int alpha = -360; alpha <= 360; alpha += 7) {
-    const Rotation3D rotation =
-        create_rotation_3D(static_cast<angle_t>(alpha), 0, 0);
+    const auto rotation = create_rotation_3D(static_cast<angle_t>(alpha), 0, 0);
     const Coord3D d = random_point(rng, 10.);
     const Coord3D got = rotate_displacement(d, rotation);
     const Coord2D flat =
@@ -622,9 +621,9 @@ void test_rotation() {
     const std::array<int, 3> degrees{uniform_int(rng, -360, 360),
                                      uniform_int(rng, -360, 360),
                                      uniform_int(rng, -360, 360)};
-    const Rotation3D rotation = create_rotation_3D(
-        static_cast<angle_t>(degrees[0]), static_cast<angle_t>(degrees[1]),
-        static_cast<angle_t>(degrees[2]));
+    const auto rotation = create_rotation_3D(static_cast<angle_t>(degrees[0]),
+                                             static_cast<angle_t>(degrees[1]),
+                                             static_cast<angle_t>(degrees[2]));
     const Rows3 reference =
         reference_rotation(degrees[0], degrees[1], degrees[2]);
     Hull box;
@@ -650,7 +649,7 @@ void test_rotation() {
 // ---------------------------------------------------------------------------
 // 2. Boxes rotated by multiples of 90 degrees: exact touching
 // ---------------------------------------------------------------------------
-std::vector<Coord3D> quarter_turn_box(const Rotation3D &rotation,
+std::vector<Coord3D> quarter_turn_box(const Rotation3D rotation,
                                       const Coord3D &offset) {
   std::vector<Coord3D> corners;
   for (const double sx : {-0.5, 0.5})
@@ -685,7 +684,7 @@ void test_exact_boxes() {
     const Hull a{quarter_turn_box(rotation_of(ia), Coord3D())};
     const Coord3D extent_a = half_extents(a.points);
     for (int pick_b = 0; pick_b < 4; ++pick_b) {
-      const Rotation3D rotation_b = rotation_of(pick(rng, 64));
+      const auto rotation_b = rotation_of(pick(rng, 64));
       const Coord3D extent_b =
           half_extents(quarter_turn_box(rotation_b, Coord3D()));
       for (int sx = -1; sx <= 1; ++sx)

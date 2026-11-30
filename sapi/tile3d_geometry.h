@@ -41,6 +41,12 @@ namespace sapi {
 // The three rotation angles of a 3D tile (alpha, beta, gamma)
 using TileAngles3D = std::array<angle_t, 3>;
 
+// Face lengths (as the 2D face shape takes them) and height of a 3D tile
+struct PrismDimensions {
+  std::vector<space_t> face_lengths;
+  space_t height;
+};
+
 // Checks the 3D tile parameters shared by tiles and grid functors: at most
 // three angular offsets, then the number and the values of the side lengths
 // of the shape (the face lengths followed by the height; one length is every
@@ -55,6 +61,11 @@ validate_tile_parameters_3D(const TILE_SHAPE shape,
 
 // The 2D shape of the face of a 3D tile shape
 TILE_SHAPE face_shape_3D(const TILE_SHAPE shape);
+
+// The face lengths and height of validated side lengths (one length: every
+// edge; two: the face edges and the height)
+PrismDimensions prism_dimensions(const TILE_SHAPE shape,
+                                 const std::vector<space_t> &side_lengths);
 
 void initialize_tile_vertices_3D(TileVertices<Coord3D> &vertices,
                                  CircumscribedRadius<Coord3D> &c_radius,
