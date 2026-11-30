@@ -23,7 +23,9 @@
 #ifndef MASK_CONVEX_GEOMETRY_H
 #define MASK_CONVEX_GEOMETRY_H
 
+#include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -39,13 +41,13 @@
 // Templates over Mask and Tile, which they only need complete at
 // instantiation: no include of mask.h or tile.h, which include this header
 // through the per-dimension mask geometry.
-// Dimension-agnostic geometry of the convex masks: the balls' initializer and
-// the tile tests. Tile tests (and of the balls inside
-// the annulus and shell tests), shared by the per-shape dispatch of both
-// dimensions (mask2d_geometry.h, mask3d_geometry.h). A ball equals its
-// bounding disk, so the disk decides it exactly; the other convex shapes use
-// the exact intersection (GJK) of their support (mask_support, per dimension)
-// with the tiles. Both are widened by exact_filter_margin.
+// Dimension-agnostic geometry of the convex masks: the balls' initializer, the
+// node tests, the support points and the tile tests, shared by the per-shape
+// dispatch of both dimensions (mask_geometry.h); the balls' tile tests also
+// serve the annulus. A ball equals its bounding disk, so the disk decides it
+// exactly; the other convex shapes use the exact intersection (GJK) of their
+// support (mask_support) with the tiles. Both are widened by
+// exact_filter_margin.
 namespace sapi {
 // Balls (circle, sphere): one radius; the bounding disk is the ball, centered
 // on the anchor. As for every shape, squared sizes within SP_EPSILON of zero
@@ -63,6 +65,231 @@ initialize_ball_mask_helpers(Mask<CoordT> &mask,
     throw std::invalid_argument("Invalid " + name + " mask param");
 
   mask.bounding_disk_.origin_ = mask.anchor_;
+}
+
+// Node tests, dispatched per dimension from coord_in_mask (mask_geometry.h) in
+// the per-pair loops of connection_rules.h, which inline them. They are
+// written out without shared helper layers, which pushed the dispatch over
+// GCC's inlining limit when the loop was a separate function (about 30% slower
+// connection generation, measured 2026-11-25); not re-measured since the loops
+// were folded into their callers. The exceptions are single expressions chosen
+// at compile time (placed_displacement, ellipsoid_rotation): the per-pair
+// loops compile to the same code as with the expression written out (checked
+// 2026-11-28 and 2026-11-30). The cell tests check once that the helper
+// vectors hold the edges (InplaceVector's operator[] does not check) and call
+// the overload of their dimension.
+
+// The squared distances compare with floor 0 (leq_test<0.>): only relative
+// to the squared mask size, at any length scale. The one-node forms (source
+// and target masks, tile vertices) are the pair forms with placed = false: the
+// mask stays at its anchor and the source a is unused, so they pass the node
+// itself, a reference that constructs nothing. A zero source would cost an
+// addition per coordinate (0. + x does not fold, for the sign of zero).
+
+// Displacement of b from point of the mask placed at a (b - (a + point)), or
+// from point of the mask left in place (b - point)
+template <bool placed, Coordinate CoordT>
+inline CoordT placed_displacement(const CoordT &a, const CoordT &b,
+                                  const CoordT &point) {
+  if constexpr (placed)
+    return b - (a + point);
+  else
+    return b - point;
+}
+
+// Centered shapes (balls, ellipsoids, parallelotopes): the bounding disk is
+// centered on the anchor, so the disk displacement is the anchor displacement.
+// A ball is its bounding disk.
+template <bool placed = true, Coordinate CoordT>
+inline OptDisp<CoordT> coord_in_ball_mask(const CoordT &a, const CoordT &b,
+                                          const Mask<CoordT> &mask) {
+  OptDisp<CoordT> od(false, construct_displacement(placed_displacement<placed>(
+                                a, b, mask.anchor_)));
+  od.first = leq_test<0.>(od.second.distance2_, mask.bounding_disk_.radius2_);
+  return od;
+}
+
+template <Coordinate CoordT>
+inline OptDisp<CoordT> coord_in_ball_mask(const CoordT &coord,
+                                          const Mask<CoordT> &mask) {
+  return coord_in_ball_mask<false>(coord, coord, mask);
+}
+
+// Rotation of a turned ellipse or ellipsoid, stored after its squared
+// semi-axes (helper_vectors_[0]): the (cos, sin) of the angle in 2D, the rows
+// of R in 3D. Ellipses turn clockwise like the tiles: inverse_rotate_
+// displacement maps displacements into the frame of the axes.
+template <Coordinate CoordT>
+inline auto ellipsoid_rotation(const Mask<CoordT> &mask) {
+  if constexpr (CoordT::D == 2) {
+    assert(1 < mask.helper_vectors_.size());
+    return mask.helper_vectors_[1];
+  } else {
+    assert(3 < mask.helper_vectors_.size());
+    return Rotation3D(mask.helper_vectors_.data() + 1, 3);
+  }
+}
+
+// Ellipses and ellipsoids
+template <bool placed = true, Coordinate CoordT>
+inline OptDisp<CoordT> coord_in_ellipsoid_mask(const CoordT &a, const CoordT &b,
+                                               const Mask<CoordT> &mask) {
+  OptDisp<CoordT> od(false, construct_displacement(placed_displacement<placed>(
+                                a, b, mask.anchor_)));
+  if (leq_test<0.>(od.second.distance2_, mask.bounding_disk_.radius2_)) {
+    assert(0 < mask.helper_vectors_.size());
+    od.first = displacement_in_ellipsoid(
+        1 < mask.helper_vectors_.size()
+            ? inverse_rotate_displacement(od.second.displacement_,
+                                          ellipsoid_rotation(mask))
+            : od.second.displacement_,
+        mask.helper_vectors_[0]);
+  }
+  return od;
+}
+
+template <Coordinate CoordT>
+inline OptDisp<CoordT> coord_in_ellipsoid_mask(const CoordT &coord,
+                                               const Mask<CoordT> &mask) {
+  return coord_in_ellipsoid_mask<false>(coord, coord, mask);
+}
+
+// Parallelotopes (parallelogram, parallelepiped): the cell spanned from the
+// corner anchor_ - helper_vectors_[0] (the sum of the half-edges) by the full
+// edges helper_vectors_[1] to [D]
+template <bool placed = true, Coordinate CoordT>
+inline OptDisp<CoordT> coord_in_parallelotope_mask(const CoordT &a,
+                                                   const CoordT &b,
+                                                   const Mask<CoordT> &mask) {
+  OptDisp<CoordT> od(false, construct_displacement(placed_displacement<placed>(
+                                a, b, mask.anchor_)));
+  if (leq_test<0.>(od.second.distance2_, mask.bounding_disk_.radius2_)) {
+    assert(CoordT::D < mask.helper_vectors_.size());
+    assert(1 < mask.helper_scalars_.size());
+    if constexpr (CoordT::D == 2)
+      od.first = algebraic_projection_comparison<false>(
+          od.second.displacement_ + mask.helper_vectors_[0],
+          mask.helper_vectors_[1], mask.helper_vectors_[2],
+          mask.helper_scalars_[0], mask.helper_scalars_[1]);
+    else
+      od.first = algebraic_projection_comparison<false>(
+          od.second.displacement_ + mask.helper_vectors_[0],
+          mask.helper_vectors_[1], mask.helper_vectors_[2],
+          mask.helper_vectors_[3], mask.helper_scalars_[0],
+          mask.helper_scalars_[1]);
+  }
+  return od;
+}
+
+template <Coordinate CoordT>
+inline OptDisp<CoordT> coord_in_parallelotope_mask(const CoordT &coord,
+                                                   const Mask<CoordT> &mask) {
+  return coord_in_parallelotope_mask<false>(coord, coord, mask);
+}
+
+// Simplices (triangle, tetrahedron): defined relative to the anchor vertex by
+// the edges helper_vectors_[0] to [D - 1], while the bounding disk is centered
+// on the simplex: the prefilter uses the disk, the exact test and the
+// returned displacement use the anchor
+template <bool placed = true, Coordinate CoordT>
+inline OptDisp<CoordT> coord_in_simplex_mask(const CoordT &a, const CoordT &b,
+                                             const Mask<CoordT> &mask) {
+  OptDisp<CoordT> od(false, construct_displacement(placed_displacement<placed>(
+                                a, b, mask.anchor_)));
+  if (leq_test<0.>(vector_norm2(placed_displacement<placed>(
+                       a, b, mask.bounding_disk_.origin_)),
+                   mask.bounding_disk_.radius2_)) {
+    assert(CoordT::D <= mask.helper_vectors_.size());
+    assert(1 < mask.helper_scalars_.size());
+    if constexpr (CoordT::D == 2)
+      od.first = algebraic_projection_comparison<true>(
+          od.second.displacement_, mask.helper_vectors_[0],
+          mask.helper_vectors_[1], mask.helper_scalars_[0],
+          mask.helper_scalars_[1]);
+    else
+      od.first = algebraic_projection_comparison<true>(
+          od.second.displacement_, mask.helper_vectors_[0],
+          mask.helper_vectors_[1], mask.helper_vectors_[2],
+          mask.helper_scalars_[0], mask.helper_scalars_[1]);
+  }
+  return od;
+}
+
+template <Coordinate CoordT>
+inline OptDisp<CoordT> coord_in_simplex_mask(const CoordT &coord,
+                                             const Mask<CoordT> &mask) {
+  return coord_in_simplex_mask<false>(coord, coord, mask);
+}
+
+// Support point of the ellipse or ellipsoid centered at the origin: the
+// axis-aligned support in the frame of its axes, placed back with its
+// rotation when turned
+template <Coordinate CoordT>
+inline CoordT ellipsoid_mask_support(const Mask<CoordT> &mask,
+                                     const CoordT &direction) {
+  assert(0 < mask.helper_vectors_.size());
+  if (mask.helper_vectors_.size() == 1)
+    return ellipsoid_support(mask.helper_vectors_[0], direction);
+  const auto rotation = ellipsoid_rotation(mask);
+  return rotate_displacement(
+      ellipsoid_support(mask.helper_vectors_[0],
+                        inverse_rotate_displacement(direction, rotation)),
+      rotation);
+}
+
+// Support point of the parallelotope centered at the origin: the sum of its
+// half-edges (half of helper_vectors_[1] to [D]), each turned to the side of
+// direction, the corner farthest along it (the first half-edge orientation on
+// ties)
+template <Coordinate CoordT>
+inline CoordT parallelotope_mask_support(const Mask<CoordT> &mask,
+                                         const CoordT &direction) {
+  CoordT corner;
+  assert(CoordT::D < mask.helper_vectors_.size());
+  for (std::size_t eix = 1; eix <= CoordT::D; ++eix) {
+    const CoordT half_edge = mask.helper_vectors_[eix] * 0.5;
+    corner = corner + (std::islessequal(0., vector_dot(half_edge, direction))
+                           ? half_edge
+                           : half_edge.negative());
+  }
+  return corner;
+}
+
+// Support point of the simplex: its farthest vertex, the end of an edge
+// helper_vectors_[0] to [D - 1] or the anchor (0) when no edge end lies
+// beyond it (the anchor wins ties, listed first as before)
+template <Coordinate CoordT>
+inline CoordT simplex_mask_support(const Mask<CoordT> &mask,
+                                   const CoordT &direction) {
+  assert(CoordT::D <= mask.helper_vectors_.size());
+  const CoordT edge_end = farthest_point(
+      CellEdges<CoordT>(mask.helper_vectors_.data(), CoordT::D), direction);
+  return 0. < vector_dot(edge_end, direction) ? edge_end : CoordT();
+}
+
+// Support point of the mask for GJK: its farthest point along direction, in
+// the frame of anchor_ (absolute for source/target masks, an offset from the
+// driver node for blueprints). Balls and the annulus have exact closed-form
+// tile tests and never reach GJK.
+template <Coordinate CoordT>
+inline CoordT mask_support(const Mask<CoordT> &mask, const CoordT &direction) {
+  switch (mask.shape_) {
+  case MASK_SHAPE::ELLIPTICAL:
+  case MASK_SHAPE::ELLIPSOIDAL:
+    return mask.anchor_ + ellipsoid_mask_support(mask, direction);
+
+  case MASK_SHAPE::PARALLELOGRAM:
+  case MASK_SHAPE::PARALLELEPIPED:
+    return mask.anchor_ + parallelotope_mask_support(mask, direction);
+
+  case MASK_SHAPE::TRIANGULAR:
+  case MASK_SHAPE::TETRAHEDRAL:
+    return mask.anchor_ + simplex_mask_support(mask, direction);
+
+  default:
+    assert(false && "Invalid mask shape");
+    return mask.anchor_;
+  }
 }
 
 // Shared by the convex shapes: a mask holding every vertex of a tile holds

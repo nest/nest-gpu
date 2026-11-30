@@ -118,9 +118,9 @@ inline OptDisp<CoordT> coord_in_nonconvex_mask(const CoordT &a, const CoordT &b,
   }
 }
 
-// The dimension- and shape-aware functions called below (initialize_*,
-// coord_in_*_mask, the tile tests) are declared in the per-dimension files,
-// which mask.h includes after defining Mask; the dependent calls find them at
+// The shape-aware functions called below (initialize_*, coord_in_*_mask, the
+// tile tests) are declared in the convex and per-dimension files, which mask.h
+// includes after defining Mask; the dependent calls find them at
 // instantiation.
 template <Coordinate CoordT>
 inline OptDisp<CoordT> coord_in_mask(const CoordT &coord,
@@ -128,16 +128,16 @@ inline OptDisp<CoordT> coord_in_mask(const CoordT &coord,
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (mask.shape_) {
     case MASK_SHAPE::CIRCULAR:
-      return coord_in_circular_mask(coord, mask);
+      return coord_in_ball_mask(coord, mask);
 
     case MASK_SHAPE::ELLIPTICAL:
-      return coord_in_elliptical_mask(coord, mask);
+      return coord_in_ellipsoid_mask(coord, mask);
 
     case MASK_SHAPE::PARALLELOGRAM:
-      return coord_in_parallelogram_mask(coord, mask);
+      return coord_in_parallelotope_mask(coord, mask);
 
     case MASK_SHAPE::TRIANGULAR:
-      return coord_in_triangular_mask(coord, mask);
+      return coord_in_simplex_mask(coord, mask);
 
     default:
       return coord_in_nonconvex_mask(coord, mask);
@@ -145,16 +145,16 @@ inline OptDisp<CoordT> coord_in_mask(const CoordT &coord,
   } else {
     switch (mask.shape_) {
     case MASK_SHAPE::SPHERICAL:
-      return coord_in_spherical_mask(coord, mask);
+      return coord_in_ball_mask(coord, mask);
 
     case MASK_SHAPE::ELLIPSOIDAL:
-      return coord_in_ellipsoidal_mask(coord, mask);
+      return coord_in_ellipsoid_mask(coord, mask);
 
     case MASK_SHAPE::PARALLELEPIPED:
-      return coord_in_parallelepiped_mask(coord, mask);
+      return coord_in_parallelotope_mask(coord, mask);
 
     case MASK_SHAPE::TETRAHEDRAL:
-      return coord_in_tetrahedral_mask(coord, mask);
+      return coord_in_simplex_mask(coord, mask);
 
     default:
       assert(false && "Invalid mask shape");
@@ -169,16 +169,16 @@ inline OptDisp<CoordT> coord_in_mask(const CoordT &a, const CoordT &b,
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (mask.shape_) {
     case MASK_SHAPE::CIRCULAR:
-      return coord_in_circular_mask(a, b, mask);
+      return coord_in_ball_mask(a, b, mask);
 
     case MASK_SHAPE::ELLIPTICAL:
-      return coord_in_elliptical_mask(a, b, mask);
+      return coord_in_ellipsoid_mask(a, b, mask);
 
     case MASK_SHAPE::PARALLELOGRAM:
-      return coord_in_parallelogram_mask(a, b, mask);
+      return coord_in_parallelotope_mask(a, b, mask);
 
     case MASK_SHAPE::TRIANGULAR:
-      return coord_in_triangular_mask(a, b, mask);
+      return coord_in_simplex_mask(a, b, mask);
 
     default:
       return coord_in_nonconvex_mask(a, b, mask);
@@ -186,16 +186,16 @@ inline OptDisp<CoordT> coord_in_mask(const CoordT &a, const CoordT &b,
   } else {
     switch (mask.shape_) {
     case MASK_SHAPE::SPHERICAL:
-      return coord_in_spherical_mask(a, b, mask);
+      return coord_in_ball_mask(a, b, mask);
 
     case MASK_SHAPE::ELLIPSOIDAL:
-      return coord_in_ellipsoidal_mask(a, b, mask);
+      return coord_in_ellipsoid_mask(a, b, mask);
 
     case MASK_SHAPE::PARALLELEPIPED:
-      return coord_in_parallelepiped_mask(a, b, mask);
+      return coord_in_parallelotope_mask(a, b, mask);
 
     case MASK_SHAPE::TETRAHEDRAL:
-      return coord_in_tetrahedral_mask(a, b, mask);
+      return coord_in_simplex_mask(a, b, mask);
 
     default:
       assert(false && "Invalid mask shape");

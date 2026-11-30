@@ -181,6 +181,14 @@ void test_validation() {
                     "Invalid " + name + " mask vectors", name + " flat");
     expect_rejected(make(shape, {0, 0, 0, 0, 0, 0, 0, 0, 0}),
                     "Invalid " + name + " mask vectors", name + " zero");
+    // One null edge next to two fair ones, in each position: the
+    // determinant is exactly 0
+    for (std::size_t first = 0; first < 9; first += 3) {
+      std::vector<space_t> params{1, 0.2, 0, -0.3, 1, 0.1, 0.1, 0.2, 1};
+      std::fill_n(params.begin() + static_cast<std::ptrdiff_t>(first), 3, 0.);
+      expect_rejected(make(shape, params), "Invalid " + name + " mask vectors",
+                      name + " null edge " + std::to_string(first / 3));
+    }
     construct_mask<Coord3D>(shape, {}, {1, 0, 0, 0, 1, 0, 0.3, 0.2, 1e-3}, {});
   }
 }

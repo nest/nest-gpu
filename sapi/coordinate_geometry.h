@@ -848,13 +848,14 @@ inline CoordT ellipsoid_support(const CoordT &semi_axes2,
   return semi_axes2 * direction / norm;
 }
 
+// The 2D overload (an ellipse; the 3D ellipsoid follows).
 // Given ellipse with h, k center, a semi major, b semi minor, @ rotation
 // If x, y point is in ellipse then
 // X^2 / a^2 + Y^2 / b^2 <= 1
 // With X = ( x - h ) * cos @ + ( y - k ) * sin @
 // and  Y = - ( x - h ) * sin @ + ( y - k ) * cos @
-inline bool displacement_in_ellipse(const Coord2D &displacement,
-                                    const Coord2D &semi_axes) {
+inline bool displacement_in_ellipsoid(const Coord2D &displacement,
+                                      const Coord2D &semi_axes) {
   switch ((almost_zero(displacement.x_) << 0) +
           (almost_zero(displacement.y_) << 1)) {
   case 3:

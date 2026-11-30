@@ -146,6 +146,14 @@ void test_flat_masks() {
       if (1e-7 <= scale) {
         require(constructs(shape, cell_params(shape, scale, 1.)),
                 "fair mask rejected: " + where);
+        // A null edge next to that fair one, at sizes the size check
+        // admits: rejected by its determinant, exactly 0
+        for (std::size_t first = 0; first < 4; first += 2) {
+          auto params = cell_params(shape, scale, 1.);
+          params[first] = params[first + 1] = 0.;
+          require(!constructs(shape, params),
+                  "mask with a null edge accepted: " + where);
+        }
         require(constructs(shape, cell_params(shape, scale, 1e-4)),
                 "thin mask rejected: " + where);
         require(constructs(shape, cell_params(shape, scale, 1e-12)),
