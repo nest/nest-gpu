@@ -74,6 +74,8 @@ cg_creators.cpp
 tile.h
 connection_containers.cpp
 mask2d_geometry.h
+mask3d_geometry.h
+mask_convex_geometry.h
 random_manager.h
 tile_grid.h
 enum_store.h
@@ -93,6 +95,7 @@ api_containers.h
 mask_node_processing.h
 vp_interface.h
 mask2d_geometry.cpp
+mask3d_geometry.cpp
 algebraic_functors.h
 mask.h
 gf3d_creators.cpp

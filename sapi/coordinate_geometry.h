@@ -303,16 +303,18 @@ inline space_t cell_determinant(const CellEdges<CoordT> edges) {
     return triple_product(edges[0], edges[1], edges[2]);
 }
 
-// Whether the 2D cell spanned by the edges, with determinant det, is flat:
-// the sign of det is not reliable (the sine of the angle between the edges is
-// within the rounding of their products, EDGE_PRODUCT_REL_TOL). Thin cells
-// above this bound are valid: the cell test's boundary does not drift with the
-// angle.
-inline bool flat_cell(const space_t det, const Coord2D &edge0,
-                      const Coord2D &edge1) {
-  return std::islessequal(det * det,
-                          EDGE_PRODUCT_REL_TOL * EDGE_PRODUCT_REL_TOL *
-                              vector_norm2(edge0) * vector_norm2(edge1));
+// Whether the cell spanned by the edges, with determinant det, is flat: the
+// sign of det is not reliable (det, relative to the product of the edge
+// lengths, the sine of the angle between the edges in 2D, is within the
+// rounding of their products, EDGE_PRODUCT_REL_TOL). Thin cells above this
+// bound are valid: the cell test's boundary does not drift with the angle.
+template <Coordinate CoordT>
+inline bool flat_cell(const space_t det, const CellEdges<CoordT> edges) {
+  space_t lengths2 = 1;
+  for (const auto &edge : edges)
+    lengths2 *= vector_norm2(edge);
+  return std::islessequal(det * det, EDGE_PRODUCT_REL_TOL *
+                                         EDGE_PRODUCT_REL_TOL * lengths2);
 }
 
 // Tolerance of the cell test (algebraic_projection_comparison) of the cell

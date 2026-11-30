@@ -25,6 +25,7 @@ geometry_oracle.h
 geometry2d_oracle.h
 api_test_helpers.h
 geometry3d_test_helpers.h
+geometry3d_oracle.h
 )
 
 set ( sapi_tests_sources
@@ -74,6 +75,8 @@ tiles3d_test.cpp
 finite_parameters_test.cpp
 tile3d_grid_gen_test.cpp
 grid_neighborhood3d_test.cpp
+masks3d_test.cpp
+exact_geometry3d_test.cpp
 convex_intersection3d_test.cpp
 circle_filter_margin_test.cpp
 degeneracy_checks_test.cpp

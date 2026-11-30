@@ -69,12 +69,17 @@ enum class MASK_SHAPE : uint8_t {
   PARALLELOGRAM,
   TRIANGULAR,
   ANNULAR,
+  SPHERICAL,
+  ELLIPSOIDAL,
+  PARALLELEPIPED,
+  TETRAHEDRAL,
   NULL_MS
 };
 
 constexpr static const char *const
     MASK_SHAPE_NAMES[uint8_t(MASK_SHAPE::NULL_MS)] = {
-        "circular", "elliptical", "parallelogram", "triangular", "annular"};
+        "circular",  "elliptical",  "parallelogram",  "triangular", "annular",
+        "spherical", "ellipsoidal", "parallelepiped", "tetrahedral"};
 
 enum class OVERLAP_LEVEL : uint8_t { NONE, PARTIAL, FULL };
 

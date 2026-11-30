@@ -38,18 +38,6 @@ static_assert(4 <= MAX_MASK_HELPER_VECTORS<2> &&
 // reject squared sizes within SP_EPSILON of zero (almost_zero) as degenerate.
 // Above it the node tests compare squared distances relative to the squared
 // mask size only (leq_test<0.>), so they hold at any length scale.
-void initialize_circular_mask_helpers(Mask<Coord2D> &mask,
-                                      const std::vector<space_t> &mask_params) {
-  if (mask_params.size() != 1)
-    throw std::invalid_argument("Invalid circular mask params vector");
-
-  mask.bounding_disk_.radius2_ = mask_params[0] * mask_params[0];
-  if (std::signbit(mask_params[0]) || almost_zero(mask.bounding_disk_.radius2_))
-    throw std::invalid_argument("Invalid circular mask param");
-
-  mask.bounding_disk_.origin_ = mask.anchor_;
-}
-
 // Closed ring r_in <= |p - anchor| <= r_out, r_in may be 0 (a disk); the
 // bounding disk is the outer one
 void initialize_annular_mask_helpers(Mask<Coord2D> &mask,
@@ -96,10 +84,10 @@ void initialize_elliptical_mask_helpers(
   mask.bounding_disk_.origin_ = mask.anchor_;
 }
 
-// The params are two half-edge vectors e0, e1 from the anchor, the center:
-// the corners are anchor +- e0 +- e1, and the edges from the corner
-// anchor - (e0 + e1) are 2 e0 and 2 e1. (Triangular params are instead the two
-// edge vectors from the anchor vertex.)
+// The params are two half-edge vectors e0, e1 from the anchor, the center
+// (like the 3D parallelepiped's): the corners are anchor +- e0 +- e1, and the
+// edges from the corner anchor - (e0 + e1) are 2 e0 and 2 e1. (Triangular
+// params are instead the two edge vectors from the anchor vertex.)
 void initialize_parallelogram_mask_helpers(
     Mask<Coord2D> &mask, const std::vector<space_t> &mask_params) {
   if (mask_params.size() != 4)
@@ -126,8 +114,7 @@ void initialize_parallelogram_mask_helpers(
   mask.helper_scalars_ = {cell_determinant<Coord2D>(edges),
                           cell_tolerance<Coord2D>(edges, mask.anchor_)};
 
-  if (flat_cell(mask.helper_scalars_[0], mask.helper_vectors_[1],
-                mask.helper_vectors_[2]))
+  if (flat_cell(mask.helper_scalars_[0], edges))
     throw std::invalid_argument("Invalid parallelogram mask vectors");
 
   // The corners lie on the disk: widened like the triangle's, so the
@@ -193,8 +180,7 @@ void initialize_triangular_mask_helpers(
   mask.helper_scalars_ = {cell_determinant<Coord2D>(edges),
                           cell_tolerance<Coord2D>(edges, mask.anchor_)};
 
-  if (flat_cell(mask.helper_scalars_[0], mask.helper_vectors_[0],
-                mask.helper_vectors_[1]))
+  if (flat_cell(mask.helper_scalars_[0], edges))
     throw std::invalid_argument("Invalid triangular mask vectors");
 
   // Bounding disk centered on the triangle {0, a0, a1} (relative to the

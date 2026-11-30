@@ -23,6 +23,7 @@
 #include "mask_creators.h"
 #include "creator_registry.h"
 #include "mask2d_geometry.h"
+#include "mask3d_geometry.h"
 #include "type_erasure_helpers.h"
 
 namespace sapi {
@@ -48,7 +49,14 @@ void initialize_mk_registry(CreatorRegistry<Mask<Coord2D>> &mkr) {
       MASK_SHAPE_NAMES[uint8_t(MASK_SHAPE::ANNULAR)]);
 }
 
-void initialize_mk_registry(CreatorRegistry<Mask<Coord3D>> &) {
-  throw std::runtime_error("3D Masks not yet implemented");
+void initialize_mk_registry(CreatorRegistry<Mask<Coord3D>> &mkr) {
+  mkr.register_creator<MaskCreator<Coord3D, MASK_SHAPE::SPHERICAL>>(
+      MASK_SHAPE_NAMES[uint8_t(MASK_SHAPE::SPHERICAL)]);
+  mkr.register_creator<MaskCreator<Coord3D, MASK_SHAPE::ELLIPSOIDAL>>(
+      MASK_SHAPE_NAMES[uint8_t(MASK_SHAPE::ELLIPSOIDAL)]);
+  mkr.register_creator<MaskCreator<Coord3D, MASK_SHAPE::PARALLELEPIPED>>(
+      MASK_SHAPE_NAMES[uint8_t(MASK_SHAPE::PARALLELEPIPED)]);
+  mkr.register_creator<MaskCreator<Coord3D, MASK_SHAPE::TETRAHEDRAL>>(
+      MASK_SHAPE_NAMES[uint8_t(MASK_SHAPE::TETRAHEDRAL)]);
 }
 } // namespace sapi

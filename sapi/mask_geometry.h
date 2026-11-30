@@ -43,7 +43,7 @@ inline void initialize_mask_helpers(Mask<CoordT> &mask,
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (mask.shape_) {
     case MASK_SHAPE::CIRCULAR:
-      initialize_circular_mask_helpers(mask, mask_params);
+      initialize_ball_mask_helpers(mask, mask_params);
       break;
 
     case MASK_SHAPE::ELLIPTICAL:
@@ -66,7 +66,26 @@ inline void initialize_mask_helpers(Mask<CoordT> &mask,
       throw std::invalid_argument("Invalid mask shape");
     }
   } else {
-    throw std::runtime_error("3D implementation not available yet");
+    switch (mask.shape_) {
+    case MASK_SHAPE::SPHERICAL:
+      initialize_ball_mask_helpers(mask, mask_params);
+      break;
+
+    case MASK_SHAPE::ELLIPSOIDAL:
+      initialize_ellipsoidal_mask_helpers(mask, mask_params);
+      break;
+
+    case MASK_SHAPE::PARALLELEPIPED:
+      initialize_parallelepiped_mask_helpers(mask, mask_params);
+      break;
+
+    case MASK_SHAPE::TETRAHEDRAL:
+      initialize_tetrahedral_mask_helpers(mask, mask_params);
+      break;
+
+    default:
+      throw std::invalid_argument("Invalid mask shape");
+    }
   }
 }
 
@@ -124,8 +143,23 @@ inline OptDisp<CoordT> coord_in_mask(const CoordT &coord,
       return coord_in_nonconvex_mask(coord, mask);
     }
   } else {
-    assert(false && "3D implementation not available yet");
-    return {};
+    switch (mask.shape_) {
+    case MASK_SHAPE::SPHERICAL:
+      return coord_in_spherical_mask(coord, mask);
+
+    case MASK_SHAPE::ELLIPSOIDAL:
+      return coord_in_ellipsoidal_mask(coord, mask);
+
+    case MASK_SHAPE::PARALLELEPIPED:
+      return coord_in_parallelepiped_mask(coord, mask);
+
+    case MASK_SHAPE::TETRAHEDRAL:
+      return coord_in_tetrahedral_mask(coord, mask);
+
+    default:
+      assert(false && "Invalid mask shape");
+      return {};
+    }
   }
 }
 
@@ -150,8 +184,23 @@ inline OptDisp<CoordT> coord_in_mask(const CoordT &a, const CoordT &b,
       return coord_in_nonconvex_mask(a, b, mask);
     }
   } else {
-    assert(false && "3D implementation not available yet");
-    return {};
+    switch (mask.shape_) {
+    case MASK_SHAPE::SPHERICAL:
+      return coord_in_spherical_mask(a, b, mask);
+
+    case MASK_SHAPE::ELLIPSOIDAL:
+      return coord_in_ellipsoidal_mask(a, b, mask);
+
+    case MASK_SHAPE::PARALLELEPIPED:
+      return coord_in_parallelepiped_mask(a, b, mask);
+
+    case MASK_SHAPE::TETRAHEDRAL:
+      return coord_in_tetrahedral_mask(a, b, mask);
+
+    default:
+      assert(false && "Invalid mask shape");
+      return {};
+    }
   }
 }
 
@@ -187,8 +236,17 @@ overlap_with_all_vertices_in_mask(const Mask<CoordT> &mask,
       return OVERLAP_LEVEL::PARTIAL;
     }
   } else {
-    assert(false && "3D implementation not available yet");
-    return OVERLAP_LEVEL::PARTIAL;
+    switch (mask.shape_) {
+    case MASK_SHAPE::SPHERICAL:
+    case MASK_SHAPE::ELLIPSOIDAL:
+    case MASK_SHAPE::PARALLELEPIPED:
+    case MASK_SHAPE::TETRAHEDRAL:
+      return overlap_with_all_vertices_in_convex_mask(mask, tile);
+
+    default:
+      assert(false && "Invalid mask shape");
+      return OVERLAP_LEVEL::PARTIAL;
+    }
   }
 }
 
@@ -200,7 +258,7 @@ inline bool mask_meets_tile(const Mask<CoordT> &mask,
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (mask.shape_) {
     case MASK_SHAPE::CIRCULAR:
-      return circular_mask_meets_tile(mask, tile);
+      return ball_mask_meets_tile(mask, tile);
 
     case MASK_SHAPE::ELLIPTICAL:
     case MASK_SHAPE::PARALLELOGRAM:
@@ -215,8 +273,19 @@ inline bool mask_meets_tile(const Mask<CoordT> &mask,
       return true;
     }
   } else {
-    assert(false && "3D implementation not available yet");
-    return true;
+    switch (mask.shape_) {
+    case MASK_SHAPE::SPHERICAL:
+      return ball_mask_meets_tile(mask, tile);
+
+    case MASK_SHAPE::ELLIPSOIDAL:
+    case MASK_SHAPE::PARALLELEPIPED:
+    case MASK_SHAPE::TETRAHEDRAL:
+      return mask_support_meets_tile(mask, tile);
+
+    default:
+      assert(false && "Invalid mask shape");
+      return true;
+    }
   }
 }
 
@@ -228,7 +297,7 @@ inline bool coord_tile_in_blueprint(const Mask<CoordT> &mask,
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (mask.shape_) {
     case MASK_SHAPE::CIRCULAR:
-      return coord_tile_in_circular_blueprint(mask, coord, tile);
+      return coord_tile_in_ball_blueprint(mask, coord, tile);
 
     case MASK_SHAPE::ELLIPTICAL:
     case MASK_SHAPE::PARALLELOGRAM:
@@ -243,8 +312,19 @@ inline bool coord_tile_in_blueprint(const Mask<CoordT> &mask,
       return true;
     }
   } else {
-    assert(false && "3D implementation not available yet");
-    return true;
+    switch (mask.shape_) {
+    case MASK_SHAPE::SPHERICAL:
+      return coord_tile_in_ball_blueprint(mask, coord, tile);
+
+    case MASK_SHAPE::ELLIPSOIDAL:
+    case MASK_SHAPE::PARALLELEPIPED:
+    case MASK_SHAPE::TETRAHEDRAL:
+      return coord_tile_in_blueprint_support(mask, coord, tile);
+
+    default:
+      assert(false && "Invalid mask shape");
+      return true;
+    }
   }
 }
 
@@ -271,8 +351,19 @@ inline bool tile_pair_in_blueprint(const Mask<CoordT> &mask,
       return true;
     }
   } else {
-    assert(false && "3D implementation not available yet");
-    return true;
+    switch (mask.shape_) {
+    case MASK_SHAPE::SPHERICAL:
+      return tile_pair_in_spherical_blueprint(mask, a, b);
+
+    case MASK_SHAPE::ELLIPSOIDAL:
+    case MASK_SHAPE::PARALLELEPIPED:
+    case MASK_SHAPE::TETRAHEDRAL:
+      return tile_pair_in_blueprint_support(mask, a, b);
+
+    default:
+      assert(false && "Invalid mask shape");
+      return true;
+    }
   }
 }
 
@@ -307,7 +398,7 @@ inline bool blueprint_within_wrap(const Mask<CoordT> &blueprint,
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (blueprint.shape_) {
     case MASK_SHAPE::CIRCULAR:
-      return circular_blueprint_within_wrap(blueprint, period, stagger);
+      return ball_blueprint_within_wrap(blueprint, period, stagger);
 
     case MASK_SHAPE::ELLIPTICAL:
     case MASK_SHAPE::PARALLELOGRAM:
@@ -320,7 +411,19 @@ inline bool blueprint_within_wrap(const Mask<CoordT> &blueprint,
       return false;
     }
   } else {
-    return bounding_disk_within_wrap(blueprint, period, stagger);
+    switch (blueprint.shape_) {
+    case MASK_SHAPE::SPHERICAL:
+      return ball_blueprint_within_wrap(blueprint, period, stagger);
+
+    case MASK_SHAPE::ELLIPSOIDAL:
+    case MASK_SHAPE::PARALLELEPIPED:
+    case MASK_SHAPE::TETRAHEDRAL:
+      return bounding_disk_within_wrap(blueprint, period, stagger);
+
+    default:
+      assert(false && "Invalid mask shape");
+      return false;
+    }
   }
 }
 } // namespace sapi

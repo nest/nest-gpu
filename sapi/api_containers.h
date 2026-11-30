@@ -141,7 +141,10 @@ struct GPStruct {
 // y[, rotation in degrees, clockwise]}, annular {inner radius, outer radius},
 // parallelogram {half-edge e0, half-edge e1} centered on the anchor (corners
 // anchor +- e0 +- e1), triangular {edge vector 0, edge vector 1} from the
-// anchor vertex
+// anchor vertex. 3D: spherical {radius}, ellipsoidal {semi-axes x, y, z[,
+// angles alpha, beta, gamma in degrees, turned like the tiles]},
+// parallelepiped {half-edges e0, e1, e2} centered on the anchor, tetrahedral
+// {edge vectors 0, 1, 2} from the anchor vertex
 struct MPStruct {
   // At least one required
   CharArray mask_blueprint_name_;
