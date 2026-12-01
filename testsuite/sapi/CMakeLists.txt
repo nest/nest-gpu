@@ -49,6 +49,7 @@ mask_registry_test.cpp
 node_creation_test.cpp
 c_api_test.cpp
 spatial_manager_test.cpp
+spatial_manager3d_test.cpp
 node_distribution_test.cpp
 tile2d_indexing_test.cpp
 numeric_functors_test.cpp
@@ -141,6 +142,7 @@ set( multi_processing_tests
     node_slicing_test
     spatial_communication_test
     spatial_manager_test
+    spatial_manager3d_test
     repeatability_test
     c_api_test
     source_target_mask_test

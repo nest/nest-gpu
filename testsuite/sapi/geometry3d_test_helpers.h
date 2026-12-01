@@ -38,6 +38,9 @@
 //                              to the surface)
 //   distance_to_solid(q)       exact distance to the solid prism
 //   distance_to_surface(q)     exact distance to its surface
+// and of the 3D masks, from their documented parameters:
+//   mask_membership(shape, params, d)  1 inside, -1 outside, 0 in the band
+//   mask_extent(shape, params)         largest distance from the anchor
 
 #include <algorithm>
 #include <array>
@@ -48,6 +51,7 @@
 
 #include "coordinates.h"
 #include "enum_store.h"
+#include "geometry_oracle.h"
 
 namespace geometry3d_test {
 using real = long double;
@@ -230,6 +234,95 @@ inline Prism make_prism(const sapi::TILE_SHAPE shape, const V3 &center,
     a[i] = angles[i];
   p.rows = rotation_rows(a[0], a[1], a[2]);
   return p;
+}
+
+// Membership of displacement d from the anchor of a 3D mask, in long double:
+// 1 inside, -1 outside, 0 within a relative 1e-9 of the boundary
+inline int mask_membership(const sapi::MASK_SHAPE shape,
+                           const std::vector<sapi::space_t> &params,
+                           const V3 &d) {
+  constexpr real band = 1e-9;
+  std::vector<real> p(params.begin(), params.end());
+  const auto classify = [](const real value) {
+    return value < 1 - band ? 1 : value > 1 + band ? -1 : 0;
+  };
+  switch (shape) {
+  case sapi::MASK_SHAPE::SPHERICAL:
+    geometry_test::require(1 <= p.size(), "sphere parameter count");
+    return classify(norm(d) / p[0]);
+  case sapi::MASK_SHAPE::SPHERICAL_SHELL: {
+    geometry_test::require(2 <= p.size(), "shell parameter count");
+    // Inside the outer sphere and outside the inner one (when there is one)
+    const real n = norm(d);
+    const int outer = classify(n / p[1]);
+    const int inner = 0 < p[0] ? -classify(n / p[0]) : 1;
+    return outer == 0 || inner == 0 ? 0 : outer == 1 && inner == 1 ? 1 : -1;
+  }
+  case sapi::MASK_SHAPE::ELLIPSOIDAL: {
+    geometry_test::require(3 <= p.size() && p.size() <= 6,
+                           "ellipsoid parameter count");
+    p.resize(6, 0);
+    const auto rows = rotation_rows(p[3], p[4], p[5]);
+    real form = 0;
+    for (std::size_t k = 0; k < 3; ++k) {
+      const real q = dot(rows[k], d) / p[k];
+      form += q * q;
+    }
+    return classify(std::sqrt(form));
+  }
+  case sapi::MASK_SHAPE::PARALLELEPIPED:
+  case sapi::MASK_SHAPE::TETRAHEDRAL: {
+    geometry_test::require(p.size() == 9, "cell mask parameter count");
+    // Cell coordinates by Cramer's rule: d = c0 v0 + c1 v1 + c2 v2
+    const std::array<V3, 3> v{V3{p[0], p[1], p[2]}, V3{p[3], p[4], p[5]},
+                              V3{p[6], p[7], p[8]}};
+    const auto det = [](const V3 &a, const V3 &b, const V3 &c) {
+      return a.x * (b.y * c.z - b.z * c.y) - a.y * (b.x * c.z - b.z * c.x) +
+             a.z * (b.x * c.y - b.y * c.x);
+    };
+    const real total = det(v[0], v[1], v[2]);
+    const std::array<real, 3> c{det(d, v[1], v[2]) / total,
+                                det(v[0], d, v[2]) / total,
+                                det(v[0], v[1], d) / total};
+    // Parallelepiped: |c_k| <= 1 (half-edges); tetrahedron: c_k >= 0 and
+    // sum <= 1, i.e. every 1 - c_k and the sum at most 1
+    if (shape == sapi::MASK_SHAPE::PARALLELEPIPED)
+      return classify(
+          std::max({std::fabs(c[0]), std::fabs(c[1]), std::fabs(c[2])}));
+    return classify(
+        std::max({1 - c[0], 1 - c[1], 1 - c[2], c[0] + c[1] + c[2]}));
+  }
+  default:
+    geometry_test::fail("not a 3D mask shape");
+  }
+}
+
+// Largest distance from the anchor of a 3D mask to its points (an upper
+// bound for the parallelepiped and the tetrahedron: the sum of the edges)
+inline real mask_extent(const sapi::MASK_SHAPE shape,
+                        const std::vector<sapi::space_t> &params) {
+  switch (shape) {
+  case sapi::MASK_SHAPE::SPHERICAL:
+    geometry_test::require(1 <= params.size(), "sphere parameter count");
+    return params[0];
+  case sapi::MASK_SHAPE::SPHERICAL_SHELL:
+    geometry_test::require(2 <= params.size(), "shell parameter count");
+    return params[1];
+  case sapi::MASK_SHAPE::ELLIPSOIDAL:
+    geometry_test::require(3 <= params.size() && params.size() <= 6,
+                           "ellipsoid parameter count");
+    return std::max({real(params[0]), real(params[1]), real(params[2])});
+  case sapi::MASK_SHAPE::PARALLELEPIPED:
+  case sapi::MASK_SHAPE::TETRAHEDRAL: {
+    geometry_test::require(params.size() == 9, "cell mask parameter count");
+    real e = 0;
+    for (std::size_t k = 0; k < 9; k += 3)
+      e += norm(V3{params[k], params[k + 1], params[k + 2]});
+    return e;
+  }
+  default:
+    geometry_test::fail("not a 3D mask shape");
+  }
 }
 } // namespace geometry3d_test
 

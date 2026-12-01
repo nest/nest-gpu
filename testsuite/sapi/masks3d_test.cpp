@@ -58,8 +58,6 @@
 #include "geometry_oracle.h"
 
 using namespace sapi;
-using geometry3d_test::real;
-using geometry3d_test::V3;
 using geometry_test::MaskDef;
 using geometry_test::require;
 
@@ -232,58 +230,6 @@ void test_validation() {
   }
 }
 
-// Exact membership of displacement d from the anchor, in long double: 1
-// inside, -1 outside, 0 within a relative band of the boundary
-int exact_membership(const MaskDef &def, const V3 &d) {
-  constexpr real band = 1e-9;
-  std::vector<real> p(def.params.begin(), def.params.end());
-  const auto classify = [](const real value) {
-    return value < 1 - band ? 1 : value > 1 + band ? -1 : 0;
-  };
-  switch (def.shape) {
-  case MASK_SHAPE::SPHERICAL:
-    return classify(geometry3d_test::norm(d) / p[0]);
-  case MASK_SHAPE::SPHERICAL_SHELL: {
-    // Inside the outer sphere and outside the inner one (when there is one)
-    const real n = geometry3d_test::norm(d);
-    const int outer = classify(n / p[1]);
-    const int inner = 0 < p[0] ? -classify(n / p[0]) : 1;
-    return outer == 0 || inner == 0 ? 0 : outer == 1 && inner == 1 ? 1 : -1;
-  }
-  case MASK_SHAPE::ELLIPSOIDAL: {
-    p.resize(6, 0);
-    const auto rows = geometry3d_test::rotation_rows(p[3], p[4], p[5]);
-    real form = 0;
-    for (std::size_t k = 0; k < 3; ++k) {
-      const real q = geometry3d_test::dot(rows[k], d) / p[k];
-      form += q * q;
-    }
-    return classify(std::sqrt(form));
-  }
-  default: {
-    // Cell coordinates by Cramer's rule: d = c0 v0 + c1 v1 + c2 v2
-    const std::array<V3, 3> v{V3{p[0], p[1], p[2]}, V3{p[3], p[4], p[5]},
-                              V3{p[6], p[7], p[8]}};
-    const auto det = [](const V3 &a, const V3 &b, const V3 &c) {
-      return a.x * (b.y * c.z - b.z * c.y) - a.y * (b.x * c.z - b.z * c.x) +
-             a.z * (b.x * c.y - b.y * c.x);
-    };
-    const real total = det(v[0], v[1], v[2]);
-    const std::array<real, 3> c{det(d, v[1], v[2]) / total,
-                                det(v[0], d, v[2]) / total,
-                                det(v[0], v[1], d) / total};
-    // Parallelepiped: |c_k| <= 1 (half-edges); tetrahedron: c_k >= 0 and
-    // sum <= 1, i.e. every 1 - c_k and the sum at most 1
-    real reach;
-    if (def.shape == MASK_SHAPE::PARALLELEPIPED)
-      reach = std::max({std::fabs(c[0]), std::fabs(c[1]), std::fabs(c[2])});
-    else
-      reach = std::max({1 - c[0], 1 - c[1], 1 - c[2], c[0] + c[1] + c[2]});
-    return classify(reach);
-  }
-  }
-}
-
 // Masks of size s, as in exact_geometry3d_test
 std::vector<MaskDef> mask_defs(const space_t s) {
   return {{MASK_SHAPE::SPHERICAL, {s}},
@@ -317,7 +263,8 @@ void test_node_tests(std::mt19937 &gen) {
         const Coord3D d =
             center +
             construct_coord_3D(unit(gen), unit(gen), unit(gen)) * reach;
-        const int m = exact_membership(def, geometry3d_test::from(d));
+        const int m = geometry3d_test::mask_membership(
+            def.shape, def.params, geometry3d_test::from(d));
         inside += m == 1;
         if (m != 0) {
           require(mask.coord_in_mask(anchor + d).first == (m == 1),
