@@ -426,8 +426,9 @@ using OptDisp = std::pair<bool, Displacement<CoordT>>;
 
 // radius_ is sqrt(radius2_), stored because the filters add radii to
 // distances in every tile pair test: a nonzero radius is set through
-// set_radius2 or construct_circumscribed_radius, which keep both, or derived
-// where that is exact (rectangle splits halve the parent's radius)
+// set_radius2 or construct_circumscribed_radius, which keep both. A tile's
+// disk is computed over its rounded vertices (max_distance2), so each vertex
+// passes the radius test of coord_in_tile
 template <Coordinate CoordT> struct CircumscribedRadius {
   space_t radius2_ = 0.;
   space_t radius_ = 0.;

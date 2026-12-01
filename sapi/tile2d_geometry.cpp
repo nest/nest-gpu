@@ -121,7 +121,9 @@ void initialize_vertices_2D(TileVertices<Coord2D> &vertices,
             rotation));
   }
 
-  c_radius.set_radius2(distance2(c_radius.origin_, vertices[0]));
+  // Over every rounded vertex, so each lies in the disk (and passes the
+  // radius test of coord_in_tile), as for every tile
+  c_radius.set_radius2(max_distance2(vertices, c_radius.origin_));
   assert(0 < c_radius.radius2_);
 }
 
@@ -130,10 +132,8 @@ void initialize_hexagon_vertices(TileVertices<Coord2D> &vertices,
                                  const space_t side_length,
                                  const space_t angular_offset) {
   assert(vertices.empty());
-
-  c_radius.set_radius2(side_length * side_length);
   // Checked in validate_tile_parameters_2D
-  assert(!std::signbit(side_length) && !almost_zero(c_radius.radius2_));
+  assert(!std::signbit(side_length) && !almost_zero(side_length * side_length));
 
   // Vertex k at 60 k degrees, turned clockwise by angular_offset like the
   // other tiles and the grids (rotate_displacement)
@@ -142,6 +142,10 @@ void initialize_hexagon_vertices(TileVertices<Coord2D> &vertices,
     vertices.emplace_back(
         c_radius.origin_ +
         (create_angular_offset(angle_ix * 60 - angular_offset) * side_length));
+
+  // Over the rounded vertices rather than the side length, so each lies in
+  // the disk (the rounding can put one beyond side_length)
+  c_radius.set_radius2(max_distance2(vertices, c_radius.origin_));
 }
 
 // Triangles and rectangles are tested as the cell spanned at vertex 1 by the
@@ -209,8 +213,6 @@ void split_rectangle(std::vector<Tile<Coord2D>> &sub_tiles,
   constexpr split_t branches = split_t(TILE_SPLITS::RECTANGLE_SPLITS);
   sub_tiles.reserve(branches);
   const split_t rem_splits = splits - 1;
-  const space_t radius2 = c_radius.radius2_ / 4;
-  assert(0 < radius2);
   assert(4 <= vertices.size());
 
   Coord2D midpoints[4];
@@ -218,19 +220,17 @@ void split_rectangle(std::vector<Tile<Coord2D>> &sub_tiles,
     midpoints[vix] = midpoint(
         vertices[vix], vertices[static_cast<std::size_t>((vix + 1) % 4)]);
 
-  // The quarter's radius is half the parent's: exactly the square root of
-  // the quartered square (scaling by powers of two commutes with the
-  // rounding), without taking it per sub-tile
+  // Each quarter's disk over its rounded vertices: a quarter of the parent's
+  // squared radius can miss a vertex by a few ulps, which the tolerant radius
+  // test of coord_in_tile does not cover for tiles far from the origin
   for (split_t partition = 0; partition < branches; ++partition) {
-    sub_tiles.emplace_back(
-        TILE_SHAPE::RECTANGLE,
-        CircumscribedRadius<Coord2D>{
-            .radius2_ = radius2,
-            .radius_ = c_radius.radius_ / 2,
-            .origin_ = midpoint(c_radius.origin_, vertices[partition])},
-        TileVertices<Coord2D>{vertices[partition], midpoints[partition],
-                              c_radius.origin_,
-                              midpoints[(partition + 3) % 4]});
+    const TileVertices<Coord2D> quarter{vertices[partition],
+                                        midpoints[partition], c_radius.origin_,
+                                        midpoints[(partition + 3) % 4]};
+    CircumscribedRadius<Coord2D> disk{
+        .origin_ = midpoint(c_radius.origin_, vertices[partition])};
+    disk.set_radius2(max_distance2(quarter, disk.origin_));
+    sub_tiles.emplace_back(TILE_SHAPE::RECTANGLE, std::move(disk), quarter);
   }
 
 #pragma omp taskloop num_tasks(strict : 4)                                     \
@@ -330,21 +330,19 @@ void split_hexagon(std::vector<Tile<Coord2D>> &sub_tiles,
   constexpr split_t branches = split_t(TILE_SPLITS::HEXAGON_SPLITS);
   sub_tiles.reserve(branches);
   const split_t rem_splits = splits - 1;
-  const space_t radius2 = c_radius.radius2_ / 3;
-  assert(0 < radius2);
   assert(6 <= vertices.size());
 
   for (split_t partition = 0; partition < branches; ++partition) {
     const split_t next_partition = static_cast<split_t>((partition + 1) % 6);
 
-    sub_tiles.emplace_back(
-        TILE_SHAPE::TRIANGLE,
-        construct_circumscribed_radius(
-            (c_radius.origin_ / 3) +
-                ((vertices[partition] + vertices[next_partition]) / 3),
-            radius2),
-        TileVertices<Coord2D>{c_radius.origin_, vertices[partition],
-                              vertices[next_partition]});
+    // The sector's disk over its rounded vertices, like every tile's
+    const TileVertices<Coord2D> sector{c_radius.origin_, vertices[partition],
+                                       vertices[next_partition]};
+    CircumscribedRadius<Coord2D> disk{
+        .origin_ = (c_radius.origin_ / 3) +
+                   ((vertices[partition] + vertices[next_partition]) / 3)};
+    disk.set_radius2(max_distance2(sector, disk.origin_));
+    sub_tiles.emplace_back(TILE_SHAPE::TRIANGLE, std::move(disk), sector);
   }
 
 #pragma omp taskloop num_tasks(strict : 3)                                     \

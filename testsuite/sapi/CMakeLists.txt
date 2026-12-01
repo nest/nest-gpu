@@ -85,6 +85,7 @@ triangle_tile_disk_test.cpp
 mask_reach_test.cpp
 node_test_scale_test.cpp
 stored_radius_test.cpp
+tile_disk_cover_test.cpp
 )
 
 set( sapi_tests )
