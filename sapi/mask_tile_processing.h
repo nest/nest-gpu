@@ -144,6 +144,8 @@ void insert_leaf_tiles_within_range(
     // always the source tile and the pool the target tile, on both the source
     // and the (inverted) target side, see tile_pair_overlap callers. Without
     // source/target filtering no_overlap is false and the bits are all set.
+    // For an edge-wrap image the pool sub-tiles are the unshifted ones, where
+    // the pool's nodes are, so the target filter applies to them as well.
     assert(d_st_count <= 64 && p_st_count <= 64);
     const auto mask_collection = mc_array.get_local_thread_item();
     uint64_t d_st_ok = 0, p_st_ok = 0;
@@ -154,7 +156,6 @@ void insert_leaf_tiles_within_range(
                  << st;
     for (std::size_t st = 0; st < p_st_count; ++st)
       p_st_ok |= static_cast<uint64_t>(
-                     shifted ||
                      !no_overlap<CoordT, true, filter_source, filter_target>(
                          p_sub_tiles[st], mask_collection))
                  << st;
