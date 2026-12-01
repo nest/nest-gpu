@@ -54,6 +54,9 @@ namespace sapi::test {
 struct ApiTest {
   GC gc;
   CAPI capi;
+  // First index of the next population: node indexes are unique across the
+  // populations of a grid
+  nodeidx_t next_node_index = 0;
   int failures = 0;
 
   ApiTest() {
@@ -65,6 +68,7 @@ struct ApiTest {
   void reset() {
     capi.reset();
     gc.free_gc();
+    next_node_index = 0;
   }
 
   void fail(const char *check, const std::string &detail) {
@@ -166,12 +170,11 @@ struct ApiTest {
   std::size_t generate_nodes(const largenodeidx_t num_nodes) {
     const auto counts = distribute_nodes(num_nodes);
     RankNodeSequenceMap sequences;
-    nodeidx_t first = 0;
     for (vp_t rank = 0; rank < capi.get_num_processes(); ++rank) {
       const auto count = counts[static_cast<std::size_t>(rank)];
       if (0 < count)
-        sequences.emplace(rank, NodeSequence(first, count));
-      first += count;
+        sequences.emplace(rank, NodeSequence(next_node_index, count));
+      next_node_index += count;
     }
     return capi.generate_nodes_in_tiles(sequences, 2);
   }

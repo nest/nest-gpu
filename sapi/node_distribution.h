@@ -342,6 +342,15 @@ uniform_distribute_node_counts(I num_nodes, const tileidx_t num_bins,
       num_nodes, num_bins, I{0}, rng_manager, distributions, dimensions));
 }
 
+// Records the node sequences of a new population in the intervals of the
+// grid's earlier populations. Node indexes identify nodes within a rank, so a
+// sequence that intersects an earlier population on its rank is rejected
+// before anything is recorded (its nodes would join those of the other
+// population). The sequences are the ones every rank holds, so all ranks
+// reach the same decision.
+void claim_node_sequences(const RankNodeSequenceMap &node_sequences_per_rank,
+                          RankNodeIntervals &used_node_intervals);
+
 // Here it is assumed that node sequences in each rank are generated externally
 // i.e. this library generates a number of nodes per tiles then aggregates by
 // rank then another library instantiates the nodes in the rank and returns the

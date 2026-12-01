@@ -22,6 +22,7 @@
 
 #include <cassert>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -32,9 +33,6 @@
 #include "node_distribution.h"
 
 namespace sapi {
-// Leaf index from the partition taken at each split level, most significant
-// first; the same mixed-radix numbering the tile split assigns to leaves.
-
 // Number of nodes the rank holds over all its tiles (0 for a rank without
 // nodes)
 largenodeidx_t count_rank_nodes(const DistributedTiledNodeSequenceMap &dist_tns,
@@ -44,6 +42,31 @@ largenodeidx_t count_rank_nodes(const DistributedTiledNodeSequenceMap &dist_tns,
     for (const auto &tile_sequence : rank_it->second)
       nodes += tile_sequence.second.second;
   return nodes;
+}
+
+void claim_node_sequences(const RankNodeSequenceMap &node_sequences_per_rank,
+                          RankNodeIntervals &used_node_intervals) {
+  // The sequences were validated by the consolidation: a known rank with
+  // nodes, at least one node, a first index of at least 0 and an end within
+  // the node index range
+  for (const auto &[rank, node_sequence] : node_sequences_per_rank) {
+    const auto rank_it = used_node_intervals.find(rank);
+    if (rank_it == used_node_intervals.end())
+      continue;
+    const auto &[first, count] = node_sequence;
+    // Stored intervals are disjoint, so only the last one starting before the
+    // end of the sequence can reach into it
+    const auto next = rank_it->second.lower_bound(first + count);
+    if (next != rank_it->second.begin() && first < std::prev(next)->second)
+      throw std::invalid_argument(
+          "Node sequence for rank " + std::to_string(rank) + " (first index " +
+          std::to_string(first) + ", " + std::to_string(count) +
+          " nodes) overlaps the nodes of an earlier population");
+  }
+
+  for (const auto &[rank, node_sequence] : node_sequences_per_rank)
+    used_node_intervals[rank].emplace(
+        node_sequence.first, node_sequence.first + node_sequence.second);
 }
 
 DistributedTiledNodeSequenceMap consolidate_node_sequences_per_tile_per_rank(

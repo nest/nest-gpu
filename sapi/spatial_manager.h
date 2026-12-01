@@ -128,6 +128,9 @@ protected:
   std::deque<DistributedTiledNodeSequenceMap>
       cached_distributed_tiled_node_sequences_;
   std::deque<DistributedConnectionInfo> cached_connection_maps_;
+  // Node indexes of the populations of this grid (a reset starts a new
+  // manager), to reject reused ones
+  RankNodeIntervals used_node_intervals_;
 
   void _throw_if_rng_used(const char *const operation) const;
 };
@@ -470,10 +473,13 @@ std::size_t SpatialManager<CoordT>::generate_nodes_in_tiles(
 
   ScopedTimer nct(rank_timer_registry_, "node_consolidation_time");
 
+  auto dist_tns = consolidate_node_sequences_per_tile_per_rank(
+      node_sequences_per_rank, temp_node_generation_data_.front());
+  claim_node_sequences(node_sequences_per_rank, used_node_intervals_);
+
   const auto index = cached_distributed_tiled_node_sequences_.size();
   const auto &ref = cached_distributed_tiled_node_sequences_.emplace_back(
-      consolidate_node_sequences_per_tile_per_rank(
-          node_sequences_per_rank, temp_node_generation_data_.front()));
+      std::move(dist_tns));
 
   temp_node_generation_data_.pop_front();
 
@@ -504,10 +510,13 @@ std::size_t SpatialManager<CoordT>::insert_positions_in_tiles(
 
   ScopedTimer nct(rank_timer_registry_, "node_consolidation_time");
 
+  auto dist_tns = consolidate_node_sequences_per_tile_per_rank(
+      node_sequences_per_rank, temp_node_insertion_data_.front().first);
+  claim_node_sequences(node_sequences_per_rank, used_node_intervals_);
+
   const auto index = cached_distributed_tiled_node_sequences_.size();
   const auto &ref = cached_distributed_tiled_node_sequences_.emplace_back(
-      consolidate_node_sequences_per_tile_per_rank(
-          node_sequences_per_rank, temp_node_insertion_data_.front().first));
+      std::move(dist_tns));
 
   nct.stop();
 

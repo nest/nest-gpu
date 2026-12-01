@@ -185,12 +185,18 @@ void connection_parameters_test(ApiTest &t) {
   t.expect(0 < connections, "valid connections after rejections count");
 }
 
-// Node sequences from counts: one per rank with nodes, starting at 0
-RankNodeSequenceMap sequences_from(const NodeCountVector &counts) {
+// Node sequences from counts: one per rank with nodes, starting at the rank's
+// next index, which moves past them (node indexes are unique per rank across
+// the populations of a grid)
+RankNodeSequenceMap sequences_from(const NodeCountVector &counts,
+                                   std::vector<nodeidx_t> &next_index) {
   RankNodeSequenceMap sequences;
   for (std::size_t rank = 0; rank < counts.size(); ++rank)
-    if (0 < counts[rank])
-      sequences.emplace(static_cast<vp_t>(rank), NodeSequence(0, counts[rank]));
+    if (0 < counts[rank]) {
+      sequences.emplace(static_cast<vp_t>(rank),
+                        NodeSequence(next_index[rank], counts[rank]));
+      next_index[rank] += counts[rank];
+    }
   return sequences;
 }
 
@@ -201,8 +207,9 @@ void node_sequences_test(ApiTest &t) {
 
   t.reset();
   t.generate_valid_grid();
+  std::vector<nodeidx_t> next_index(static_cast<std::size_t>(num_processes), 0);
   const auto counts = t.distribute_nodes(100);
-  const auto valid = sequences_from(counts);
+  const auto valid = sequences_from(counts, next_index);
 
   auto missing = valid;
   missing.erase(missing.begin());
@@ -228,15 +235,55 @@ void node_sequences_test(ApiTest &t) {
   // A rank without nodes gets no sequence (needs a second rank)
   if (1 < num_processes) {
     const auto rank_zero_only = t.distribute_nodes(10, {0}, 1);
-    auto extra = sequences_from(rank_zero_only);
-    extra.emplace(1, NodeSequence(0, 1));
+    const auto rank_zero_sequences = sequences_from(rank_zero_only, next_index);
+    auto extra = rank_zero_sequences;
+    extra.emplace(1, NodeSequence(next_index[1], 1));
     t.expect_throw<std::invalid_argument>(
         "rank without nodes", [&] { t.capi.generate_nodes_in_tiles(extra, 2); },
         "which has no nodes");
     t.expect_no_throw("valid sequences after rank without nodes", [&] {
-      t.capi.generate_nodes_in_tiles(sequences_from(rank_zero_only), 2);
+      t.capi.generate_nodes_in_tiles(rank_zero_sequences, 2);
     });
   }
+
+  // Node indexes of earlier populations of the grid on the same rank: the
+  // same sequence again, a sequence reaching one index into the last
+  // population, and one inside the earlier populations are rejected; a
+  // sequence starting where the last one ends is accepted (the rejected ones
+  // recorded nothing), and so is one in a gap below a later population
+  const auto overlap_counts = t.distribute_nodes(50);
+  const std::string overlaps = "overlaps the nodes of an earlier population";
+  auto from_zero = std::vector<nodeidx_t>(next_index.size(), 0);
+  const auto repeated = sequences_from(overlap_counts, from_zero);
+  t.expect_throw<std::invalid_argument>(
+      "sequence repeating earlier nodes",
+      [&] { t.capi.generate_nodes_in_tiles(repeated, 2); }, overlaps);
+  auto one_back = next_index;
+  for (auto &first : one_back)
+    first = 0 < first ? first - 1 : 0;
+  const auto reaching = sequences_from(overlap_counts, one_back);
+  t.expect_throw<std::invalid_argument>(
+      "sequence reaching into the last population",
+      [&] { t.capi.generate_nodes_in_tiles(reaching, 2); }, overlaps);
+  auto within = std::vector<nodeidx_t>(next_index.size(), 1);
+  t.expect_throw<std::invalid_argument>(
+      "sequence inside earlier populations",
+      [&] {
+        t.capi.generate_nodes_in_tiles(sequences_from(overlap_counts, within),
+                                       2);
+      },
+      overlaps);
+  // Leave a gap of 1000 indexes per rank, then fill part of it
+  auto above = next_index;
+  for (auto &first : above)
+    first += 1000;
+  t.expect_no_throw("sequence after a gap", [&] {
+    t.capi.generate_nodes_in_tiles(sequences_from(overlap_counts, above), 2);
+  });
+  const auto gap_counts = t.distribute_nodes(50);
+  t.expect_no_throw("sequence in the gap", [&] {
+    t.capi.generate_nodes_in_tiles(sequences_from(gap_counts, next_index), 2);
+  });
 
   // Insertion: the same check, and the cached coordinates stay for a retry
   const std::vector<space_t> positions{0.5, 0.5, 1.5, 1.5, 2.5, 2.5, 3.5, 3.5};
@@ -249,8 +296,16 @@ void node_sequences_test(ApiTest &t) {
       "insertion without sequences",
       [&] { t.capi.insert_positions_in_tiles(RankNodeSequenceMap{}); },
       "Missing node sequence for rank");
+  auto inserted_from_zero = std::vector<nodeidx_t>(next_index.size(), 0);
+  t.expect_throw<std::invalid_argument>(
+      "insertion repeating earlier nodes",
+      [&] {
+        t.capi.insert_positions_in_tiles(
+            sequences_from(inserted, inserted_from_zero));
+      },
+      overlaps);
   t.expect_no_throw("insertion with valid sequences", [&] {
-    t.capi.insert_positions_in_tiles(sequences_from(inserted));
+    t.capi.insert_positions_in_tiles(sequences_from(inserted, next_index));
   });
 
   // Checked before the positions are read

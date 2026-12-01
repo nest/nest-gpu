@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <map>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -41,6 +42,11 @@ typedef std::unordered_map<tileidx_t, NodeSequence> TileIdxNodeSequenceMap;
 
 // Map of MPI ranks to NodeSequence instantiated in rank
 typedef std::unordered_map<vp_t, NodeSequence> RankNodeSequenceMap;
+
+// Node index intervals [first, end) of the populations of a grid, by MPI rank
+// and first index
+typedef std::unordered_map<vp_t, std::map<nodeidx_t, nodeidx_t>>
+    RankNodeIntervals;
 
 // Map of MPI ranks to tile index node sequence maps.
 // Given a global node creation procedure, a global node sequence is generated,
