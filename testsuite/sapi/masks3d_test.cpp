@@ -90,14 +90,15 @@ void test_registry() {
 
   const auto shell = registry.get_creator("spherical_shell")
                          ->create({1, 2, 3}, {0.5, 1.5}, {0, 0.25, 0});
-  require(shell.shape_ == MASK_SHAPE::SPHERICAL_SHELL &&
-              shell.anchor_ == construct_coord_3D(1, 2.25, 3) &&
-              shell.bounding_disk_.origin_ == shell.anchor_ &&
-              shell.bounding_disk_.radius2_ == 2.25 &&
-              shell.helper_vectors_.empty() &&
-              shell.helper_scalars_.size() == 1 &&
-              shell.helper_scalars_[0] == 0.25,
-          "spherical_shell mask from the registry");
+  require(
+      shell.shape_ == MASK_SHAPE::SPHERICAL_SHELL &&
+          shell.anchor_ == construct_coord_3D(1, 2.25, 3) &&
+          shell.bounding_disk_.origin_ == shell.anchor_ &&
+          shell.bounding_disk_.radius2_ == 2.25 &&
+          shell.bounding_disk_.radius_ == 1.5 &&
+          shell.helper_vectors_.empty() && shell.helper_scalars_.size() == 2 &&
+          shell.helper_scalars_[0] == 0.25 && shell.helper_scalars_[1] == 0.5,
+      "spherical_shell mask from the registry");
 
   const auto ellipsoid =
       registry.get_creator("ellipsoidal")->create({1, 2, 3}, {3, 1, 2}, {});

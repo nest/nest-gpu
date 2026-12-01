@@ -84,6 +84,7 @@ cell_tolerance_test.cpp
 triangle_tile_disk_test.cpp
 mask_reach_test.cpp
 node_test_scale_test.cpp
+stored_radius_test.cpp
 )
 
 set( sapi_tests )

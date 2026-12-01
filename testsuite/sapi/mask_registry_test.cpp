@@ -60,10 +60,12 @@ int main() {
   m = mkr.get_creator("annular")->create({1, 2}, {0.5, 2}, {});
   assert(m.shape_ == MASK_SHAPE::ANNULAR &&
          almost_equal(m.bounding_disk_.radius2_, 4) &&
+         almost_equal(m.bounding_disk_.radius_, 2) &&
          m.anchor_ == construct_coord_2D(1, 2) &&
          m.bounding_disk_.origin_ == construct_coord_2D(1, 2) &&
-         m.helper_scalars_.size() == 1 &&
+         m.helper_scalars_.size() == 2 &&
          almost_equal(m.helper_scalars_.at(0), 0.25) &&
+         almost_equal(m.helper_scalars_.at(1), 0.5) &&
          m.helper_vectors_.empty());
 
   return 0;

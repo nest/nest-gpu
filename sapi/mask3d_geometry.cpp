@@ -50,8 +50,8 @@ void initialize_ellipsoidal_mask_helpers(
   if (almost_zero(axes.x_) || almost_zero(axes.y_) || almost_zero(axes.z_))
     throw std::invalid_argument("Invalid ellipsoidal mask axes");
 
-  mask.bounding_disk_.radius2_ =
-      fmax_inline(axes.x_, fmax_inline(axes.y_, axes.z_));
+  mask.bounding_disk_.set_radius2(
+      fmax_inline(axes.x_, fmax_inline(axes.y_, axes.z_)));
 
   // Turned like the tiles and grids (create_rotation_3D: z-y'-x'' angles in
   // degrees, any real values; missing angles are 0)
@@ -98,7 +98,7 @@ void initialize_parallelepiped_mask_helpers(
     for (const space_t s2 : {-1., 1.})
       radius2 = fmax_inline(radius2, vector_norm2(e0 + e1 * s1 + e2 * s2));
   mask.bounding_disk_.origin_ = mask.anchor_;
-  mask.bounding_disk_.radius2_ = radius2 * (1 + 2 * EXACT_FILTER_REL_TOL);
+  mask.bounding_disk_.set_radius2(radius2 * (1 + 2 * EXACT_FILTER_REL_TOL));
 }
 
 // The params are the three edge vectors a0, a1, a2 from the anchor vertex.
@@ -126,6 +126,7 @@ void initialize_tetrahedral_mask_helpers(
   const CircumscribedRadius<Coord3D> ball = smallest_enclosing_ball<Coord3D>(
       std::array<Coord3D, 4>{Coord3D{}, a0, a1, a2});
   mask.bounding_disk_.origin_ = mask.anchor_ + ball.origin_;
-  mask.bounding_disk_.radius2_ = ball.radius2_ * (1 + 2 * EXACT_FILTER_REL_TOL);
+  mask.bounding_disk_.set_radius2(ball.radius2_ *
+                                  (1 + 2 * EXACT_FILTER_REL_TOL));
 }
 } // namespace sapi

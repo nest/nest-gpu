@@ -605,8 +605,9 @@ CircumscribedRadius<CoordT> smallest_enclosing_ball(const PointRange &points) {
         best = {.radius2_ = radius2, .origin_ = center};
     }
 
+  // The search compares radius2_ only; the result gets both radii
   best.origin_ = base + best.origin_;
-  best.radius2_ = max_distance2(points, best.origin_);
+  best.set_radius2(max_distance2(points, best.origin_));
   return best;
 }
 

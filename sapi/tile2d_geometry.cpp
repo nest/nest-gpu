@@ -121,7 +121,7 @@ void initialize_vertices_2D(TileVertices<Coord2D> &vertices,
             rotation));
   }
 
-  c_radius.radius2_ = distance2(c_radius.origin_, vertices[0]);
+  c_radius.set_radius2(distance2(c_radius.origin_, vertices[0]));
   assert(0 < c_radius.radius2_);
 }
 
@@ -131,7 +131,7 @@ void initialize_hexagon_vertices(TileVertices<Coord2D> &vertices,
                                  const space_t angular_offset) {
   assert(vertices.empty());
 
-  c_radius.radius2_ = side_length * side_length;
+  c_radius.set_radius2(side_length * side_length);
   // Checked in validate_tile_parameters_2D
   assert(!std::signbit(side_length) && !almost_zero(c_radius.radius2_));
 
@@ -218,11 +218,16 @@ void split_rectangle(std::vector<Tile<Coord2D>> &sub_tiles,
     midpoints[vix] = midpoint(
         vertices[vix], vertices[static_cast<std::size_t>((vix + 1) % 4)]);
 
+  // The quarter's radius is half the parent's: exactly the square root of
+  // the quartered square (scaling by powers of two commutes with the
+  // rounding), without taking it per sub-tile
   for (split_t partition = 0; partition < branches; ++partition) {
     sub_tiles.emplace_back(
         TILE_SHAPE::RECTANGLE,
-        construct_circumscribed_radius(
-            midpoint(c_radius.origin_, vertices[partition]), radius2),
+        CircumscribedRadius<Coord2D>{
+            .radius2_ = radius2,
+            .radius_ = c_radius.radius_ / 2,
+            .origin_ = midpoint(c_radius.origin_, vertices[partition])},
         TileVertices<Coord2D>{vertices[partition], midpoints[partition],
                               c_radius.origin_,
                               midpoints[(partition + 3) % 4]});

@@ -420,7 +420,7 @@ inline bool bounding_disk_within_wrap(const Mask<CoordT> &blueprint,
   const space_t length = std::sqrt(vector_norm2(period));
   return std::isless(
       std::fabs(vector_dot(blueprint.bounding_disk_.origin_, period)) / length +
-          std::sqrt(blueprint.bounding_disk_.radius2_),
+          blueprint.bounding_disk_.radius_,
       length * (1 - EXACT_FILTER_REL_TOL) - stagger);
 }
 

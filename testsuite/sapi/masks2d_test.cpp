@@ -190,8 +190,10 @@ void test_annular_mask() {
   assert(amask.anchor_ == construct_coord_2D(1, 2));
   assert(amask.bounding_disk_.origin_ == construct_coord_2D(1, 2) &&
          almost_equal(amask.bounding_disk_.radius2_, 1) &&
-         amask.helper_scalars_.size() == 1 &&
-         almost_equal(amask.helper_scalars_[0], 0.25));
+         almost_equal(amask.bounding_disk_.radius_, 1) &&
+         amask.helper_scalars_.size() == 2 &&
+         almost_equal(amask.helper_scalars_[0], 0.25) &&
+         almost_equal(amask.helper_scalars_[1], 0.5));
 
   // Ring points and both boundary circles are in, the hole and the outside out
   for (const auto &c :

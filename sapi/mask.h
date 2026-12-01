@@ -151,8 +151,7 @@ inline bool Mask<CoordT>::tiles_within_mask_range(const Tile<CoordT> &a,
   // bounding disk (by more than the margin of the exact tests)
   if (!a.c_radius_
            .coord_in_radius(b.c_radius_.origin_ - bounding_disk_.origin_,
-                            std::sqrt(b.c_radius_.radius2_) +
-                                std::sqrt(bounding_disk_.radius2_) +
+                            b.c_radius_.radius_ + bounding_disk_.radius_ +
                                 exact_filter_margin(bounding_disk_, a.c_radius_,
                                                     b.c_radius_))
            .first)

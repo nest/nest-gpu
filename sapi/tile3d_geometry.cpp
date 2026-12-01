@@ -140,7 +140,9 @@ sub_prism_sphere(const TILE_SHAPE shape,
                           std::span<const Coord3D, 3>(vertices.data() + 3, 3))
                           .origin_);
   }
-  return {.radius2_ = max_distance2(vertices, center), .origin_ = center};
+  CircumscribedRadius<Coord3D> sphere{.radius2_ = 0., .origin_ = center};
+  sphere.set_radius2(max_distance2(vertices, center));
+  return sphere;
 }
 
 // Sub-prisms of the face parts (indices into the face points of a level, in
@@ -304,7 +306,7 @@ void initialize_tile_vertices_3D(TileVertices<Coord3D> &vertices,
               construct_coord_3D(face_vertex.x_, face_vertex.y_, height),
               rotation));
 
-  c_radius.radius2_ = max_distance2(vertices, c_radius.origin_);
+  c_radius.set_radius2(max_distance2(vertices, c_radius.origin_));
   assert(0 < c_radius.radius2_);
 }
 
@@ -559,7 +561,7 @@ std::vector<std::pair<nodeidx_t, Coord3D>> generate_coords_in_tile_3D(
       .radius2_ = 0.,
       .origin_ = construct_coord_2D(vector_dot(face_center, frame.u),
                                     vector_dot(face_center, frame.v))};
-  face_radius.radius2_ = max_distance2(frame.face, face_radius.origin_);
+  face_radius.set_radius2(max_distance2(frame.face, face_radius.origin_));
 
   const auto face_coords = generate_coords_in_tile<Coord2D>(
       first_index, coord_count, rng, frame.face, face_vectors, face_radius,

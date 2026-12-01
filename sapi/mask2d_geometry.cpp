@@ -53,7 +53,7 @@ void initialize_elliptical_mask_helpers(
   if (almost_zero(axes.x_) || almost_zero(axes.y_))
     throw std::invalid_argument("Invalid elliptical mask axes");
 
-  mask.bounding_disk_.radius2_ = fmax_inline(axes.x_, axes.y_);
+  mask.bounding_disk_.set_radius2(fmax_inline(axes.x_, axes.y_));
 
   const space_t rotation = 2 < mask_params.size() ? mask_params[2] : 0;
   // The ellipse turns clockwise by rotation (degrees, any real value), like
@@ -84,9 +84,9 @@ void initialize_parallelogram_mask_helpers(
   // corners
   mask.helper_vectors_ = {e0 + e1, e0 * 2, e1 * 2, e1 - e0};
 
-  mask.bounding_disk_.radius2_ =
+  mask.bounding_disk_.set_radius2(
       fmax_inline(vector_norm2(mask.helper_vectors_[0]),
-                  vector_norm2(mask.helper_vectors_[3]));
+                  vector_norm2(mask.helper_vectors_[3])));
 
   if (almost_zero(mask.bounding_disk_.radius2_))
     throw std::invalid_argument("Invalid parallelogram mask vectors");
@@ -104,7 +104,8 @@ void initialize_parallelogram_mask_helpers(
   // prefilter of the node test keeps the corner nodes that the cell test
   // accepts despite the rounding of their displacements
   mask.bounding_disk_.origin_ = mask.anchor_;
-  mask.bounding_disk_.radius2_ *= 1 + 2 * EXACT_FILTER_REL_TOL;
+  mask.bounding_disk_.set_radius2(mask.bounding_disk_.radius2_ *
+                                  (1 + 2 * EXACT_FILTER_REL_TOL));
 }
 
 namespace {
@@ -138,7 +139,8 @@ void set_triangle_bounding_disk(Mask<Coord2D> &mask, const Coord2D &a0,
   }
 
   mask.bounding_disk_.origin_ = mask.anchor_ + disk.origin_;
-  mask.bounding_disk_.radius2_ = disk.radius2_ * (1 + 2 * EXACT_FILTER_REL_TOL);
+  mask.bounding_disk_.set_radius2(disk.radius2_ *
+                                  (1 + 2 * EXACT_FILTER_REL_TOL));
 }
 } // namespace
 
@@ -151,8 +153,8 @@ void initialize_triangular_mask_helpers(
   auto axial_vector0 = Coord2D::copy_from_vec(it);
   auto axial_vector1 = Coord2D::copy_from_vec(it);
 
-  mask.bounding_disk_.radius2_ =
-      fmax_inline(vector_norm2(axial_vector0), vector_norm2(axial_vector1));
+  mask.bounding_disk_.set_radius2(
+      fmax_inline(vector_norm2(axial_vector0), vector_norm2(axial_vector1)));
 
   if (almost_zero(mask.bounding_disk_.radius2_))
     throw std::invalid_argument("Invalid triangular mask vectors");

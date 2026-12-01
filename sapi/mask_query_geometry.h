@@ -60,7 +60,7 @@ initialize_ball_mask_helpers(Mask<CoordT> &mask,
   if (mask_params.size() != 1)
     throw std::invalid_argument("Invalid " + name + " mask params vector");
 
-  mask.bounding_disk_.radius2_ = mask_params[0] * mask_params[0];
+  mask.bounding_disk_.set_radius2(mask_params[0] * mask_params[0]);
   if (std::signbit(mask_params[0]) || almost_zero(mask.bounding_disk_.radius2_))
     throw std::invalid_argument("Invalid " + name + " mask param");
 
@@ -69,7 +69,8 @@ initialize_ball_mask_helpers(Mask<CoordT> &mask,
 
 // Shells (annulus, spherical shell): the closed shell r_in <= |p - anchor| <=
 // r_out, where r_in may be 0 (a ball). The bounding disk is the outer ball,
-// centered on the anchor; helper_scalars_[0] holds r_in^2.
+// centered on the anchor; helper_scalars_[0] holds r_in^2 and
+// helper_scalars_[1] r_in (its square root, like a disk's radius_).
 template <Coordinate CoordT>
 inline void
 initialize_shell_mask_helpers(Mask<CoordT> &mask,
@@ -84,9 +85,10 @@ initialize_shell_mask_helpers(Mask<CoordT> &mask,
       almost_zero(outer_radius * outer_radius))
     throw std::invalid_argument("Invalid " + name + " mask radii");
 
-  mask.bounding_disk_.radius2_ = outer_radius * outer_radius;
+  mask.bounding_disk_.set_radius2(outer_radius * outer_radius);
   mask.bounding_disk_.origin_ = mask.anchor_;
-  mask.helper_scalars_ = {inner_radius * inner_radius};
+  mask.helper_scalars_ = {inner_radius * inner_radius,
+                          std::sqrt(inner_radius * inner_radius)};
 }
 
 // Node tests, dispatched per dimension from coord_in_mask (mask_geometry.h) in
@@ -406,7 +408,7 @@ inline bool coord_tile_in_ball_blueprint(const Mask<CoordT> &mask,
 
   const CoordT center = coord + mask.bounding_disk_.origin_;
   const space_t reach =
-      std::sqrt(mask.bounding_disk_.radius2_) +
+      mask.bounding_disk_.radius_ +
       exact_filter_margin(
           mask.bounding_disk_,
           CircumscribedRadius<CoordT>{.radius2_ = 0., .origin_ = coord},
@@ -422,7 +424,7 @@ inline bool tile_pair_in_ball_blueprint(const Mask<CoordT> &mask,
                                         const Tile<CoordT> &a,
                                         const Tile<CoordT> &b) {
   const space_t reach =
-      std::sqrt(mask.bounding_disk_.radius2_) +
+      mask.bounding_disk_.radius_ +
       exact_filter_margin(mask.bounding_disk_, a.c_radius_, b.c_radius_);
   return tiles_within_range(a, b, mask.bounding_disk_.origin_, reach * reach);
 }
@@ -438,6 +440,7 @@ inline bool coord_tile_in_blueprint_support(const Mask<CoordT> &mask,
 
   const CircumscribedRadius<CoordT> disk{
       .radius2_ = mask.bounding_disk_.radius2_,
+      .radius_ = mask.bounding_disk_.radius_,
       .origin_ = coord + mask.bounding_disk_.origin_};
   const space_t margin = exact_filter_margin(
       mask.bounding_disk_,
@@ -493,8 +496,8 @@ inline bool inside_shell_hole(const Mask<CoordT> &mask,
                               const space_t farthest_bound,
                               const FarthestDistance2 &farthest_distance2,
                               const space_t margin) {
-  assert(0 < mask.helper_scalars_.size());
-  const space_t reach = std::sqrt(mask.helper_scalars_[0]) - margin;
+  assert(1 < mask.helper_scalars_.size());
+  const space_t reach = mask.helper_scalars_[1] - margin;
   if (!(0. < reach) || !(point_distance2 < reach * reach))
     return false;
 
@@ -506,7 +509,7 @@ inline bool inside_shell_hole(const Mask<CoordT> &mask,
 template <Coordinate CoordT>
 inline space_t farthest_bound(const Tile<CoordT> &tile, const CoordT &point) {
   return std::sqrt(distance2(tile.c_radius_.origin_, point)) +
-         std::sqrt(tile.c_radius_.radius2_);
+         tile.c_radius_.radius_;
 }
 
 // FULL only if the tile also misses the open inner ball (by more than the
@@ -517,7 +520,7 @@ template <Coordinate CoordT>
 inline OVERLAP_LEVEL
 overlap_with_all_vertices_in_shell_mask(const Mask<CoordT> &mask,
                                         const Tile<CoordT> &tile) {
-  assert(0 < mask.helper_scalars_.size());
+  assert(1 < mask.helper_scalars_.size());
   if (!(0. < mask.helper_scalars_[0]))
     return OVERLAP_LEVEL::FULL;
 
@@ -525,7 +528,7 @@ overlap_with_all_vertices_in_shell_mask(const Mask<CoordT> &mask,
     return OVERLAP_LEVEL::PARTIAL;
 
   const space_t reach =
-      std::sqrt(mask.helper_scalars_[0]) +
+      mask.helper_scalars_[1] +
       exact_filter_margin(mask.bounding_disk_, tile.c_radius_);
   return leq_test(reach * reach, distance2(mask.bounding_disk_.origin_,
                                            tile.project_point_to_surface(
@@ -585,7 +588,7 @@ inline bool tile_pair_in_shell_blueprint(const Mask<CoordT> &mask,
           std::sqrt(
               distance2(b.c_radius_.origin_,
                         a.c_radius_.origin_ + mask.bounding_disk_.origin_)) +
-              std::sqrt(a.c_radius_.radius2_) + std::sqrt(b.c_radius_.radius2_),
+              a.c_radius_.radius_ + b.c_radius_.radius_,
           [&] {
             return max_difference_norm2(a.vertices_, b.vertices_,
                                         mask.bounding_disk_.origin_);
@@ -618,8 +621,7 @@ inline bool ball_blueprint_within_wrap(const Mask<CoordT> &blueprint,
               std::fabs(vector_dot(blueprint.bounding_disk_.origin_, period)) /
                   length,
               length / 2 - stagger - margin) &&
-          std::isless(std::sqrt(blueprint.bounding_disk_.radius2_),
-                      2 * length - margin));
+          std::isless(blueprint.bounding_disk_.radius_, 2 * length - margin));
 }
 } // namespace sapi
 

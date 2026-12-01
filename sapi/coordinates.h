@@ -424,9 +424,16 @@ Displacement<CoordT>::operator==(const Displacement<CoordT> &d) const {
 template <Coordinate CoordT>
 using OptDisp = std::pair<bool, Displacement<CoordT>>;
 
+// radius_ is sqrt(radius2_), stored because the filters add radii to
+// distances in every tile pair test: a nonzero radius is set through
+// set_radius2 or construct_circumscribed_radius, which keep both, or derived
+// where that is exact (rectangle splits halve the parent's radius)
 template <Coordinate CoordT> struct CircumscribedRadius {
   space_t radius2_ = 0.;
+  space_t radius_ = 0.;
   CoordT origin_;
+
+  void set_radius2(const space_t radius2);
 
   bool disp_in_radius(const Displacement<CoordT> &disp) const;
 
@@ -459,13 +466,20 @@ inline Displacement<CoordT> construct_displacement(CoordT &&vector) {
 template <Coordinate CoordT>
 inline CircumscribedRadius<CoordT>
 construct_circumscribed_radius(CoordT &&origin, const space_t radius2) {
-  return {.radius2_ = radius2, .origin_ = origin};
+  return {
+      .radius2_ = radius2, .radius_ = std::sqrt(radius2), .origin_ = origin};
 }
 
 template <Coordinate CoordT>
 inline std::string CircumscribedRadius<CoordT>::to_string() const {
   return "{ center: " + origin_.to_string() +
-         " , radius: " + std::to_string(std::sqrt(radius2_)) + " }";
+         " , radius: " + std::to_string(radius_) + " }";
+}
+
+template <Coordinate CoordT>
+inline void CircumscribedRadius<CoordT>::set_radius2(const space_t radius2) {
+  radius2_ = radius2;
+  radius_ = std::sqrt(radius2);
 }
 
 template <Coordinate CoordT>
@@ -478,7 +492,7 @@ template <Coordinate CoordT>
 inline bool
 CircumscribedRadius<CoordT>::disp_in_radius(const Displacement<CoordT> &disp,
                                             space_t offset) const {
-  offset = std::sqrt(radius2_) + offset;
+  offset = radius_ + offset;
   return leq_test(disp.distance2_, offset * offset);
 }
 
@@ -504,7 +518,7 @@ template <Coordinate CoordT>
 inline OptDisp<CoordT>
 CircumscribedRadius<CoordT>::overlapping_radi(const CircumscribedRadius &cr,
                                               const space_t margin) const {
-  return coord_in_radius(cr.origin_, std::sqrt(cr.radius2_) + margin);
+  return coord_in_radius(cr.origin_, cr.radius_ + margin);
 }
 
 template <Coordinate CoordT>
