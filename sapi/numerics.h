@@ -69,6 +69,20 @@ constexpr inline bool abs_less(const space_t smaller, const space_t bigger) {
   return std::isless(std::fabs(smaller), std::fabs(bigger));
 }
 
+// std::fmax and std::fmin compile to library calls (their NaN rules keep GCC
+// from inlining them), in loops over vertices and per connection. These forms
+// inline and return the same values as glibc's on x86-64, checked bit for
+// bit: y only if it is strictly larger (smaller) or x is a NaN, so x on ties
+// (+0 and -0; other libraries may pick either) and the other argument when
+// one is a NaN.
+constexpr inline space_t fmax_inline(const space_t x, const space_t y) {
+  return x < y || x != x ? y : x;
+}
+
+constexpr inline space_t fmin_inline(const space_t x, const space_t y) {
+  return y < x || x != x ? y : x;
+}
+
 constexpr inline bool almost_zero(const space_t x) {
   return (x == 0) || std::islessequal(std::fabs(x), SP_EPSILON);
 }

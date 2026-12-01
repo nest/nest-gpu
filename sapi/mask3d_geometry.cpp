@@ -51,7 +51,7 @@ void initialize_ellipsoidal_mask_helpers(
     throw std::invalid_argument("Invalid ellipsoidal mask axes");
 
   mask.bounding_disk_.radius2_ =
-      std::fmax(axes.x_, std::fmax(axes.y_, axes.z_));
+      fmax_inline(axes.x_, fmax_inline(axes.y_, axes.z_));
 
   // Turned like the tiles and grids (create_rotation_3D: z-y'-x'' angles in
   // degrees, any real values; missing angles are 0)
@@ -96,7 +96,7 @@ void initialize_parallelepiped_mask_helpers(
   space_t radius2 = 0;
   for (const space_t s1 : {-1., 1.})
     for (const space_t s2 : {-1., 1.})
-      radius2 = std::fmax(radius2, vector_norm2(e0 + e1 * s1 + e2 * s2));
+      radius2 = fmax_inline(radius2, vector_norm2(e0 + e1 * s1 + e2 * s2));
   mask.bounding_disk_.origin_ = mask.anchor_;
   mask.bounding_disk_.radius2_ = radius2 * (1 + 2 * EXACT_FILTER_REL_TOL);
 }

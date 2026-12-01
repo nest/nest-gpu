@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "algebraic_functors.h"
+#include "numerics.h"
 #include "sapi_forward_declarations.h"
 
 namespace sapi {
@@ -61,8 +62,8 @@ conn_param_t NumericFunctor::operator()(const Displacement<CoordT> &dc) const {
     val = uf(val);
 
   return static_cast<conn_param_t>(
-      std::fmin(std::fmax(val, std::numeric_limits<conn_param_t>::lowest()),
-                std::numeric_limits<conn_param_t>::max()));
+      fmin_inline(fmax_inline(val, std::numeric_limits<conn_param_t>::lowest()),
+                  std::numeric_limits<conn_param_t>::max()));
 }
 
 struct NFCollection {

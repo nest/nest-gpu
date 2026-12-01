@@ -35,6 +35,7 @@
 #include <vector>
 
 #include "coordinates.h"
+#include "numerics.h"
 #include "sapi_forward_declarations.h"
 
 namespace sapi {
@@ -335,7 +336,7 @@ template <Coordinate CoordT>
 space_t cell_tolerance(const CellEdges<CoordT> edges, const CoordT &corner) {
   space_t max_length2 = 0;
   for (const auto &edge : edges)
-    max_length2 = std::fmax(max_length2, vector_norm2(edge));
+    max_length2 = fmax_inline(max_length2, vector_norm2(edge));
   const space_t tolerance =
       edge_product_tolerance(max_length2, vector_norm2(corner));
   if constexpr (CoordT::D == 2)
@@ -349,9 +350,9 @@ space_t cell_tolerance(const CellEdges<CoordT> edges, const CoordT &corner) {
 // triangle
 inline std::array<space_t, 3> triangle_sample_weights(space_t m0, space_t m1) {
   const bool adjust = std::isless(1., m0 + m1);
-  m0 = adjust * std::fmax(std::fmin(1., 1. - m0), 0.) + !adjust * m0;
-  m1 = adjust * std::fmax(std::fmin(1., 1. - m1), 0.) + !adjust * m1;
-  return {m0, m1, std::fmax(std::fmin(1., 1. - m0 - m1), 0.)};
+  m0 = adjust * fmax_inline(fmin_inline(1., 1. - m0), 0.) + !adjust * m0;
+  m1 = adjust * fmax_inline(fmin_inline(1., 1. - m1), 0.) + !adjust * m1;
+  return {m0, m1, fmax_inline(fmin_inline(1., 1. - m0 - m1), 0.)};
 }
 
 // Center of the circle through a, b, c in their plane (any dimension), from
@@ -399,11 +400,11 @@ sort_triangular_vertices(const std::span<const CoordT, 3> coord_in) {
     indexed_lengths[vix] = distance2(
         coord_in[static_cast<vertidx_t>((vix + 1) % 3)], coord_in[vix]);
     assert(0 < indexed_lengths[vix]);
-    max_coord2 = std::fmax(max_coord2, vector_norm2(coord_in[vix]));
+    max_coord2 = fmax_inline(max_coord2, vector_norm2(coord_in[vix]));
   }
   const space_t tolerance = edge_product_tolerance(
-      std::fmax(indexed_lengths[0],
-                std::fmax(indexed_lengths[1], indexed_lengths[2])),
+      fmax_inline(indexed_lengths[0],
+                  fmax_inline(indexed_lengths[1], indexed_lengths[2])),
       max_coord2);
 
   for (vertidx_t vix = 0; vix < 3; ++vix) {
@@ -512,7 +513,7 @@ template <Coordinate CoordT, typename PointRange>
 inline space_t max_distance2(const PointRange &points, const CoordT &point) {
   space_t max_d2 = 0.;
   for (const auto &p : points)
-    max_d2 = std::fmax(max_d2, distance2(p, point));
+    max_d2 = fmax_inline(max_d2, distance2(p, point));
   return max_d2;
 }
 
@@ -523,7 +524,7 @@ inline space_t max_difference_norm2(const PointRange &a, const PointRange &b,
                                     const CoordT &offset) {
   space_t max_d2 = 0.;
   for (const auto &p : a)
-    max_d2 = std::fmax(max_d2, max_distance2(b, p + offset));
+    max_d2 = fmax_inline(max_d2, max_distance2(b, p + offset));
   return max_d2;
 }
 
@@ -676,7 +677,7 @@ inline space_t prism_distance2(const Coord3D &point,
                                const PointRange &face_vertices,
                                const space_t bottom, const space_t top) {
   const space_t axial_gap =
-      std::fmax(std::fmax(bottom - point.z_, point.z_ - top), 0);
+      fmax_inline(fmax_inline(bottom - point.z_, point.z_ - top), 0);
 
   const Coord2D point2d = construct_coord_2D(point.x_, point.y_);
   return point_in_convex_polygon(point2d, face_vertices)

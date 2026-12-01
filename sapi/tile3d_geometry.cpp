@@ -33,6 +33,7 @@
 #include "convex_intersection.h"
 #include "coordinate_geometry.h"
 #include "coordinates.h"
+#include "numerics.h"
 #include "sapi_config.h"
 #include "tile.h"
 #include "tile3d_geometry.h"
@@ -593,7 +594,7 @@ Coord3D project_point_to_prism_surface(const Coord3D &coord,
   const space_t distance_to_wall2 = distance2(point, wall);
 
   const bool face_and_slab = in_face && in_slab;
-  const space_t cap_distance = std::fmin(z, height - z);
+  const space_t cap_distance = fmin_inline(z, height - z);
   const bool close_to_wall_and_slab =
       std::islessequal(distance_to_wall2, cap_distance * cap_distance);
   const Coord2D surface_point =

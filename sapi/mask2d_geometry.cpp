@@ -27,6 +27,7 @@
 
 #include "coordinate_geometry.h"
 #include "mask2d_geometry.h"
+#include "numerics.h"
 
 namespace sapi {
 // The inline mask storage holds the largest 2D shape: the parallelogram, with
@@ -52,7 +53,7 @@ void initialize_elliptical_mask_helpers(
   if (almost_zero(axes.x_) || almost_zero(axes.y_))
     throw std::invalid_argument("Invalid elliptical mask axes");
 
-  mask.bounding_disk_.radius2_ = std::fmax(axes.x_, axes.y_);
+  mask.bounding_disk_.radius2_ = fmax_inline(axes.x_, axes.y_);
 
   const space_t rotation = 2 < mask_params.size() ? mask_params[2] : 0;
   // The ellipse turns clockwise by rotation (degrees, any real value), like
@@ -84,8 +85,8 @@ void initialize_parallelogram_mask_helpers(
   mask.helper_vectors_ = {e0 + e1, e0 * 2, e1 * 2, e1 - e0};
 
   mask.bounding_disk_.radius2_ =
-      std::fmax(vector_norm2(mask.helper_vectors_[0]),
-                vector_norm2(mask.helper_vectors_[3]));
+      fmax_inline(vector_norm2(mask.helper_vectors_[0]),
+                  vector_norm2(mask.helper_vectors_[3]));
 
   if (almost_zero(mask.bounding_disk_.radius2_))
     throw std::invalid_argument("Invalid parallelogram mask vectors");
@@ -126,7 +127,7 @@ void set_triangle_bounding_disk(Mask<Coord2D> &mask, const Coord2D &a0,
   [[maybe_unused]] const bool positive = 0. < cross_2D(a0, a1);
   [[maybe_unused]] space_t max_edge2 = 0.;
   for (std::size_t vix = 0; vix < vertices.size(); ++vix)
-    max_edge2 = std::fmax(
+    max_edge2 = fmax_inline(
         max_edge2,
         vector_norm2(vertices[(vix + 1) % vertices.size()] - vertices[vix]));
   for (std::size_t vix = 0; vix < vertices.size(); ++vix) {
@@ -151,7 +152,7 @@ void initialize_triangular_mask_helpers(
   auto axial_vector1 = Coord2D::copy_from_vec(it);
 
   mask.bounding_disk_.radius2_ =
-      std::fmax(vector_norm2(axial_vector0), vector_norm2(axial_vector1));
+      fmax_inline(vector_norm2(axial_vector0), vector_norm2(axial_vector1));
 
   if (almost_zero(mask.bounding_disk_.radius2_))
     throw std::invalid_argument("Invalid triangular mask vectors");

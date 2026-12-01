@@ -49,10 +49,10 @@ inline space_t UnaryFunctor::operator()(const space_t x) const {
     return x;
 
   case UNARY_FUNCTION::MIN:
-    return std::fmin(x, var_[0]);
+    return fmin_inline(x, var_[0]);
 
   case UNARY_FUNCTION::MAX:
-    return std::fmax(x, var_[0]);
+    return fmax_inline(x, var_[0]);
 
   case UNARY_FUNCTION::LOWER_BOUND:
     return leq_test(x, var_[0]) ? var_[1] : x;
