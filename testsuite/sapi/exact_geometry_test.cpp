@@ -432,9 +432,8 @@ void test_blueprints(const std::vector<NamedTile> &catalog) {
               point_vs_mask);
 }
 
-// B1 against the edge-wrap images of the pool tiles built by the grid
-// functors: every image is checked as an ordinary pool tile, and its oracle
-// verdict equals that of the unshifted pool tile under the shifted offset
+// B1 against the edge-wrap images of the pool tiles, through the moved
+// blueprint the library tests them with
 void test_wrap_images() {
   TAArray<GFCollection<Coord2D>> gc_array;
   CreatorRegistry<GridTargetPositionShifts<Coord2D>> gscr;
@@ -463,46 +462,36 @@ void test_wrap_images() {
     gc_array.clone(construct_gf_collection<Coord2D>(
         {0., 0.}, g.dims, g.shape, g.sides, {0}, gscr, socr, ctcr));
     auto grid = generate_tile_grid(gc_array);
-    for (auto &pos : grid.positions_) {
+    for (auto &pos : grid.positions_)
       pos.tile_.split(1, false);
-      for (auto &image : pos.tile_images_)
-        if (image.shape_ != TILE_SHAPE::NULL_TS)
-          image.split(1, false);
-    }
 
-    // Drivers at the first and the last grid position
+    // Drivers at the first and the last grid position. Image k of a pool
+    // tile is tested as the library does: the blueprint moved by -k (anchor
+    // and disk center) against the pool tile itself, which is the image
+    // test B0 + k - A - anchor = B0 - A - (anchor - k); the oracle region of
+    // the moved blueprint and the pool tile is the image's
     for (const auto *driver :
          {&grid.positions_.front(), &grid.positions_.back()})
       for (const auto &pool : grid.positions_)
-        for (std::size_t i = 0; i < pool.tile_images_.size(); ++i) {
-          const auto &image = pool.tile_images_[i].shape_ != TILE_SHAPE::NULL_TS
-                                  ? pool.tile_images_[i]
-                                  : pool.tile_;
-          const P shift = from(pool.image_displacements_[i]);
+        for (std::size_t i = 1; i < pool.image_displacements_.size(); ++i) {
+          const Coord2D &k = pool.image_displacements_[i];
           ++images;
           for (const auto &def : defs) {
             const auto shape = Oracle::shape(def);
             // Offsets reaching from the driver towards the image
-            const P towards = from(image.c_radius_.origin_) -
+            const P towards = from(pool.tile_.c_radius_.origin_ + k) -
                               from(driver->tile_.c_radius_.origin_);
             for (const P offset :
                  {towards, towards + P{unit(rng), unit(rng)} * extent(def)}) {
               const auto where = describe(def, offset) + " image " +
                                  std::to_string(i) + " of " + g.shape;
-              const auto bp = blueprint(def, offset);
-              check_pair_hierarchy(bp, shape, driver->tile_, image, true,
-                                   b1_tally("tile pairs (images)", def.shape),
-                                   where);
-              check_subset(bp, driver->tile_, image, where);
-
-              const auto unshifted = blueprint(def, offset - shift);
-              const auto v = oracle_verdict<Coord2D>(
-                  shape, Oracle::pair_region(driver->tile_, image, bp.anchor_));
-              const auto u = oracle_verdict<Coord2D>(
-                  shape, Oracle::pair_region(driver->tile_, pool.tile_,
-                                             unshifted.anchor_));
-              require((!v.robust || u.possible) && (!u.robust || v.possible),
-                      "image oracle differs from the shifted offset: " + where);
+              auto moved = blueprint(def, offset);
+              moved.anchor_ = moved.anchor_ - k;
+              moved.bounding_disk_.origin_ = moved.bounding_disk_.origin_ - k;
+              check_pair_hierarchy(
+                  moved, shape, driver->tile_, pool.tile_, true,
+                  b1_tally("tile pairs (images)", def.shape), where);
+              check_subset(moved, driver->tile_, pool.tile_, where);
             }
           }
         }

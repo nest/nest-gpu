@@ -320,14 +320,15 @@ void test_wrap(const Built &b, const GridCase &c,
     return;
 
   for (const auto &pos : b.grid.positions_) {
-    require(pos.tile_images_.size() == 27, "image count: " + at);
+    require(pos.image_displacements_.size() == 27 &&
+                pos.image_displacements_[0].is_null(),
+            "image count: " + at);
     std::set<std::array<int, 3>> seen;
-    for (std::size_t k = 0; k < pos.tile_images_.size(); ++k) {
-      const auto &image = pos.tile_images_[k];
-      if (image.shape_ == TILE_SHAPE::NULL_TS)
-        continue;
+    // Slot 0 is the tile itself
+    for (std::size_t k = 1; k < pos.image_displacements_.size(); ++k) {
       const V3 d = geometry3d_test::from(pos.image_displacements_[k]);
       // The displacement is a sum of periods with factors in {-1, 0, 1}
+      std::array<int, 3> factors{};
       bool found = false;
       for (int u = -1; u <= 1 && !found; ++u)
         for (int v = -1; v <= 1 && !found; ++v)
@@ -335,9 +336,20 @@ void test_wrap(const Built &b, const GridCase &c,
             if (geometry3d_test::norm(d - (periods[0] * u + periods[1] * v +
                                            periods[2] * w)) <= scale(c)) {
               found = true;
-              seen.insert({u, v, w});
+              factors = {u, v, w};
+              seen.insert(factors);
             }
       require(found, "image displacement not a period sum: " + at);
+      // The grid stores no image tile: the tile the grid functors build at
+      // the shifted lattice position must be this tile moved by d
+      GridPosition<Coord3D> shifted = pos.position_;
+      GridPositionParity<Coord3D> parity;
+      for (std::size_t a = 0; a < 3; ++a) {
+        shifted[a] += factors[a] * b.gfc.grid_dimensions_[a];
+        parity[a] = evenTix(shifted[a]);
+      }
+      const auto image =
+          b.gfc.create_tile(b.gfc.shift_origin(shifted, parity), parity);
       std::vector<V3> moved;
       for (const auto &v : pos.tile_.vertices_)
         moved.push_back(geometry3d_test::from(v) + d);
@@ -369,7 +381,7 @@ void test_rigid(const Built &b, const Built &still, const GridCase &c,
       require(std::sqrt(distance2(pos.tile_.vertices_[v],
                                   turned(ref.tile_.vertices_[v]))) <= scale(c),
               "tile not turned rigidly: " + at);
-    for (std::size_t k = 0; k < pos.tile_images_.size(); ++k)
+    for (std::size_t k = 0; k < pos.image_displacements_.size(); ++k)
       require(
           std::sqrt(distance2(pos.image_displacements_[k],
                               rotate_displacement(ref.image_displacements_[k],

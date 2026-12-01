@@ -23,6 +23,7 @@
 #ifndef MASK_TILE_PROCESSING_H
 #define MASK_TILE_PROCESSING_H
 
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <limits>
@@ -58,14 +59,25 @@ inline bool no_overlap(const Tile<CoordT> &tile,
   }
 }
 
+// The blueprint of a tile pair test: for an edge-wrap image the blueprint
+// moved by -k stored in the tile pair, otherwise the calling thread's copy
+template <Coordinate CoordT, bool shifted>
+inline const Mask<CoordT> &
+tile_pair_blueprint(const TAArray<MaskCollection<CoordT>> &mc_array,
+                    const Mask<CoordT> *const shifted_blueprint) {
+  if constexpr (shifted)
+    return *shifted_blueprint;
+  else
+    return mc_array.get_local_thread_item()->blueprint_;
+}
+
 // The sub-tiles of driver and pool are leaves: collect the overlapping leaf
 // pairs first and insert them under one acquisition of the tile pair's lock,
 // instead of locking once per pair
 template <Coordinate CoordT, bool inverted_source_target>
 void insert_overlapping_leaf_pairs(
     TilePairInfo<CoordT> &tpi, const Tile<CoordT> &driver,
-    const Tile<CoordT> &pool,
-    const MaskCollection<CoordT> *const mask_collection,
+    const Tile<CoordT> &pool, const Mask<CoordT> &blueprint,
     const shift_t image_index, const uint64_t d_st_ok, const uint64_t p_st_ok) {
   std::vector<std::pair<tileidx_t, tileidx_t>> overlapping_pairs;
   for (std::size_t d_st = 0; d_st < driver.sub_tiles_.size(); ++d_st) {
@@ -76,7 +88,7 @@ void insert_overlapping_leaf_pairs(
     for (std::size_t p_st = 0; p_st < pool.sub_tiles_.size(); ++p_st) {
       const auto &p_leaf = pool.sub_tiles_[p_st];
       if (!(p_st_ok >> p_st & 1) ||
-          !mask_collection->blueprint_overlap(d_leaf, p_leaf))
+          !blueprint.tiles_within_mask_range(d_leaf, p_leaf))
         continue;
 
       assert(d_leaf.sub_tiles_.empty() && p_leaf.sub_tiles_.empty() &&
@@ -96,12 +108,15 @@ void insert_overlapping_leaf_pairs(
     tpi.aggregated_leaf_pairs_[local_leaf][remote_leaf] |= 1 << image_index;
 }
 
+// shifted: the pool tile stands for an edge-wrap image of it, tested with the
+// blueprint moved by -k (shifted_blueprint, read by every task of the image)
 template <Coordinate CoordT, bool inverted_source_target, bool filter_source,
-          bool filter_target>
+          bool filter_target, bool shifted>
 void insert_leaf_tiles_within_range(
     TilePairInfo<CoordT> &tpi, const Tile<CoordT> &driver,
     const Tile<CoordT> &pool, const TAArray<MaskCollection<CoordT>> &mc_array,
-    const shift_t image_index, const bool is_shifted, const split_t splits) {
+    const Mask<CoordT> *const shifted_blueprint, const shift_t image_index,
+    const split_t splits) {
   assert(driver.sub_tiles_.size() == pool.sub_tiles_.size());
 
   // Only entered when the first call already gets leaves, i.e. on a grid with
@@ -139,7 +154,7 @@ void insert_leaf_tiles_within_range(
                  << st;
     for (std::size_t st = 0; st < p_st_count; ++st)
       p_st_ok |= static_cast<uint64_t>(
-                     is_shifted ||
+                     shifted ||
                      !no_overlap<CoordT, true, filter_source, filter_target>(
                          p_sub_tiles[st], mask_collection))
                  << st;
@@ -149,26 +164,48 @@ void insert_leaf_tiles_within_range(
 
     if (rem_splits == 0) {
       insert_overlapping_leaf_pairs<CoordT, inverted_source_target>(
-          tpi, driver, pool, mask_collection, image_index, d_st_ok, p_st_ok);
+          tpi, driver, pool,
+          tile_pair_blueprint<CoordT, shifted>(mc_array, shifted_blueprint),
+          image_index, d_st_ok, p_st_ok);
       return;
     }
 
 #pragma omp taskloop collapse(2) num_tasks(strict : 4)                         \
     nogroup mergeable default(none) shared(tpi, mc_array)                      \
     firstprivate(d_st_count, d_sub_tiles, p_st_count, p_sub_tiles,             \
-                     image_index, is_shifted, rem_splits, d_st_ok, p_st_ok)
+                     shifted_blueprint, image_index, rem_splits, d_st_ok,      \
+                     p_st_ok)
     for (std::size_t d_st = 0; d_st < d_st_count; ++d_st) {
       for (std::size_t p_st = 0; p_st < p_st_count; ++p_st) {
         if ((d_st_ok >> d_st & 1) && (p_st_ok >> p_st & 1) &&
-            mc_array.get_local_thread_item()->blueprint_overlap(
-                d_sub_tiles[d_st], p_sub_tiles[p_st])) {
+            tile_pair_blueprint<CoordT, shifted>(mc_array, shifted_blueprint)
+                .tiles_within_mask_range(d_sub_tiles[d_st],
+                                         p_sub_tiles[p_st])) {
           insert_leaf_tiles_within_range<CoordT, inverted_source_target,
-                                         filter_source, filter_target>(
-              tpi, d_sub_tiles[d_st], p_sub_tiles[p_st], mc_array, image_index,
-              is_shifted, rem_splits);
+                                         filter_source, filter_target, shifted>(
+              tpi, d_sub_tiles[d_st], p_sub_tiles[p_st], mc_array,
+              shifted_blueprint, image_index, rem_splits);
         }
       }
     }
+  }
+}
+
+// The blueprint moved by -k for each displacement k (slot 0, the unshifted
+// tile, is left default). A position's moved blueprints belong to one
+// connection call: compute_distributed_tile_overlap clears them when its tile
+// overlap is done, before a call with another blueprint builds new ones
+template <Coordinate CoordT>
+void shift_blueprints(std::vector<Mask<CoordT>> &shifted_blueprints,
+                      const Mask<CoordT> &blueprint,
+                      const std::vector<CoordT> &displacements) {
+  shifted_blueprints.resize(displacements.size());
+  for (std::size_t image = 1; image < displacements.size(); ++image) {
+    Mask<CoordT> &shifted = shifted_blueprints[image];
+    shifted = blueprint;
+    shifted.anchor_ = blueprint.anchor_ - displacements[image];
+    shifted.bounding_disk_.origin_ =
+        blueprint.bounding_disk_.origin_ - displacements[image];
   }
 }
 
@@ -180,9 +217,7 @@ void tile_pair_overlap(TilePairInfo<CoordT> &tpi,
                        const TAArray<MaskCollection<CoordT>> &mc_array,
                        const split_t splits) {
   assert(tpi.aggregated_leaf_pairs_.empty() &&
-         !pool_tile_pos.tile_images_.empty() &&
-         pool_tile_pos.image_displacements_.size() ==
-             pool_tile_pos.tile_images_.size());
+         !pool_tile_pos.image_displacements_.empty());
 
   const auto mask_collection = mc_array.get_local_thread_item();
   tpi.image_displacements_ = std::addressof(pool_tile_pos.image_displacements_);
@@ -198,37 +233,61 @@ void tile_pair_overlap(TilePairInfo<CoordT> &tpi,
     static_assert(
         max_tile_images<CoordT>() <
         static_cast<std::size_t>(std::numeric_limits<count_t>::digits));
-    assert(pool_tile_pos.tile_images_.size() <= max_tile_images<CoordT>());
+    assert(pool_tile_pos.image_displacements_.size() <=
+           max_tile_images<CoordT>());
     const shift_t total_images =
-        static_cast<shift_t>(pool_tile_pos.tile_images_.size());
+        static_cast<shift_t>(pool_tile_pos.image_displacements_.size());
 
+    // Every image k of the pool tile is the pool tile itself tested with the
+    // blueprint moved by -k: B0 + k - A - anchor = B0 - A - (anchor - k). The
+    // moved blueprints depend on the pool position only, so the first tile
+    // pair that needs them builds them for every driver and both sides; they
+    // stay until the call's tile overlap is done. Image 0 is the pool tile.
+    {
+      OmpLockGuard<CoordT> g(pool_tile_pos.image_lock_);
+      if (pool_tile_pos.shifted_blueprints_.empty())
+        shift_blueprints(pool_tile_pos.shifted_blueprints_,
+                         mask_collection->blueprint_,
+                         pool_tile_pos.image_displacements_);
+    }
+
+    bool pool_split = false;
     for (shift_t image_index = 0; image_index < total_images; ++image_index) {
-      auto pool_image =
-          &pool_tile_pos.tile_images_[static_cast<std::size_t>(image_index)];
-      auto image_lock =
-          &pool_tile_pos.image_locks_[static_cast<std::size_t>(image_index)];
+      const bool is_shifted = 0 < image_index;
+      const Mask<CoordT> &shifted =
+          pool_tile_pos
+              .shifted_blueprints_[static_cast<std::size_t>(image_index)];
 
-      const bool is_shifted = pool_image->shape_ != TILE_SHAPE::NULL_TS;
+      if (!(is_shifted ? shifted : mask_collection->blueprint_)
+               .tiles_within_mask_range(driver_tile_pos.tile_,
+                                        pool_tile_pos.tile_))
+        continue;
 
-      if (!is_shifted) {
-        pool_image = &pool_tile_pos.tile_;
-        image_lock = &pool_tile_pos.tile_lock_;
-      }
-
-      if (mask_collection->blueprint_overlap(driver_tile_pos.tile_,
-                                             *pool_image)) {
+      if (!pool_split) {
 #pragma omp taskgroup
         {
-          OmpLockGuard g(*image_lock);
-          pool_image->split(splits, false);
+          OmpLockGuard<CoordT> g(pool_tile_pos.tile_lock_);
+          pool_tile_pos.tile_.split(splits, false);
         }
+        pool_split = true;
+      }
 
-#pragma omp task default(none) shared(tpi, driver_tile_pos, mc_array)          \
-    firstprivate(pool_image, image_index, is_shifted, splits)
+      if (is_shifted) {
+        const Mask<CoordT> *const shifted_blueprint = &shifted;
+#pragma omp task default(none)                                                 \
+    shared(tpi, driver_tile_pos, pool_tile_pos, mc_array)                      \
+    firstprivate(shifted_blueprint, image_index, splits)
         insert_leaf_tiles_within_range<CoordT, inverted_source_target,
-                                       filter_source, filter_target>(
-            tpi, driver_tile_pos.tile_, *pool_image, mc_array, image_index,
-            is_shifted, splits);
+                                       filter_source, filter_target, true>(
+            tpi, driver_tile_pos.tile_, pool_tile_pos.tile_, mc_array,
+            shifted_blueprint, image_index, splits);
+      } else {
+#pragma omp task default(none)                                                 \
+    shared(tpi, driver_tile_pos, pool_tile_pos, mc_array) firstprivate(splits)
+        insert_leaf_tiles_within_range<CoordT, inverted_source_target,
+                                       filter_source, filter_target, false>(
+            tpi, driver_tile_pos.tile_, pool_tile_pos.tile_, mc_array, nullptr,
+            0, splits);
       }
     }
   } else {
@@ -243,10 +302,10 @@ void tile_pair_overlap(TilePairInfo<CoordT> &tpi,
     }
 
     insert_leaf_tiles_within_range<CoordT, inverted_source_target,
-                                   filter_source, filter_target>(
-        tpi, driver_tile_pos.tile_, pool_tile_pos.tile_, mc_array,
+                                   filter_source, filter_target, false>(
+        tpi, driver_tile_pos.tile_, pool_tile_pos.tile_, mc_array, nullptr,
         0, // the first image in the image vector is never shifted
-        false, splits);
+        splits);
   }
 }
 
@@ -551,6 +610,10 @@ std::pair<bool, bool> compute_distributed_tile_overlap(
 
   const bool filter_source = mask_collection->has_source_mask();
   const bool filter_target = mask_collection->has_target_mask();
+  // Shifted blueprints of an earlier call (another blueprint) were cleared
+  assert(std::ranges::all_of(tile_grid.positions_, [](const auto &pos) {
+    return pos.shifted_blueprints_.empty();
+  }));
 
 #pragma omp taskgroup
   {
@@ -576,6 +639,11 @@ std::pair<bool, bool> compute_distributed_tile_overlap(
           filter_target, force_prepare_payload);
     }
   }
+
+  // Every task reading the positions' shifted blueprints is done
+  if constexpr (edge_wrap)
+    for (const auto &pos : tile_grid.positions_)
+      std::vector<Mask<CoordT>>().swap(pos.shifted_blueprints_);
 
   is_source = !dpi.source_side_info_.empty();
   is_target = !dpi.target_side_info_.empty();

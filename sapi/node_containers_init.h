@@ -49,8 +49,6 @@ void wrapped_split_position(TilePosition<CoordT> &position,
                             const split_t num_splits,
                             const bool generate_total_leaves_vector) {
   wrapped_split_tile(position.tile_, num_splits, generate_total_leaves_vector);
-  for (auto &image : position.tile_images_)
-    wrapped_split_tile(image, num_splits, false);
 }
 
 template <Coordinate CoordT>

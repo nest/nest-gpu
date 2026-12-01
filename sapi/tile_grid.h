@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "grid_containers.h"
+#include "mask.h"
 #include "sapi_forward_declarations.h"
 
 namespace sapi {
@@ -40,9 +41,17 @@ template <Coordinate CoordT> struct TilePosition {
   GridPosition<CoordT> position_;
   mutable Tile<CoordT> tile_;
   mutable OmpLock<CoordT> tile_lock_;
-  mutable std::vector<Tile<CoordT>> tile_images_;
-  mutable std::vector<OmpLock<CoordT>> image_locks_;
+  // Edge-wrap images: the tile translated by each displacement (slot 0, the
+  // tile itself, is zero); no image tile is stored, the queries move the
+  // blueprint instead (shifted_blueprints_)
   std::vector<CoordT> image_displacements_;
+  // The blueprint of the current connection call moved by -k for each
+  // edge-wrap image k (slot k; slot 0, the tile itself, unused): testing it
+  // against tile_ is testing the blueprint against the image. Built by the
+  // first tile pair that needs it, under image_lock_, read by every driver on
+  // both sides, and cleared when the call's tile overlap is done
+  mutable std::vector<Mask<CoordT>> shifted_blueprints_;
+  mutable OmpLock<CoordT> image_lock_;
   // Sorted and free of duplicates (see sort_neighborhood), so lookups use a
   // binary search and equal neighborhoods compare equal
   std::vector<tileidx_t> direct_tile_neighborhood_;
@@ -92,8 +101,7 @@ inline bool TilePosition<CoordT>::operator==(const TilePosition &tp) const {
   return position_ == tp.position_ &&
          direct_tile_neighborhood_ == tp.direct_tile_neighborhood_ &&
          wrapped_tile_neighborhood_ == tp.wrapped_tile_neighborhood_ &&
-         image_displacements_ == tp.image_displacements_ && tile_ == tp.tile_ &&
-         tile_images_ == tp.tile_images_;
+         image_displacements_ == tp.image_displacements_ && tile_ == tp.tile_;
 }
 
 template <Coordinate CoordT> struct TileGrid {

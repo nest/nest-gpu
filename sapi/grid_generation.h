@@ -101,10 +101,9 @@ void generate_grid_images(TilePosition<CoordT> &tile_position,
     shifts = IMAGE_SHIFTS;
   }
 
-  tile_position.tile_images_.resize(possible_shifts);
-  tile_position.image_locks_.resize(possible_shifts);
-  tile_position.image_displacements_.resize(possible_shifts);
-  auto image_it = tile_position.tile_images_.begin();
+  // Fresh zeros, so that a repeated call leaves the identity (zero) in slot 0
+  // again
+  tile_position.image_displacements_.assign(possible_shifts, CoordT());
   auto displacement_it = tile_position.image_displacements_.begin();
 
   DimensionalNavigator<CoordT> navigator;
@@ -127,19 +126,16 @@ void generate_grid_images(TilePosition<CoordT> &tile_position,
       std::ranges::transform(shifted_position, shifted_position_parity.begin(),
                              evenTix);
 
-      const auto shifted_origin = gf_collection->shift_origin(
-          shifted_position, shifted_position_parity);
-
-      *image_it =
-          gf_collection->create_tile(shifted_origin, shifted_position_parity);
-      *displacement_it = shifted_origin - tile_position.tile_.c_radius_.origin_;
+      // The image is the tile at the shifted lattice position, which edge
+      // wrap's even dimensions make a translate of this tile
+      *displacement_it = gf_collection->shift_origin(shifted_position,
+                                                     shifted_position_parity) -
+                         tile_position.tile_.c_radius_.origin_;
     } else {
-      std::iter_swap(image_it, tile_position.tile_images_.begin());
       std::iter_swap(displacement_it,
                      tile_position.image_displacements_.begin());
     }
 
-    ++image_it;
     ++displacement_it;
   }
 }

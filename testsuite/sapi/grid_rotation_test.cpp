@@ -154,17 +154,12 @@ void test_rigid_rotation(TAArray<GFCollection<Coord2D>> &gc_array,
                                rotation) <= tolerance,
               "tile not turned rigidly: " + where);
 
-      for (std::size_t k = 0; k < position.tile_images_.size(); ++k) {
+      for (std::size_t k = 0; k < position.image_displacements_.size(); ++k)
         require(distance2(position.image_displacements_[k],
                           rotate_displacement(
                               reference_position.image_displacements_[k],
                               rotation)) <= tolerance * tolerance,
                 "image displacement not turned: " + where);
-        require(turned_deviation(position.tile_images_[k],
-                                 reference_position.tile_images_[k], o,
-                                 rotation) <= tolerance,
-                "image not turned rigidly: " + where);
-      }
     }
   }
 }
@@ -190,10 +185,9 @@ void test_large_angles(TAArray<GFCollection<Coord2D>> &gc_array,
       const auto &reference_position = reference.grid.positions_[i];
       require(same_tile(position.tile_, reference_position.tile_),
               "tile differs: " + where);
-      for (std::size_t k = 0; k < position.tile_images_.size(); ++k)
-        require(same_tile(position.tile_images_[k],
-                          reference_position.tile_images_[k]),
-                "image differs: " + where);
+      require(position.image_displacements_ ==
+                  reference_position.image_displacements_,
+              "image displacements differ: " + where);
     }
   }
 }

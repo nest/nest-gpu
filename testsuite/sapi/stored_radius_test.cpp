@@ -23,8 +23,8 @@
 // The stored radius of every circumscribed disk is the square root of its
 // stored square, bit for bit (the filters add radii where they used to take
 // the root): every tile of split trees of each 2D and 3D tile shape, the
-// tiles of a grid with its edge-wrap images, and every mask shape (source
-// masks and blueprints, the shells' inner radius too).
+// split tiles of a grid, and every mask shape (source masks and blueprints,
+// the shells' inner radius too).
 
 #include <cmath>
 #include <cstdio>
@@ -85,8 +85,8 @@ void test_tiles() {
   }
 }
 
-// A 3D grid with its edge-wrap images, every tree split
-void test_grid_images() {
+// A 3D grid, every tree split
+void test_grid() {
   CreatorRegistry<GridTargetPositionShifts<Coord3D>> gscr;
   CreatorRegistry<ShiftedOriginCreator<Coord3D>> socr;
   CreatorRegistry<CachedTileCreator<Coord3D>> ctcr;
@@ -101,10 +101,6 @@ void test_grid_images() {
   for (auto &p : tg.positions_) {
     p.tile_.split(2, true);
     check_tree(p.tile_, "grid tile");
-    for (auto &image : p.tile_images_) {
-      image.split(2, false);
-      check_tree(image, "grid image");
-    }
   }
 }
 
@@ -144,7 +140,7 @@ void test_masks() {
 int main() {
   init_omp();
   test_tiles();
-  test_grid_images();
+  test_grid();
   test_masks();
   std::printf("stored_radius_test passed (%ld disks)\n", checked);
   return 0;

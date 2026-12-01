@@ -23,6 +23,20 @@ constexpr const auto *const hexagon_str = "hexagon";
 // a side length apart, and the library and the test may round the same origin
 // differently (FMA contraction at their inlined call sites), so an absolute
 // almost_equal near 0 is too strict.
+// The edge-wrap image of a tile: the tile translated by the displacement (the
+// grid stores the displacements only)
+Tile<Coord2D> image_tile(const Tile<Coord2D> &tile,
+                         const Coord2D &displacement) {
+  TileVertices<Coord2D> vertices;
+  for (const auto &v : tile.vertices_)
+    vertices.push_back(v + displacement);
+  return Tile<Coord2D>(
+      tile.shape_,
+      construct_circumscribed_radius(tile.c_radius_.origin_ + displacement,
+                                     tile.c_radius_.radius2_),
+      vertices);
+}
+
 bool same_origin(const Coord2D &a, const Coord2D &b,
                  const space_t side_length) {
   const space_t tolerance = 1e-12 * (side_length + std::sqrt(vector_norm2(a)));
@@ -121,18 +135,16 @@ void test_grid(TAArray<GFCollection<Coord2D>> &gc_array,
                   s_tile_pos->position_, tile_shape, gc.grid_origin_,
                   double_height);
 
-      assert(s_tile_pos->tile_images_.size() == 9 &&
-             s_tile_pos->image_displacements_.size() == 9 &&
-             s_tile_pos->tile_images_.cbegin()->shape_ == TILE_SHAPE::NULL_TS &&
+      assert(s_tile_pos->image_displacements_.size() == 9 &&
              s_tile_pos->image_displacements_.cbegin()->is_null());
 
-      auto image_it = s_tile_pos->tile_images_.cbegin() + 1;
       auto displacement_it = s_tile_pos->image_displacements_.cbegin() + 1;
 
       for (shift_t idx = 1; idx < 9; ++idx) {
-        assert(image_it->shape_ != TILE_SHAPE::NULL_TS &&
-               *displacement_it == (image_it->c_radius_.origin_ -
-                                    s_tile_pos->tile_.c_radius_.origin_));
+        // Single-tile triangle and hexagon faces (no edge wrap) can have
+        // zero displacements: the shifted position is the partner tile at
+        // the same origin
+        const auto image = image_tile(s_tile_pos->tile_, *displacement_it);
 
         shift_t equivalent_images = 0;
         bool found_correct_pos = false;
@@ -147,7 +159,7 @@ void test_grid(TAArray<GFCollection<Coord2D>> &gc_array,
                            s_tile_pos->position_[1] + height_shift * height};
               const auto test_origin = gc.shift_origin(
                   image_pos, {evenTix(image_pos[0]), evenTix(image_pos[1])});
-              found_correct_pos = same_origin(image_it->c_radius_.origin_,
+              found_correct_pos = same_origin(image.c_radius_.origin_,
                                               test_origin, side_length);
               equivalent_images += found_correct_pos;
             } else {
@@ -155,17 +167,16 @@ void test_grid(TAArray<GFCollection<Coord2D>> &gc_array,
                   {s_tile_pos->position_[0] + width_shift * width,
                    s_tile_pos->position_[1] + height_shift * height},
                   {evenTix(image_pos[0]), evenTix(image_pos[1])});
-              equivalent_images += same_origin(image_it->c_radius_.origin_,
+              equivalent_images += same_origin(image.c_radius_.origin_,
                                                test_origin, side_length);
             }
           }
         }
         assert(equivalent_images == 1);
 
-        test_images(side_length, tile_rotation, *image_it, image_pos,
-                    tile_shape, gc.grid_origin_, double_height);
+        test_images(side_length, tile_rotation, image, image_pos, tile_shape,
+                    gc.grid_origin_, double_height);
 
-        ++image_it;
         ++displacement_it;
       }
 
@@ -193,13 +204,11 @@ void test_grid(TAArray<GFCollection<Coord2D>> &gc_array,
           // Test vertex overlap
           vertidx_t max_overlaps = 0;
           if (test_edge_wrappings)
-            for (const auto &shifted_image : n_tile_pos->tile_images_)
+            for (const auto &displacement : n_tile_pos->image_displacements_)
               max_overlaps = std::max(
                   max_overlaps,
                   vertex_matches(s_tile_pos->tile_,
-                                 shifted_image.shape_ != TILE_SHAPE::NULL_TS
-                                     ? shifted_image
-                                     : n_tile_pos->tile_));
+                                 image_tile(n_tile_pos->tile_, displacement)));
           else
             max_overlaps = vertex_matches(s_tile_pos->tile_, n_tile_pos->tile_);
 
