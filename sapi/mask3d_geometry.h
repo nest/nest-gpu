@@ -31,7 +31,7 @@
 
 // 3D masks: the initializers of the ellipsoid, the parallelepiped and the
 // tetrahedron (the ball and shell initializers and every query are generic, in
-// mask_convex_geometry.h)
+// mask_query_geometry.h)
 namespace sapi {
 // Initializers: ellipsoid {a, b, c[, alpha[, beta[, gamma]]]} (semi-axes,
 // turned like the tiles); parallelepiped {e0, e1, e2} (half-edge vectors like

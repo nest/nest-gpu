@@ -260,7 +260,7 @@ Mask<CoordT>::get_overlapping_leaf_sub_tiles(const Tile<CoordT> &tile) const {
 // The shape-aware functions that mask_geometry.h dispatches to: the generic
 // mask queries and the per-dimension initializers. The queries need the
 // complete Mask, so they are included after it.
-#include "mask_convex_geometry.h"
+#include "mask_query_geometry.h"
 
 #include "mask2d_geometry.h"
 #include "mask3d_geometry.h"

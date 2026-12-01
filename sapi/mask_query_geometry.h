@@ -1,5 +1,5 @@
 /*
- *  mask_convex_geometry.h
+ *  mask_query_geometry.h
  *
  *  This file is part of NEST GPU.
  *
@@ -20,8 +20,8 @@
  *
  */
 
-#ifndef MASK_CONVEX_GEOMETRY_H
-#define MASK_CONVEX_GEOMETRY_H
+#ifndef MASK_QUERY_GEOMETRY_H
+#define MASK_QUERY_GEOMETRY_H
 
 #include <cassert>
 #include <cmath>

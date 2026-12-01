@@ -75,7 +75,7 @@ tile.h
 connection_containers.cpp
 mask2d_geometry.h
 mask3d_geometry.h
-mask_convex_geometry.h
+mask_query_geometry.h
 random_manager.h
 tile_grid.h
 enum_store.h
