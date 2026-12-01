@@ -480,15 +480,33 @@ inline bool tile_pair_in_blueprint_support(const Mask<CoordT> &mask,
 // with the anchor (here the center) in the tile, which the surface distance
 // would miss and which, after the reject, means the tile meets the shell.
 
-// Whether a convex set whose farthest vertex lies farthest_distance2 away from
-// the center is inside the inner ball, by more than margin
-template <Coordinate CoordT>
+// Whether a convex set is inside the inner ball by more than margin: its
+// farthest point from the center, a vertex, lies below r_in - margin (the
+// loop over the vertices in farthest_distance2 gives its squared distance).
+// Two bounds decide most sets without the loop: point_distance2, the squared
+// distance of one vertex (the loop's first term, so the same verdict), keeps
+// sets reaching past the hole; farthest_bound, at least the farthest
+// distance, rejects sets well inside it.
+template <Coordinate CoordT, typename FarthestDistance2>
 inline bool inside_shell_hole(const Mask<CoordT> &mask,
-                              const space_t farthest_distance2,
+                              const space_t point_distance2,
+                              const space_t farthest_bound,
+                              const FarthestDistance2 &farthest_distance2,
                               const space_t margin) {
   assert(0 < mask.helper_scalars_.size());
   const space_t reach = std::sqrt(mask.helper_scalars_[0]) - margin;
-  return 0. < reach && farthest_distance2 < reach * reach;
+  if (!(0. < reach) || !(point_distance2 < reach * reach))
+    return false;
+
+  return farthest_bound < reach || farthest_distance2() < reach * reach;
+}
+
+// A bound on the farthest distance of a tile's points from point: the
+// distance of its circumscribed center plus its circumscribed radius
+template <Coordinate CoordT>
+inline space_t farthest_bound(const Tile<CoordT> &tile, const CoordT &point) {
+  return std::sqrt(distance2(tile.c_radius_.origin_, point)) +
+         std::sqrt(tile.c_radius_.radius2_);
 }
 
 // FULL only if the tile also misses the open inner ball (by more than the
@@ -519,8 +537,13 @@ overlap_with_all_vertices_in_shell_mask(const Mask<CoordT> &mask,
 template <Coordinate CoordT>
 inline bool shell_mask_meets_tile(const Mask<CoordT> &mask,
                                   const Tile<CoordT> &tile) {
+  assert(0 < tile.vertices_.size());
   if (inside_shell_hole(
-          mask, max_distance2(tile.vertices_, mask.bounding_disk_.origin_),
+          mask, distance2(tile.vertices_[0], mask.bounding_disk_.origin_),
+          farthest_bound(tile, mask.bounding_disk_.origin_),
+          [&] {
+            return max_distance2(tile.vertices_, mask.bounding_disk_.origin_);
+          },
           exact_filter_margin(mask.bounding_disk_, tile.c_radius_)))
     return false;
 
@@ -533,8 +556,11 @@ inline bool coord_tile_in_shell_blueprint(const Mask<CoordT> &mask,
                                           const CoordT &coord,
                                           const Tile<CoordT> &tile) {
   const CoordT center = coord + mask.bounding_disk_.origin_;
+  assert(0 < tile.vertices_.size());
   if (inside_shell_hole(
-          mask, max_distance2(tile.vertices_, center),
+          mask, distance2(tile.vertices_[0], center),
+          farthest_bound(tile, center),
+          [&] { return max_distance2(tile.vertices_, center); },
           exact_filter_margin(
               mask.bounding_disk_,
               CircumscribedRadius<CoordT>{.radius2_ = 0., .origin_ = coord},
@@ -544,15 +570,26 @@ inline bool coord_tile_in_shell_blueprint(const Mask<CoordT> &mask,
   return coord_tile_in_ball_blueprint(mask, coord, tile);
 }
 
-// Blueprint tile pairs: the displacements B - A - anchor
+// Blueprint tile pairs: the displacements B - A - anchor. Every displacement
+// lies within the sum of the two circumscribed radii of the difference of the
+// centers.
 template <Coordinate CoordT>
 inline bool tile_pair_in_shell_blueprint(const Mask<CoordT> &mask,
                                          const Tile<CoordT> &a,
                                          const Tile<CoordT> &b) {
+  assert(0 < a.vertices_.size() && 0 < b.vertices_.size());
   if (inside_shell_hole(
           mask,
-          max_difference_norm2(a.vertices_, b.vertices_,
-                               mask.bounding_disk_.origin_),
+          distance2(b.vertices_[0],
+                    a.vertices_[0] + mask.bounding_disk_.origin_),
+          std::sqrt(
+              distance2(b.c_radius_.origin_,
+                        a.c_radius_.origin_ + mask.bounding_disk_.origin_)) +
+              std::sqrt(a.c_radius_.radius2_) + std::sqrt(b.c_radius_.radius2_),
+          [&] {
+            return max_difference_norm2(a.vertices_, b.vertices_,
+                                        mask.bounding_disk_.origin_);
+          },
           exact_filter_margin(mask.bounding_disk_, a.c_radius_, b.c_radius_)))
     return false;
 
