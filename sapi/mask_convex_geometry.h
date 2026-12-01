@@ -39,15 +39,15 @@
 #include "sapi_forward_declarations.h"
 
 // Templates over Mask and Tile, which they only need complete at
-// instantiation: no include of mask.h or tile.h, which include this header
-// through the per-dimension mask geometry.
-// Dimension-agnostic geometry of the convex masks: the balls' initializer, the
-// node tests, the support points and the tile tests, shared by the per-shape
-// dispatch of both dimensions (mask_geometry.h); the balls' tile tests also
-// serve the annulus. A ball equals its bounding disk, so the disk decides it
-// exactly; the other convex shapes use the exact intersection (GJK) of their
-// support (mask_support) with the tiles. Both are widened by
-// exact_filter_margin.
+// instantiation: no include of mask.h or tile.h; mask.h includes this header
+// after defining Mask.
+// Dimension-agnostic mask queries: the initializers of the balls and shells,
+// the node tests, the support points and the tile tests, shared by the
+// per-shape dispatch of both dimensions (mask_geometry.h). A ball equals its
+// bounding disk, so the disk decides it exactly; a shell is decided by the
+// ball tests after an exact reject of the sets inside its hole; the other
+// (convex) shapes use the exact intersection (GJK) of their support
+// (mask_support) with the tiles. All are widened by exact_filter_margin.
 namespace sapi {
 // Balls (circle, sphere): one radius; the bounding disk is the ball, centered
 // on the anchor. As for every shape, squared sizes within SP_EPSILON of zero
@@ -65,6 +65,28 @@ initialize_ball_mask_helpers(Mask<CoordT> &mask,
     throw std::invalid_argument("Invalid " + name + " mask param");
 
   mask.bounding_disk_.origin_ = mask.anchor_;
+}
+
+// Shells (annulus, spherical shell): the closed shell r_in <= |p - anchor| <=
+// r_out, where r_in may be 0 (a ball). The bounding disk is the outer ball,
+// centered on the anchor; helper_scalars_[0] holds r_in^2.
+template <Coordinate CoordT>
+inline void
+initialize_shell_mask_helpers(Mask<CoordT> &mask,
+                              const std::vector<space_t> &mask_params) {
+  const std::string name = MASK_SHAPE_NAMES[uint8_t(mask.shape_)];
+  if (mask_params.size() != 2)
+    throw std::invalid_argument("Invalid " + name + " mask params vector");
+
+  const space_t inner_radius = mask_params[0];
+  const space_t outer_radius = mask_params[1];
+  if (std::signbit(inner_radius) || !(inner_radius < outer_radius) ||
+      almost_zero(outer_radius * outer_radius))
+    throw std::invalid_argument("Invalid " + name + " mask radii");
+
+  mask.bounding_disk_.radius2_ = outer_radius * outer_radius;
+  mask.bounding_disk_.origin_ = mask.anchor_;
+  mask.helper_scalars_ = {inner_radius * inner_radius};
 }
 
 // Node tests, dispatched per dimension from coord_in_mask (mask_geometry.h) in
@@ -113,6 +135,34 @@ template <Coordinate CoordT>
 inline OptDisp<CoordT> coord_in_ball_mask(const CoordT &coord,
                                           const Mask<CoordT> &mask) {
   return coord_in_ball_mask<false>(coord, coord, mask);
+}
+
+// Shells: within the outer radius and not inside the inner one. The inner test
+// is exact (no leq_test tolerance); the tile filters only reject with a margin
+template <Coordinate CoordT>
+inline bool displacement_in_shell(const space_t distance2,
+                                  const Mask<CoordT> &mask) {
+  // The size check only for the pairs within the outer radius, like the
+  // other node tests after their prefilter
+  if (!leq_test<0.>(distance2, mask.bounding_disk_.radius2_))
+    return false;
+  assert(0 < mask.helper_scalars_.size());
+  return !(distance2 < mask.helper_scalars_[0]);
+}
+
+template <bool placed = true, Coordinate CoordT>
+inline OptDisp<CoordT> coord_in_shell_mask(const CoordT &a, const CoordT &b,
+                                           const Mask<CoordT> &mask) {
+  OptDisp<CoordT> od(false, construct_displacement(placed_displacement<placed>(
+                                a, b, mask.anchor_)));
+  od.first = displacement_in_shell(od.second.distance2_, mask);
+  return od;
+}
+
+template <Coordinate CoordT>
+inline OptDisp<CoordT> coord_in_shell_mask(const CoordT &coord,
+                                           const Mask<CoordT> &mask) {
+  return coord_in_shell_mask<false>(coord, coord, mask);
 }
 
 // Rotation of a turned ellipse or ellipsoid, stored after its squared
@@ -269,8 +319,8 @@ inline CoordT simplex_mask_support(const Mask<CoordT> &mask,
 
 // Support point of the mask for GJK: its farthest point along direction, in
 // the frame of anchor_ (absolute for source/target masks, an offset from the
-// driver node for blueprints). Balls and the annulus have exact closed-form
-// tile tests and never reach GJK.
+// driver node for blueprints). Balls and shells have exact closed-form tile
+// tests and never reach GJK.
 template <Coordinate CoordT>
 inline CoordT mask_support(const Mask<CoordT> &mask, const CoordT &direction) {
   switch (mask.shape_) {
@@ -302,9 +352,9 @@ overlap_with_all_vertices_in_convex_mask(const Mask<CoordT> &,
 }
 
 // A convex mask contains its anchor, so a tile holding the anchor meets the
-// mask (the cheap accept the tests below start with). The annulus does not
-// contain its anchor (the center): it reaches this accept through the circle
-// tests only after its hole reject, which makes it valid there too.
+// mask (the cheap accept the tests below start with). A shell does not contain
+// its anchor (the center): it reaches this accept through the ball tests only
+// after its hole reject, which makes it valid there too.
 template <Coordinate CoordT>
 inline bool anchor_in_tile(const Mask<CoordT> &mask, const Tile<CoordT> &tile) {
   return tile.coord_in_tile(mask.anchor_);
@@ -365,6 +415,18 @@ inline bool coord_tile_in_ball_blueprint(const Mask<CoordT> &mask,
                   reach * reach);
 }
 
+// Ball blueprint, tile pairs: A' = A + center and B lie within the radius of
+// each other
+template <Coordinate CoordT>
+inline bool tile_pair_in_ball_blueprint(const Mask<CoordT> &mask,
+                                        const Tile<CoordT> &a,
+                                        const Tile<CoordT> &b) {
+  const space_t reach =
+      std::sqrt(mask.bounding_disk_.radius2_) +
+      exact_filter_margin(mask.bounding_disk_, a.c_radius_, b.c_radius_);
+  return tiles_within_range(a, b, mask.bounding_disk_.origin_, reach * reach);
+}
+
 // The disk test is cheaper than the query and exact for a circle, so other
 // shapes first reject tiles out of reach of the disk placed at the node
 template <Coordinate CoordT>
@@ -405,6 +467,96 @@ inline bool tile_pair_in_blueprint_support(const Mask<CoordT> &mask,
       },
       mask.bounding_disk_.origin_ - (b.c_radius_.origin_ - a.c_radius_.origin_),
       exact_filter_margin(mask.bounding_disk_, a.c_radius_, b.c_radius_));
+}
+
+// Shell tile tests. The shell is not convex and its anchor (the center) is not
+// in it, so it has none of the convex shortcuts. A tile (or, for blueprint
+// pairs, the displacement set B - A - anchor) is convex and connected: it
+// meets the closed shell iff it is not inside the open inner ball and meets
+// the outer ball (it then holds points at distance <= r_out and >= r_in, hence
+// one in between). It is inside the inner ball iff its farthest vertex is, so
+// that reject is exact; it applies only below r_in - margin, which keeps it
+// sound. After it, the outer ball decides through the ball tests. Those start
+// with the anchor (here the center) in the tile, which the surface distance
+// would miss and which, after the reject, means the tile meets the shell.
+
+// Whether a convex set whose farthest vertex lies farthest_distance2 away from
+// the center is inside the inner ball, by more than margin
+template <Coordinate CoordT>
+inline bool inside_shell_hole(const Mask<CoordT> &mask,
+                              const space_t farthest_distance2,
+                              const space_t margin) {
+  assert(0 < mask.helper_scalars_.size());
+  const space_t reach = std::sqrt(mask.helper_scalars_[0]) - margin;
+  return 0. < reach && farthest_distance2 < reach * reach;
+}
+
+// FULL only if the tile also misses the open inner ball (by more than the
+// margin): its point closest to the center lies at r_in or beyond. With
+// r_in = 0 that ball is empty and the shell is the closed ball, which is
+// convex.
+template <Coordinate CoordT>
+inline OVERLAP_LEVEL
+overlap_with_all_vertices_in_shell_mask(const Mask<CoordT> &mask,
+                                        const Tile<CoordT> &tile) {
+  assert(0 < mask.helper_scalars_.size());
+  if (!(0. < mask.helper_scalars_[0]))
+    return OVERLAP_LEVEL::FULL;
+
+  if (tile.coord_in_tile(mask.bounding_disk_.origin_))
+    return OVERLAP_LEVEL::PARTIAL;
+
+  const space_t reach =
+      std::sqrt(mask.helper_scalars_[0]) +
+      exact_filter_margin(mask.bounding_disk_, tile.c_radius_);
+  return leq_test(reach * reach, distance2(mask.bounding_disk_.origin_,
+                                           tile.project_point_to_surface(
+                                               mask.bounding_disk_.origin_)))
+             ? OVERLAP_LEVEL::FULL
+             : OVERLAP_LEVEL::PARTIAL;
+}
+
+template <Coordinate CoordT>
+inline bool shell_mask_meets_tile(const Mask<CoordT> &mask,
+                                  const Tile<CoordT> &tile) {
+  if (inside_shell_hole(
+          mask, max_distance2(tile.vertices_, mask.bounding_disk_.origin_),
+          exact_filter_margin(mask.bounding_disk_, tile.c_radius_)))
+    return false;
+
+  return ball_mask_meets_tile(mask, tile);
+}
+
+// Blueprint placed at the node coord
+template <Coordinate CoordT>
+inline bool coord_tile_in_shell_blueprint(const Mask<CoordT> &mask,
+                                          const CoordT &coord,
+                                          const Tile<CoordT> &tile) {
+  const CoordT center = coord + mask.bounding_disk_.origin_;
+  if (inside_shell_hole(
+          mask, max_distance2(tile.vertices_, center),
+          exact_filter_margin(
+              mask.bounding_disk_,
+              CircumscribedRadius<CoordT>{.radius2_ = 0., .origin_ = coord},
+              tile.c_radius_)))
+    return false;
+
+  return coord_tile_in_ball_blueprint(mask, coord, tile);
+}
+
+// Blueprint tile pairs: the displacements B - A - anchor
+template <Coordinate CoordT>
+inline bool tile_pair_in_shell_blueprint(const Mask<CoordT> &mask,
+                                         const Tile<CoordT> &a,
+                                         const Tile<CoordT> &b) {
+  if (inside_shell_hole(
+          mask,
+          max_difference_norm2(a.vertices_, b.vertices_,
+                               mask.bounding_disk_.origin_),
+          exact_filter_margin(mask.bounding_disk_, a.c_radius_, b.c_radius_)))
+    return false;
+
+  return tile_pair_in_ball_blueprint(mask, a, b);
 }
 
 // A ball (circle, sphere) is its bounding disk. Take an image of the pair in

@@ -30,9 +30,10 @@
 //                        samples, node-pair soundness
 // Every shape's filters are exact, so their tightness is enforced: the
 // sphere's in closed form and by GJK of the center against B - A with the
-// radius in the margin, the ellipsoid's, parallelepiped's and tetrahedron's by
-// GJK of their support functions. The masks range from inside a single leaf
-// (the anchor-in-tile accept) to several tiles.
+// radius in the margin, the spherical shell's by the sphere's after the
+// farthest-vertex reject of its hole, the ellipsoid's, parallelepiped's and
+// tetrahedron's by GJK of their support functions. The masks range from inside
+// a single leaf (the anchor-in-tile accept) to several tiles.
 
 #include <cstdio>
 #include <map>
@@ -73,10 +74,13 @@ const std::vector<GridCase> GRIDS{
 
 const std::vector<space_t> SIZES{1e-3, 0.08, 0.35, 0.9, 2.2};
 
-// Masks of size s: sphere, ellipsoids (unturned and turned about every axis),
-// a slanted parallelepiped and a tetrahedron (anchor vertex, not centered)
+// Masks of size s: sphere, spherical shells (with a hole and without),
+// ellipsoids (unturned and turned about every axis), a slanted parallelepiped
+// and a tetrahedron (anchor vertex, not centered)
 std::vector<MaskDef> mask_defs(const space_t s) {
   return {{MASK_SHAPE::SPHERICAL, {s}},
+          {MASK_SHAPE::SPHERICAL_SHELL, {0.45 * s, s}},
+          {MASK_SHAPE::SPHERICAL_SHELL, {0, 0.7 * s}},
           {MASK_SHAPE::ELLIPSOIDAL, {s, 0.6 * s, 0.35 * s}},
           {MASK_SHAPE::ELLIPSOIDAL, {s, 0.5 * s, 0.8 * s, 25, -40, 70}},
           {MASK_SHAPE::PARALLELEPIPED,

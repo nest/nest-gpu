@@ -58,5 +58,7 @@ void initialize_mk_registry(CreatorRegistry<Mask<Coord3D>> &mkr) {
       MASK_SHAPE_NAMES[uint8_t(MASK_SHAPE::PARALLELEPIPED)]);
   mkr.register_creator<MaskCreator<Coord3D, MASK_SHAPE::TETRAHEDRAL>>(
       MASK_SHAPE_NAMES[uint8_t(MASK_SHAPE::TETRAHEDRAL)]);
+  mkr.register_creator<MaskCreator<Coord3D, MASK_SHAPE::SPHERICAL_SHELL>>(
+      MASK_SHAPE_NAMES[uint8_t(MASK_SHAPE::SPHERICAL_SHELL)]);
 }
 } // namespace sapi

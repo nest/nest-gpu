@@ -122,6 +122,9 @@ split_t compute_minimal_splits_3D(const double expected_total_nodes,
                                   const double total_tiles,
                                   const double expected_nodes_per_leaf,
                                   const TILE_SHAPE shape);
+
+bool tiles_within_range_3D(const Tile<Coord3D> &a, const Tile<Coord3D> &b,
+                           const Coord3D &offset, const space_t radius2);
 } // namespace sapi
 
 #endif

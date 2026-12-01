@@ -59,7 +59,7 @@ inline void initialize_mask_helpers(Mask<CoordT> &mask,
       break;
 
     case MASK_SHAPE::ANNULAR:
-      initialize_annular_mask_helpers(mask, mask_params);
+      initialize_shell_mask_helpers(mask, mask_params);
       break;
 
     default:
@@ -83,38 +83,64 @@ inline void initialize_mask_helpers(Mask<CoordT> &mask,
       initialize_tetrahedral_mask_helpers(mask, mask_params);
       break;
 
+    case MASK_SHAPE::SPHERICAL_SHELL:
+      initialize_shell_mask_helpers(mask, mask_params);
+      break;
+
     default:
       throw std::invalid_argument("Invalid mask shape");
     }
   }
 }
 
-// Non-convex shapes, reached through the default case of coord_in_mask: its
-// switch keeps one case per convex shape, which GCC compiles to a compare
-// chain instead of a jump table in the per-pair loops
+// Non-convex shapes (the shells), reached through the default case of
+// coord_in_mask: its switch keeps one case per convex shape, which GCC
+// compiles to a compare chain instead of a jump table in the per-pair loops
 template <Coordinate CoordT>
 inline OptDisp<CoordT> coord_in_nonconvex_mask(const CoordT &coord,
                                                const Mask<CoordT> &mask) {
-  switch (mask.shape_) {
-  case MASK_SHAPE::ANNULAR:
-    return coord_in_annular_mask(coord, mask);
+  if constexpr (std::is_same_v<CoordT, Coord2D>) {
+    switch (mask.shape_) {
+    case MASK_SHAPE::ANNULAR:
+      return coord_in_shell_mask(coord, mask);
 
-  default:
-    assert(false && "Invalid mask shape");
-    return {};
+    default:
+      assert(false && "Invalid mask shape");
+      return {};
+    }
+  } else {
+    switch (mask.shape_) {
+    case MASK_SHAPE::SPHERICAL_SHELL:
+      return coord_in_shell_mask(coord, mask);
+
+    default:
+      assert(false && "Invalid mask shape");
+      return {};
+    }
   }
 }
 
 template <Coordinate CoordT>
 inline OptDisp<CoordT> coord_in_nonconvex_mask(const CoordT &a, const CoordT &b,
                                                const Mask<CoordT> &mask) {
-  switch (mask.shape_) {
-  case MASK_SHAPE::ANNULAR:
-    return coord_in_annular_mask(a, b, mask);
+  if constexpr (std::is_same_v<CoordT, Coord2D>) {
+    switch (mask.shape_) {
+    case MASK_SHAPE::ANNULAR:
+      return coord_in_shell_mask(a, b, mask);
 
-  default:
-    assert(false && "Invalid mask shape");
-    return {};
+    default:
+      assert(false && "Invalid mask shape");
+      return {};
+    }
+  } else {
+    switch (mask.shape_) {
+    case MASK_SHAPE::SPHERICAL_SHELL:
+      return coord_in_shell_mask(a, b, mask);
+
+    default:
+      assert(false && "Invalid mask shape");
+      return {};
+    }
   }
 }
 
@@ -157,8 +183,7 @@ inline OptDisp<CoordT> coord_in_mask(const CoordT &coord,
       return coord_in_simplex_mask(coord, mask);
 
     default:
-      assert(false && "Invalid mask shape");
-      return {};
+      return coord_in_nonconvex_mask(coord, mask);
     }
   }
 }
@@ -198,8 +223,7 @@ inline OptDisp<CoordT> coord_in_mask(const CoordT &a, const CoordT &b,
       return coord_in_simplex_mask(a, b, mask);
 
     default:
-      assert(false && "Invalid mask shape");
-      return {};
+      return coord_in_nonconvex_mask(a, b, mask);
     }
   }
 }
@@ -229,7 +253,7 @@ overlap_with_all_vertices_in_mask(const Mask<CoordT> &mask,
       return overlap_with_all_vertices_in_convex_mask(mask, tile);
 
     case MASK_SHAPE::ANNULAR:
-      return overlap_with_all_vertices_in_annular_mask(mask, tile);
+      return overlap_with_all_vertices_in_shell_mask(mask, tile);
 
     default:
       assert(false && "Invalid mask shape");
@@ -242,6 +266,9 @@ overlap_with_all_vertices_in_mask(const Mask<CoordT> &mask,
     case MASK_SHAPE::PARALLELEPIPED:
     case MASK_SHAPE::TETRAHEDRAL:
       return overlap_with_all_vertices_in_convex_mask(mask, tile);
+
+    case MASK_SHAPE::SPHERICAL_SHELL:
+      return overlap_with_all_vertices_in_shell_mask(mask, tile);
 
     default:
       assert(false && "Invalid mask shape");
@@ -266,7 +293,7 @@ inline bool mask_meets_tile(const Mask<CoordT> &mask,
       return mask_support_meets_tile(mask, tile);
 
     case MASK_SHAPE::ANNULAR:
-      return annular_mask_meets_tile(mask, tile);
+      return shell_mask_meets_tile(mask, tile);
 
     default:
       assert(false && "Invalid mask shape");
@@ -281,6 +308,9 @@ inline bool mask_meets_tile(const Mask<CoordT> &mask,
     case MASK_SHAPE::PARALLELEPIPED:
     case MASK_SHAPE::TETRAHEDRAL:
       return mask_support_meets_tile(mask, tile);
+
+    case MASK_SHAPE::SPHERICAL_SHELL:
+      return shell_mask_meets_tile(mask, tile);
 
     default:
       assert(false && "Invalid mask shape");
@@ -305,7 +335,7 @@ inline bool coord_tile_in_blueprint(const Mask<CoordT> &mask,
       return coord_tile_in_blueprint_support(mask, coord, tile);
 
     case MASK_SHAPE::ANNULAR:
-      return coord_tile_in_annular_blueprint(mask, coord, tile);
+      return coord_tile_in_shell_blueprint(mask, coord, tile);
 
     default:
       assert(false && "Invalid mask shape");
@@ -320,6 +350,9 @@ inline bool coord_tile_in_blueprint(const Mask<CoordT> &mask,
     case MASK_SHAPE::PARALLELEPIPED:
     case MASK_SHAPE::TETRAHEDRAL:
       return coord_tile_in_blueprint_support(mask, coord, tile);
+
+    case MASK_SHAPE::SPHERICAL_SHELL:
+      return coord_tile_in_shell_blueprint(mask, coord, tile);
 
     default:
       assert(false && "Invalid mask shape");
@@ -336,7 +369,7 @@ inline bool tile_pair_in_blueprint(const Mask<CoordT> &mask,
   if constexpr (std::is_same_v<CoordT, Coord2D>) {
     switch (mask.shape_) {
     case MASK_SHAPE::CIRCULAR:
-      return tile_pair_in_circular_blueprint(mask, a, b);
+      return tile_pair_in_ball_blueprint(mask, a, b);
 
     case MASK_SHAPE::ELLIPTICAL:
     case MASK_SHAPE::PARALLELOGRAM:
@@ -344,7 +377,7 @@ inline bool tile_pair_in_blueprint(const Mask<CoordT> &mask,
       return tile_pair_in_blueprint_support(mask, a, b);
 
     case MASK_SHAPE::ANNULAR:
-      return tile_pair_in_annular_blueprint(mask, a, b);
+      return tile_pair_in_shell_blueprint(mask, a, b);
 
     default:
       assert(false && "Invalid mask shape");
@@ -353,12 +386,15 @@ inline bool tile_pair_in_blueprint(const Mask<CoordT> &mask,
   } else {
     switch (mask.shape_) {
     case MASK_SHAPE::SPHERICAL:
-      return tile_pair_in_spherical_blueprint(mask, a, b);
+      return tile_pair_in_ball_blueprint(mask, a, b);
 
     case MASK_SHAPE::ELLIPSOIDAL:
     case MASK_SHAPE::PARALLELEPIPED:
     case MASK_SHAPE::TETRAHEDRAL:
       return tile_pair_in_blueprint_support(mask, a, b);
+
+    case MASK_SHAPE::SPHERICAL_SHELL:
+      return tile_pair_in_shell_blueprint(mask, a, b);
 
     default:
       assert(false && "Invalid mask shape");
@@ -418,6 +454,7 @@ inline bool blueprint_within_wrap(const Mask<CoordT> &blueprint,
     case MASK_SHAPE::ELLIPSOIDAL:
     case MASK_SHAPE::PARALLELEPIPED:
     case MASK_SHAPE::TETRAHEDRAL:
+    case MASK_SHAPE::SPHERICAL_SHELL:
       return bounding_disk_within_wrap(blueprint, period, stagger);
 
     default:

@@ -31,11 +31,13 @@
 // axial interval. The distance from the anchor (the origin of the region) to
 // the prism is the face distance and the axial gap combined.
 //   Shapes: the sphere (radius r about the anchor: the distance to the
-//   prism); the ellipsoid (the affine map to the unit ball keeps the prism a
-//   convex polytope: the distance from the origin to the mapped prism,
-//   compared with 1 -+ the margin); the parallelepiped and the tetrahedron
-//   (signed separation of two convex polytopes against an absolute margin,
-//   as for the 2D polygons).
+//   prism); the spherical shell (r_in <= distance <= r: the prism meets it iff
+//   its distance is within r and its farthest point, a vertex, lies at r_in or
+//   beyond, as for the 2D annulus); the ellipsoid (the affine map to the unit
+//   ball keeps the prism a convex polytope: the distance from the origin to the
+//   mapped prism, compared with 1 -+ the margin); the parallelepiped and the
+//   tetrahedron (signed separation of two convex polytopes against an absolute
+//   margin, as for the 2D polygons).
 // Signed separation of convex polytopes: the largest gap between their
 // projections over candidate unit axes. Every unit axis gives at most the
 // distance (disjoint) or minus the penetration depth (overlapping); face
@@ -76,7 +78,8 @@ template <> struct GeometryOracle<sapi::Coord3D> {
 
   struct Shape {
     sapi::MASK_SHAPE kind = sapi::MASK_SHAPE::NULL_MS;
-    real r = 0;               // sphere
+    real r = 0;               // sphere, outer radius of the shell
+    real r_in = 0;            // inner radius of the shell
     V3 axes;                  // ellipsoid semi-axes
     std::array<V3, 3> rows{}; // ellipsoid rotation R (rows), the identity
     Polytope poly;            // parallelepiped, tetrahedron
@@ -102,6 +105,10 @@ template <> struct GeometryOracle<sapi::Coord3D> {
     switch (d.shape) {
     case sapi::MASK_SHAPE::SPHERICAL:
       s.r = p[0];
+      break;
+    case sapi::MASK_SHAPE::SPHERICAL_SHELL:
+      s.r_in = p[0];
+      s.r = p[1];
       break;
     case sapi::MASK_SHAPE::ELLIPSOIDAL:
       s.axes = {p[0], p[1], p[2]};
@@ -153,6 +160,7 @@ template <> struct GeometryOracle<sapi::Coord3D> {
   static real extent(const Shape &s) {
     switch (s.kind) {
     case sapi::MASK_SHAPE::SPHERICAL:
+    case sapi::MASK_SHAPE::SPHERICAL_SHELL:
       return s.r;
     case sapi::MASK_SHAPE::ELLIPSOIDAL:
       return std::max({s.axes.x, s.axes.y, s.axes.z});
@@ -370,6 +378,19 @@ template <> struct GeometryOracle<sapi::Coord3D> {
     case sapi::MASK_SHAPE::SPHERICAL: {
       const real d = distance(r);
       return {d < s.r * (1 - ORACLE_MARGIN), d <= s.r * (1 + ORACLE_MARGIN)};
+    }
+    case sapi::MASK_SHAPE::SPHERICAL_SHELL: {
+      // The shell shrunk or grown by an absolute margin on both spheres
+      const real delta = ORACLE_MARGIN * s.r;
+      real farthest = 0;
+      for (const auto &x : polytope(r).v)
+        farthest = std::max(farthest, geometry3d_test::norm(x));
+      const real nearest = distance(r);
+      const real inner_shrunk = s.r_in > 0 ? s.r_in + delta : 0;
+      const real inner_grown = s.r_in > 0 ? s.r_in - delta : 0;
+      return {inner_shrunk <= s.r - delta && farthest >= inner_shrunk &&
+                  nearest <= s.r - delta,
+              farthest >= inner_grown && nearest <= s.r + delta};
     }
     case sapi::MASK_SHAPE::ELLIPSOIDAL: {
       // Into the frame of the axes (R d, as inverse_rotate_displacement),

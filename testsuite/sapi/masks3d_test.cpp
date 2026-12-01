@@ -20,7 +20,7 @@
  *
  */
 
-// 3D masks (sphere, ellipsoid, parallelepiped, tetrahedron):
+// 3D masks (sphere, spherical shell, ellipsoid, parallelepiped, tetrahedron):
 //   test_registry        the Coord3D registry builds the 3D shapes (anchor,
 //                        bounding sphere, helpers); 2D and 3D names fail in
 //                        the other dimension's registry
@@ -28,12 +28,19 @@
 //   test_node_tests      coord_in_mask (one node and node pairs) against the
 //                        exact membership in long double (distance, quadratic
 //                        form, cell coordinates), outside a rounding band
+//                        (of both spheres for the shell)
 //   test_small_in_tile   masks far smaller than a tile, inside it: the tile
 //                        and its leaf holding the anchor overlap
+//   test_shell_tiles     tile_overlap of a spherical shell for tiles whose
+//                        vertices all lie in it while they cross the hole (not
+//                        FULL), inside the hole, holding the center; without
+//                        a hole it equals the sphere
 //   test_within_wrap     the edge-wrap reach checks (centered sphere, bounding
-//                        spheres of the other shapes with offsets)
+//                        spheres of the other shapes with offsets; a centered
+//                        shell is not exempt like the sphere)
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <random>
@@ -80,6 +87,17 @@ void test_registry() {
               sphere.bounding_disk_.radius2_ == 0.25 &&
               sphere.helper_vectors_.empty() && sphere.helper_scalars_.empty(),
           "spherical mask from the registry");
+
+  const auto shell = registry.get_creator("spherical_shell")
+                         ->create({1, 2, 3}, {0.5, 1.5}, {0, 0.25, 0});
+  require(shell.shape_ == MASK_SHAPE::SPHERICAL_SHELL &&
+              shell.anchor_ == construct_coord_3D(1, 2.25, 3) &&
+              shell.bounding_disk_.origin_ == shell.anchor_ &&
+              shell.bounding_disk_.radius2_ == 2.25 &&
+              shell.helper_vectors_.empty() &&
+              shell.helper_scalars_.size() == 1 &&
+              shell.helper_scalars_[0] == 0.25,
+          "spherical_shell mask from the registry");
 
   const auto ellipsoid =
       registry.get_creator("ellipsoidal")->create({1, 2, 3}, {3, 1, 2}, {});
@@ -134,6 +152,11 @@ void test_registry() {
   initialize_mk_registry(registry2d);
   expect_rejected([&] { registry2d.get_creator("spherical"); },
                   "Unknown name \"spherical\"", "3D name in the 2D registry");
+  expect_rejected([&] { registry.get_creator("annular"); },
+                  "Unknown name \"annular\"", "annulus in the 3D registry");
+  expect_rejected([&] { registry2d.get_creator("spherical_shell"); },
+                  "Unknown name \"spherical_shell\"",
+                  "spherical shell in the 2D registry");
 }
 
 void test_validation() {
@@ -156,6 +179,21 @@ void test_validation() {
                        const std::vector<space_t> &params) {
     return [shape, params] { construct_mask<Coord3D>(shape, {}, params, {}); };
   };
+  const auto shell = MASK_SHAPE::SPHERICAL_SHELL;
+  expect_rejected(make(shell, {1}),
+                  "Invalid spherical_shell mask params vector", "one radius");
+  expect_rejected(make(shell, {0.5, 1, 2}),
+                  "Invalid spherical_shell mask params vector", "three radii");
+  expect_rejected(make(shell, {-0.5, 1}), "Invalid spherical_shell mask radii",
+                  "negative inner radius");
+  expect_rejected(make(shell, {1, 1}), "Invalid spherical_shell mask radii",
+                  "inner radius equal to the outer one");
+  expect_rejected(make(shell, {2, 1}), "Invalid spherical_shell mask radii",
+                  "inner radius beyond the outer one");
+  expect_rejected(make(shell, {0, 1e-9}), "Invalid spherical_shell mask radii",
+                  "outer radius almost zero");
+  make(shell, {0, 1})();
+
   const auto ell = MASK_SHAPE::ELLIPSOIDAL;
   expect_rejected(make(ell, {1, 2}), "Invalid ellipsoidal mask params vector",
                   "two semi-axes");
@@ -204,6 +242,13 @@ int exact_membership(const MaskDef &def, const V3 &d) {
   switch (def.shape) {
   case MASK_SHAPE::SPHERICAL:
     return classify(geometry3d_test::norm(d) / p[0]);
+  case MASK_SHAPE::SPHERICAL_SHELL: {
+    // Inside the outer sphere and outside the inner one (when there is one)
+    const real n = geometry3d_test::norm(d);
+    const int outer = classify(n / p[1]);
+    const int inner = 0 < p[0] ? -classify(n / p[0]) : 1;
+    return outer == 0 || inner == 0 ? 0 : outer == 1 && inner == 1 ? 1 : -1;
+  }
   case MASK_SHAPE::ELLIPSOIDAL: {
     p.resize(6, 0);
     const auto rows = geometry3d_test::rotation_rows(p[3], p[4], p[5]);
@@ -241,6 +286,8 @@ int exact_membership(const MaskDef &def, const V3 &d) {
 // Masks of size s, as in exact_geometry3d_test
 std::vector<MaskDef> mask_defs(const space_t s) {
   return {{MASK_SHAPE::SPHERICAL, {s}},
+          {MASK_SHAPE::SPHERICAL_SHELL, {0.45 * s, s}},
+          {MASK_SHAPE::SPHERICAL_SHELL, {0, 0.7 * s}},
           {MASK_SHAPE::ELLIPSOIDAL, {s, 0.6 * s, 0.35 * s}},
           {MASK_SHAPE::ELLIPSOIDAL, {s, 0.5 * s, 0.8 * s, 25, -40, 70}},
           {MASK_SHAPE::PARALLELEPIPED,
@@ -308,6 +355,55 @@ void test_small_in_tile() {
   }
 }
 
+Tile<Coord3D> cube(const space_t x, const space_t y, const space_t z,
+                   const space_t side) {
+  return Tile<Coord3D>(TILE_SHAPE::BOX, construct_coord_3D(x, y, z), {side},
+                       {});
+}
+
+void test_shell_tiles() {
+  // Hole at the origin, shell 0.5 <= r <= 1.6
+  const auto shell =
+      construct_mask<Coord3D>(MASK_SHAPE::SPHERICAL_SHELL, {}, {0.5, 1.6}, {});
+  // Vertices between 0.69 and 1.33 away, but the face center (0.4, 0, 0)
+  // lies in the hole: not FULL
+  require(shell.tile_overlap(cube(0.8, 0, 0, 0.8)) == OVERLAP_LEVEL::PARTIAL,
+          "shell: cube crossing the hole with every vertex in the shell");
+  require(shell.tile_overlap(cube(1.1, 0, 0, 0.4)) == OVERLAP_LEVEL::FULL,
+          "shell: cube wholly in the shell");
+  require(shell.tile_overlap(cube(0, 0, 0, 4)) == OVERLAP_LEVEL::PARTIAL,
+          "shell: cube holding the center and the shell");
+  require(shell.tile_overlap(cube(1.6, 0, 0, 1)) == OVERLAP_LEVEL::PARTIAL,
+          "shell: cube straddling the outer sphere");
+  require(shell.tile_overlap(cube(0.1, 0.05, 0, 0.2)) == OVERLAP_LEVEL::NONE,
+          "shell: cube inside the hole");
+  require(shell.tile_overlap(cube(3, 0, 0, 1)) == OVERLAP_LEVEL::NONE,
+          "shell: cube beyond the outer sphere");
+
+  // Without a hole the shell is the sphere of its outer radius. Tile is
+  // move-only, so no initializer list
+  std::vector<Tile<Coord3D>> tiles;
+  for (const auto &[x, y, z, side] :
+       {std::array<space_t, 4>{0, 0, 0, 1},
+        std::array<space_t, 4>{1.1, 1.5, 0, 1},
+        std::array<space_t, 4>{1, 0.5, 0.3, 2},
+        std::array<space_t, 4>{3, 0, 0, 1},
+        std::array<space_t, 4>{-0.8, 0.4, 0, 0.3}})
+    tiles.emplace_back(cube(x, y, z, side));
+  for (const space_t r : {0.35, 1., 1.5})
+    for (const auto &c : {std::array<space_t, 3>{0, 0, 0},
+                          std::array<space_t, 3>{0.5, -0.3, 0.2}}) {
+      const std::vector<space_t> origin(c.begin(), c.end());
+      const auto ball = construct_mask<Coord3D>(MASK_SHAPE::SPHERICAL_SHELL,
+                                                origin, {0, r}, {});
+      const auto sphere =
+          construct_mask<Coord3D>(MASK_SHAPE::SPHERICAL, origin, {r}, {});
+      for (const auto &tile : tiles)
+        require(ball.tile_overlap(tile) == sphere.tile_overlap(tile),
+                "shell without a hole against the sphere");
+    }
+}
+
 void test_within_wrap() {
   WrapGeometry<Coord3D> wg{.periods_ = {construct_coord_3D(4, 0, 0),
                                         construct_coord_3D(0, 3, 0),
@@ -320,6 +416,14 @@ void test_within_wrap() {
   // A centered ball is accepted up to two periods (ball_blueprint_within_wrap)
   require(sphere(5.5).within_wrap(wg), "centered sphere below two periods");
   require(!sphere(6.5).within_wrap(wg), "sphere beyond two periods");
+  // A centered shell is not exempt: its bounding sphere within one period
+  // (the y period 3 is the shortest)
+  const auto shell = [](const space_t r_in, const space_t r_out) {
+    return construct_mask<Coord3D>(MASK_SHAPE::SPHERICAL_SHELL, {},
+                                   {r_in, r_out}, {});
+  };
+  require(shell(0.5, 1.4).within_wrap(wg), "shell within a period");
+  require(!shell(1, 3.1).within_wrap(wg), "centered shell beyond a period");
 
   // The other shapes: their bounding sphere, offset included, within one
   // period minus the rounding margin (the y period 3 is the shortest)
@@ -353,6 +457,7 @@ int main() {
   test_validation();
   test_node_tests(gen);
   test_small_in_tile();
+  test_shell_tiles();
   test_within_wrap();
   std::printf("masks3d_test passed\n");
   return 0;

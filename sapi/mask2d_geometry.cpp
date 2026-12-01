@@ -38,24 +38,6 @@ static_assert(4 <= MAX_MASK_HELPER_VECTORS<2> &&
 // reject squared sizes within SP_EPSILON of zero (almost_zero) as degenerate.
 // Above it the node tests compare squared distances relative to the squared
 // mask size only (leq_test<0.>), so they hold at any length scale.
-// Closed ring r_in <= |p - anchor| <= r_out, r_in may be 0 (a disk); the
-// bounding disk is the outer one
-void initialize_annular_mask_helpers(Mask<Coord2D> &mask,
-                                     const std::vector<space_t> &mask_params) {
-  if (mask_params.size() != 2)
-    throw std::invalid_argument("Invalid annular mask params vector");
-
-  const space_t inner_radius = mask_params[0];
-  const space_t outer_radius = mask_params[1];
-  if (std::signbit(inner_radius) || !(inner_radius < outer_radius) ||
-      almost_zero(outer_radius * outer_radius))
-    throw std::invalid_argument("Invalid annular mask radii");
-
-  mask.bounding_disk_.radius2_ = outer_radius * outer_radius;
-  mask.bounding_disk_.origin_ = mask.anchor_;
-  mask.helper_scalars_ = {inner_radius * inner_radius};
-}
-
 void initialize_elliptical_mask_helpers(
     Mask<Coord2D> &mask, const std::vector<space_t> &mask_params) {
   if (mask_params.size() < 2 || 3 < mask_params.size())

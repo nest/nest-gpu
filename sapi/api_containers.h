@@ -144,7 +144,8 @@ struct GPStruct {
 // anchor vertex. 3D: spherical {radius}, ellipsoidal {semi-axes x, y, z[,
 // angles alpha, beta, gamma in degrees, turned like the tiles]},
 // parallelepiped {half-edges e0, e1, e2} centered on the anchor, tetrahedral
-// {edge vectors 0, 1, 2} from the anchor vertex
+// {edge vectors 0, 1, 2} from the anchor vertex, spherical_shell {inner
+// radius, outer radius}
 struct MPStruct {
   // At least one required
   CharArray mask_blueprint_name_;

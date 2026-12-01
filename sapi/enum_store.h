@@ -61,8 +61,8 @@ enum class TILE_SPLITS : uint8_t {
 
 // Requirement for every mask shape: a convex shape contains its anchor, which
 // the anchor-in-tile accept and the all-vertices-in FULL conclusion rely on. A
-// non-convex shape (like the annulus) answers through coord_in_nonconvex_mask
-// and its own tile tests instead.
+// non-convex shape (the annulus and the spherical shell) answers through
+// coord_in_nonconvex_mask and its own tile tests instead.
 enum class MASK_SHAPE : uint8_t {
   CIRCULAR,
   ELLIPTICAL,
@@ -73,13 +73,15 @@ enum class MASK_SHAPE : uint8_t {
   ELLIPSOIDAL,
   PARALLELEPIPED,
   TETRAHEDRAL,
+  SPHERICAL_SHELL,
   NULL_MS
 };
 
 constexpr static const char *const
     MASK_SHAPE_NAMES[uint8_t(MASK_SHAPE::NULL_MS)] = {
-        "circular",  "elliptical",  "parallelogram",  "triangular", "annular",
-        "spherical", "ellipsoidal", "parallelepiped", "tetrahedral"};
+        "circular",    "elliptical",     "parallelogram", "triangular",
+        "annular",     "spherical",      "ellipsoidal",   "parallelepiped",
+        "tetrahedral", "spherical_shell"};
 
 enum class OVERLAP_LEVEL : uint8_t { NONE, PARTIAL, FULL };
 

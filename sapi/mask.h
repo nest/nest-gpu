@@ -43,9 +43,9 @@ template <Coordinate CoordT> struct Mask {
   // driver node (the offset), used by the two-argument methods.
   CoordT anchor_;
   // Disk containing the whole shape, in the frame of anchor_: centered on the
-  // anchor for centered shapes (circle, ellipse, parallelogram, annulus, whose
-  // anchor is the center and lies outside the ring), on the shape
-  // otherwise (smallest enclosing disk of a triangle)
+  // anchor for centered shapes (balls, ellipsoids, parallelotopes, shells,
+  // whose anchor is the center and lies outside the shell), on the shape
+  // otherwise (smallest enclosing disk of a triangle or tetrahedron)
   CircumscribedRadius<CoordT> bounding_disk_;
   MaskHelperVectors<CoordT> helper_vectors_;
   MaskHelperScalars<CoordT> helper_scalars_;
@@ -257,8 +257,11 @@ Mask<CoordT>::get_overlapping_leaf_sub_tiles(const Tile<CoordT> &tile) const {
 }
 } // namespace sapi
 
-// Definitions of the 2D functions declared in mask_geometry.h. They need the
+// The shape-aware functions that mask_geometry.h dispatches to: the generic
+// mask queries and the per-dimension initializers. The queries need the
 // complete Mask, so they are included after it.
+#include "mask_convex_geometry.h"
+
 #include "mask2d_geometry.h"
 #include "mask3d_geometry.h"
 

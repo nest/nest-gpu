@@ -30,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "convex_intersection.h"
 #include "coordinate_geometry.h"
 #include "coordinates.h"
 #include "sapi_config.h"
@@ -685,5 +686,18 @@ split_t compute_minimal_splits_3D(const double expected_total_nodes,
   default:
     throw std::invalid_argument("Invalid tile shape");
   }
+}
+
+// A GJK query of the point offset against the displacements B - A, whose
+// support is b.support(u) - a.support(-u), with the radius as the margin
+// (exact up to rounding; the 2D test measures the polygon distance instead)
+bool tiles_within_range_3D(const Tile<Coord3D> &a, const Tile<Coord3D> &b,
+                           const Coord3D &offset, const space_t radius2) {
+  return convex_sets_intersect(
+      [&offset](const Coord3D &) { return offset; },
+      [&a, &b](const Coord3D &u) {
+        return b.support(u) - a.support(u.negative());
+      },
+      offset - (b.c_radius_.origin_ - a.c_radius_.origin_), std::sqrt(radius2));
 }
 } // namespace sapi

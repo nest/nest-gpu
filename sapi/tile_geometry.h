@@ -254,17 +254,14 @@ inline CoordT project_point_to_surface(const CoordT &coord,
 
 // Whether some displacement from the driver tile translated by the offset,
 // A' = A + offset, to the pool tile B is within sqrt(radius2): their distance
-// is within the radius, or they overlap. Called inside parallel regions: the
-// unimplemented 3D branch asserts instead of throwing
+// is within the radius, or they overlap
 template <Coordinate CoordT>
 inline bool tiles_within_range(const Tile<CoordT> &a, const Tile<CoordT> &b,
                                const CoordT &offset, const space_t radius2) {
-  if constexpr (std::is_same_v<CoordT, Coord2D>) {
+  if constexpr (std::is_same_v<CoordT, Coord2D>)
     return tiles_within_range_2D(a, b, offset, radius2);
-  } else {
-    assert(false && "3D implementation not available yet");
-    return true;
-  }
+  else
+    return tiles_within_range_3D(a, b, offset, radius2);
 }
 
 // Number of leaves of a tile of the given shape after splits splits
