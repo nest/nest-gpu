@@ -10,7 +10,9 @@ Authors: JoseJVS.
 
 import collections.abc
 import ctypes
+import dataclasses
 import enum
+import itertools
 import numbers
 import pathlib
 import sys
@@ -41,50 +43,38 @@ rng_seed_t: typing.TypeAlias = ctypes.c_uint32
 CData: typing.TypeAlias = ctypes._SimpleCData | ctypes.Structure | ctypes._Pointer
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
 class SpatialNodeSeq:
-    def __init__(
-        self,
-        spatial_index: int,
-        total_length: int,
-        local_index: int | None = None,
-        local_length: int | None = None,
-    ) -> None:
-        self._spatial_index = spatial_index
-        self._total_length = total_length
-        self._local_index = local_index
-        self._local_length = local_length
+    """A population of a spatial grid: its index in the spatial manager, its
+    total size and the local NodeSeq range (None on ranks without nodes).
+    Immutable: assigning a field raises AttributeError."""
 
-    @property
-    def spatial_index(self) -> int:
-        return self._spatial_index
+    spatial_index: int
+    total_length: int
+    local_index: int | None = None
+    local_length: int | None = None
 
-    @spatial_index.setter
-    def spatial_index(self, **_) -> typing.NoReturn:
-        raise AttributeError("Cannot set spatial index")
 
-    @property
-    def total_length(self) -> int:
-        return self._total_length
+def np_view(ptr: ctypes._Pointer, shape: typing.Tuple[int, ...]) -> typing.Any:
+    """NumPy array of shape over the C array at ptr, typed as ptr's ctypes
+    type, without copying. A shape without elements gives an empty array of
+    that type and shape (ptr may then be null)."""
+    if 0 in shape:
+        return NP.empty(shape, dtype=NP.dtype(ptr._type_))
+    check_ptr(ptr)
+    return NP.ctypeslib.as_array(ptr, shape)
 
-    @total_length.setter
-    def total_length(self, **_) -> typing.NoReturn:
-        raise AttributeError("Cannot set total length")
 
-    @property
-    def local_index(self) -> int | None:
-        return self._local_index
+def num_ptr_to_list(ptr: ctypes._Pointer, count: int) -> list:
+    """The first count values at ptr (ptr may be null when count is 0)"""
+    return ptr[:count] if count else []
 
-    @local_index.setter
-    def local_index(self, **_) -> typing.NoReturn:
-        raise AttributeError("Cannot set local index")
 
-    @property
-    def local_length(self) -> int | None:
-        return self._local_length
-
-    @local_length.setter
-    def local_length(self, **_) -> typing.NoReturn:
-        raise AttributeError("Cannot set local length")
+def check_count_ptrs(count: int, ptrs: typing.Sequence[typing.Any], what: str) -> None:
+    """Raise unless every pointer is set exactly when count is positive"""
+    set_ptrs = [bool(p) for p in ptrs]
+    if not (all(set_ptrs) == any(set_ptrs) == (0 < count)):
+        raise ValueError(f"Corrupted {what}")
 
 
 class NodesViewStruct(ctypes.Structure):
@@ -161,13 +151,11 @@ class NodesViewStruct(ctypes.Structure):
         if (0 < self.node_count_) != (0 < self.dimensions_):
             raise ValueError("Corrupted NodesViewStruct")
 
-        elif self.node_count_ < 1:
-            if bool(self.indexes_) or bool(self.coordinates_):
-                raise ValueError("Corrupted NodesViewStruct")
+        check_count_ptrs(
+            self.node_count_, (self.indexes_, self.coordinates_), "NodesViewStruct"
+        )
+        if self.node_count_ < 1:
             return [], []
-
-        elif not (bool(self.indexes_) and bool(self.coordinates_)):
-            raise ValueError("Corrupted NodesViewStruct")
 
         indexes = [0] * self.node_count_
         coordinates = [[]] * self.dimensions_
@@ -199,19 +187,12 @@ class NodesViewStruct(ctypes.Structure):
         elif (0 < self.node_count_) != (0 < self.dimensions_):
             raise ValueError("Corrupted NodesViewStruct")
 
-        elif self.node_count_ < 1:
-            if bool(self.indexes_) or bool(self.coordinates_):
-                raise ValueError("Corrupted NodesViewStruct")
-            return NP.empty((0,)), NP.empty((0,))
-
-        elif not (bool(self.indexes_) and bool(self.coordinates_)):
-            raise ValueError("Corrupted NodesViewStruct")
-
-        return NP.ctypeslib.as_array(
-            self.indexes_, (self.node_count_,)
-        ), NP.ctypeslib.as_array(
-            self.coordinates_, (self.dimensions_ * self.node_count_,)
-        ).reshape((self.dimensions_, self.node_count_), copy=False)
+        check_count_ptrs(
+            self.node_count_, (self.indexes_, self.coordinates_), "NodesViewStruct"
+        )
+        return np_view(self.indexes_, (self.node_count_,)), np_view(
+            self.coordinates_, (self.dimensions_, self.node_count_)
+        )
 
 
 class PositionViewStruct(ctypes.Structure):
@@ -225,13 +206,14 @@ class PositionViewStruct(ctypes.Structure):
         self,
         t: typing.Sequence[typing.Sequence[float]],
     ) -> None:
+        """Fill from point-major positions [[x, y(, z)], ...]. On an empty
+        sequence or an error the struct is left empty."""
+        self.dimensions_ = 0
+        self.coord_count_ = 0
+        self.coordinates_ = None
         if len(t) < 1:
-            self.dimensions_ = 0
-            self.node_count_ = 0
-            self.coordinates_ = None
             return
 
-        pos_length = len(t)
         dimensions_length = len(t[0])
         if (
             dimensions_length < 2
@@ -240,53 +222,38 @@ class PositionViewStruct(ctypes.Structure):
         ):
             raise ValueError("Mismatched dimensions in position sequence")
 
-        try:
-            self.dimensions_ = dimensions_length
-            self.coord_count_ = pos_length * dimensions_length
-            self.coordinates_ = (space_t * self.coord_count_)()
+        coord_count = len(t) * dimensions_length
+        coordinates = (space_t * coord_count)(*itertools.chain.from_iterable(t))
+        self.dimensions_ = dimensions_length
+        self.coord_count_ = coord_count
+        self.coordinates_ = coordinates
 
-            c_count = 0
-            for coord_tuple in t:
-                for coord in coord_tuple:
-                    self.coordinates_[c_count] = coord
-                    c_count += 1
-
-            if c_count != self.coord_count_:
-                raise ValueError("Error converting nodes coords from tuple")
-
-        except Exception as e:
-            self.dimensions_ = 0
-            self.node_count_ = 0
-            self.indexes_ = None
-            self.coordinates_ = None
-            raise e
+    def _num_positions(self) -> int:
+        """The number of positions, after checking the struct is consistent"""
+        num_positions, remainder = divmod(self.coord_count_, max(self.dimensions_, 1))
+        if (
+            self.dimensions_ < 2
+            or 3 < self.dimensions_
+            or remainder != 0
+            or (0 < self.coord_count_) != bool(self.coordinates_)
+        ):
+            raise ValueError("Corrupted PositionViewStruct")
+        return num_positions
 
     def to_tuple(self) -> typing.List[typing.List[float]]:
-        if self.dimensions_ < 2 or 3 < self.dimensions_:
-            raise ValueError("Corrupted PositionViewStruct")
+        """Point-major positions [[x, y(, z)], ...]"""
+        num_positions = self._num_positions()
+        flat = self.coordinates_[: self.coord_count_] if num_positions else []
+        return [
+            flat[p * self.dimensions_ : (p + 1) * self.dimensions_]
+            for p in range(num_positions)
+        ]
 
-        elif self.coord_count_ < 1:
-            if bool(self.coordinates_):
-                raise ValueError("Corrupted PositionViewStruct")
-            return []
-
-        elif not bool(self.coordinates_):
-            raise ValueError("Corrupted PositionViewStruct")
-
-        total_positions = int(self.coord_count_ / self.dimensions_)
-        coordinates = [[]] * total_positions
-
-        c_count = 0
-        for pos in range(total_positions):
-            coordinates[pos] = [0] * self.dimensions_
-            for d in range(self.dimensions_):
-                coordinates[pos][d] = self.coordinates_[c_count]
-                c_count += 1
-
-        if c_count != self.coord_count_:
-            raise ValueError("Error converting positions to tuples")
-
-        return coordinates
+    def to_np_data(self) -> typing.Any:
+        """Point-major view of shape (positions, dimensions), not a copy"""
+        if NP is None:
+            raise RuntimeError("Cannot create position views without Numpy")
+        return np_view(self.coordinates_, (self._num_positions(), self.dimensions_))
 
 
 class ConnectionViewStruct(ctypes.Structure):
@@ -367,6 +334,19 @@ class ConnectionViewStruct(ctypes.Structure):
             self.delays_ = None
             raise e
 
+    def _check_pointers(self) -> None:
+        check_count_ptrs(
+            self.num_partitions_,
+            (
+                self.partition_sizes_,
+                self.sources_,
+                self.targets_,
+                self.weights_,
+                self.delays_,
+            ),
+            "ConnectionViewStruct",
+        )
+
     def to_tuple(
         self,
     ) -> typing.List[
@@ -377,25 +357,9 @@ class ConnectionViewStruct(ctypes.Structure):
             typing.List[float],
         ]
     ]:
+        self._check_pointers()
         if self.num_partitions_ < 1:
-            if (
-                bool(self.partition_sizes_)
-                or bool(self.sources_)
-                or bool(self.targets_)
-                or bool(self.weights_)
-                or bool(self.delays_)
-            ):
-                raise ValueError("Corrupted ConnectionViewStruct")
             return []
-
-        elif not (
-            bool(self.partition_sizes_)
-            and bool(self.sources_)
-            and bool(self.targets_)
-            and bool(self.weights_)
-            and bool(self.delays_)
-        ):
-            raise ValueError("Corrupted ConnectionViewStruct")
 
         res = [tuple([])] * self.num_partitions_
         for i in range(self.num_partitions_):
@@ -436,25 +400,9 @@ class ConnectionViewStruct(ctypes.Structure):
         if NP is None:
             raise RuntimeError("Cannot create connection views without Numpy")
 
-        elif self.num_partitions_ < 1:
-            if (
-                bool(self.partition_sizes_)
-                or bool(self.sources_)
-                or bool(self.targets_)
-                or bool(self.weights_)
-                or bool(self.delays_)
-            ):
-                raise ValueError("Corrupted ConnectionViewStruct")
+        self._check_pointers()
+        if self.num_partitions_ < 1:
             return []
-
-        elif not (
-            bool(self.partition_sizes_)
-            and bool(self.sources_)
-            and bool(self.targets_)
-            and bool(self.weights_)
-            and bool(self.delays_)
-        ):
-            raise ValueError("Corrupted ConnectionViewStruct")
 
         res = [tuple([])] * self.num_partitions_
         for i in range(self.num_partitions_):
@@ -475,10 +423,10 @@ class ConnectionViewStruct(ctypes.Structure):
             )
 
             res[i] = (
-                NP.ctypeslib.as_array(c_sources, (partition_size,)),
-                NP.ctypeslib.as_array(c_targets, (partition_size,)),
-                NP.ctypeslib.as_array(c_weights, (partition_size,)),
-                NP.ctypeslib.as_array(c_delays, (partition_size,)),
+                np_view(c_sources, (partition_size,)),
+                np_view(c_targets, (partition_size,)),
+                np_view(c_weights, (partition_size,)),
+                np_view(c_delays, (partition_size,)),
             )
 
         return res
@@ -547,76 +495,46 @@ class ConnectionCountsViewStruct(ctypes.Structure):
             self.target_ranks_ = None
             self.outgoing_counts_ = None
 
+    def _check_pointers(self) -> None:
+        for count, ptrs in (
+            (self.incoming_ranks_, (self.source_ranks_, self.incoming_counts_)),
+            (self.outgoing_ranks_, (self.target_ranks_, self.outgoing_counts_)),
+        ):
+            check_count_ptrs(count, ptrs, "connection count view")
+
     def to_tuple(
         self,
     ) -> typing.Tuple[
         typing.Tuple[typing.List[int], typing.List[int]],
         typing.Tuple[typing.List[int], typing.List[int]],
     ]:
-        res = (([], []), ([], []))
-
-        if 0 < self.incoming_ranks_:
-            if not (bool(self.source_ranks_) and bool(self.incoming_counts_)):
-                raise ValueError("Corrupted connection count view")
-
-            for i in range(self.incoming_ranks_):
-                res[0][0].append(self.source_ranks_[i])
-                res[0][1].append(self.incoming_counts_[i])
-
-        elif bool(self.source_ranks_) or bool(self.incoming_counts_):
-            raise ValueError("Corrupted connection count view")
-
-        if 0 < self.outgoing_ranks_:
-            if not (bool(self.target_ranks_) and bool(self.outgoing_counts_)):
-                raise ValueError("Corrupted connection count view")
-
-            for i in range(self.outgoing_ranks_):
-                res[1][0].append(self.target_ranks_[i])
-                res[1][1].append(self.outgoing_counts_[i])
-
-        elif bool(self.target_ranks_) or bool(self.outgoing_counts_):
-            raise ValueError("Corrupted connection count view")
-
-        return res
+        self._check_pointers()
+        return (
+            (
+                num_ptr_to_list(self.source_ranks_, self.incoming_ranks_),
+                num_ptr_to_list(self.incoming_counts_, self.incoming_ranks_),
+            ),
+            (
+                num_ptr_to_list(self.target_ranks_, self.outgoing_ranks_),
+                num_ptr_to_list(self.outgoing_counts_, self.outgoing_ranks_),
+            ),
+        )
 
     def to_np_data(self) -> typing.Tuple[tuple, tuple]:
         if NP is None:
             raise RuntimeError("Cannot create connection views without Numpy")
 
-        source_ranks = NP.empty(0)
-        incoming_counts = NP.empty(0)
-        target_ranks = NP.empty(0)
-        outgoing_counts = NP.empty(0)
-
-        if 0 < self.incoming_ranks_:
-            if not (bool(self.source_ranks_) and bool(self.incoming_counts_)):
-                raise ValueError("Corrupted connection count view")
-
-            source_ranks = NP.ctypeslib.as_array(
-                self.source_ranks_, (self.incoming_ranks_,)
-            )
-            incoming_counts = NP.ctypeslib.as_array(
-                self.incoming_counts_, (self.incoming_ranks_,)
-            )
-
-        elif bool(self.source_ranks_) or bool(self.incoming_counts_):
-            raise ValueError("Corrupted connection count view")
-
-        if 0 < self.outgoing_ranks_:
-            if not (bool(self.target_ranks_) and bool(self.outgoing_counts_)):
-                raise ValueError("Corrupted connection count view")
-
-            target_ranks = NP.ctypeslib.as_array(
-                self.target_ranks_, (self.outgoing_ranks_,)
-            )
-            outgoing_counts = NP.ctypeslib.as_array(
-                self.outgoing_counts_, (self.outgoing_ranks_,)
-            )
-
-        elif bool(self.target_ranks_) or bool(self.outgoing_counts_):
-            raise ValueError("Corrupted connection count view")
-
-        return ((source_ranks, incoming_counts), (target_ranks, outgoing_counts))
+        self._check_pointers()
+        return (
+            (
+                np_view(self.source_ranks_, (self.incoming_ranks_,)),
+                np_view(self.incoming_counts_, (self.incoming_ranks_,)),
+            ),
+            (
+                np_view(self.target_ranks_, (self.outgoing_ranks_,)),
+                np_view(self.outgoing_counts_, (self.outgoing_ranks_,)),
+            ),
+        )
 
 
 class GridViewStruct(ctypes.Structure):
@@ -735,21 +653,13 @@ class GridViewStruct(ctypes.Structure):
         if (0 < total_leaf_size) != (0 < total_tile_size):
             raise ValueError("Corrupted GridViewStruct")
 
-        elif total_tile_size < 1:
-            if (
-                bool(self.tile_indexes_)
-                or bool(self.tile_vertices_)
-                or bool(self.leaf_vertices_)
-            ):
-                raise ValueError("Corrupted GridViewStruct")
+        check_count_ptrs(
+            total_tile_size,
+            (self.tile_indexes_, self.tile_vertices_, self.leaf_vertices_),
+            "GridViewStruct",
+        )
+        if total_tile_size < 1:
             return [], [], []
-
-        elif not (
-            bool(self.tile_indexes_)
-            and bool(self.tile_vertices_)
-            and bool(self.leaf_vertices_)
-        ):
-            raise ValueError("Corrupted GridViewStruct")
 
         t_indexes = [0] * self.num_tiles_
         t_vertices = [[]] * self.num_tiles_
@@ -794,35 +704,26 @@ class GridViewStruct(ctypes.Structure):
         if (0 < total_leaf_size) != (0 < total_tile_size):
             raise ValueError("Corrupted GridViewStruct")
 
-        elif total_tile_size < 1:
-            if (
-                bool(self.tile_indexes_)
-                or bool(self.tile_vertices_)
-                or bool(self.leaf_vertices_)
-            ):
-                raise ValueError("Corrupted GridViewStruct")
-            return NP.empty((0,)), NP.empty((0,)), NP.empty((0,))
-
-        elif not (
-            bool(self.tile_indexes_)
-            and bool(self.tile_vertices_)
-            and bool(self.leaf_vertices_)
-        ):
-            raise ValueError("Corrupted GridViewStruct")
+        check_count_ptrs(
+            total_tile_size,
+            (self.tile_indexes_, self.tile_vertices_, self.leaf_vertices_),
+            "GridViewStruct",
+        )
 
         return (
-            NP.ctypeslib.as_array(self.tile_indexes_, (self.num_tiles_,)),
-            NP.ctypeslib.as_array(self.tile_vertices_, (total_tile_size,)).reshape(
-                (self.num_tiles_, self.vertices_per_tile_, self.dimensions_), copy=False
+            np_view(self.tile_indexes_, (self.num_tiles_,)),
+            np_view(
+                self.tile_vertices_,
+                (self.num_tiles_, self.vertices_per_tile_, self.dimensions_),
             ),
-            NP.ctypeslib.as_array(self.leaf_vertices_, (total_leaf_size,)).reshape(
+            np_view(
+                self.leaf_vertices_,
                 (
                     self.num_tiles_,
                     self.leaves_per_tile_,
                     self.vertices_per_leaf_,
                     self.dimensions_,
                 ),
-                copy=False,
             ),
         )
 
@@ -914,14 +815,13 @@ def check_ptr(ptr: ctypes._Pointer) -> None:
 
 
 def str_to_carr(string: str) -> ctypes.Structure:
+    """UTF-8 bytes plus the terminating NUL, which size_ counts"""
+    encoded = string.encode("utf-8", "strict")
+    if b"\0" in encoded:
+        raise ValueError(f"Strings passed to the library cannot hold NUL: {string!r}")
     ca = CharArray()
-    ca.resize(len(string) + 1)
-    if ca.size_ > 1:
-        ca.array_ = ctypes.create_string_buffer(
-            string.encode("utf-8", "strict") + b"\0"
-        )
-    else:
-        ca.array_[0] = b"\0"
+    ca.size_ = len(encoded) + 1
+    ca.array_ = ctypes.create_string_buffer(encoded)
     return ca
 
 
@@ -929,12 +829,7 @@ def carr_to_str(carr: ctypes.Structure) -> str:
     string = ""
     if 1 < carr.size_:
         check_ptr(carr.array_)
-        string = (
-            bytes()
-            .join(carr.array_[i] for i in range(carr.size_))
-            .decode("utf-8", "strict")
-            .rstrip("\0")
-        )
+        string = ctypes.string_at(carr.array_, carr.size_ - 1).decode("utf-8", "strict")
     elif (carr.size_ == 1 and (not bool(carr.array_) or carr.array_[0] != b"\0")) or (
         carr.size_ < 1 and bool(carr.array_)
     ):
