@@ -218,6 +218,23 @@ void rng_settings_test(ApiTest &t) {
   t.expect_no_throw("threads after rejected calls",
                     [&] { t.capi.set_num_threads(2); });
 
+  // An insertion that places no position draws nothing either (random
+  // numbers only share a tile's positions among its owners); one that places
+  // a position locks the settings
+  const std::vector<space_t> outside{100., 100., -50., 7.};
+  const PositionViewStruct outside_view{2, outside.size(), outside.data()};
+  t.expect_no_throw("insert outside the grid",
+                    [&] { t.capi.insert_positions_in_grid(outside_view); });
+  t.expect_no_throw("seed after inserting nothing",
+                    [&] { t.capi.set_rng_seed(6); });
+  const std::vector<space_t> inside{0.5, 0.5};
+  const PositionViewStruct inside_view{2, inside.size(), inside.data()};
+  t.expect_no_throw("insert inside the grid",
+                    [&] { t.capi.insert_positions_in_grid(inside_view); });
+  t.expect_throw<std::runtime_error>(
+      "seed after inserting", [&] { t.capi.set_rng_seed(7); },
+      "after random numbers were drawn");
+
   // Reset unlocks the settings
   t.expect_no_throw("nodes", [&] { t.generate_nodes(100); });
   t.reset();

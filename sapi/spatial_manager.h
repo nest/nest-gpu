@@ -445,10 +445,15 @@ SpatialManager<CoordT>::insert_positions_in_grid(
   for (std::size_t index = 0; index < coordinates.size(); index += CoordT::D)
     coords.emplace_back(CoordT::copy_from_vec(read_it));
 
-  rng_used_ = true;
+  const auto num_positions = coords.size();
   auto [node_counts_per_rank, tiled_node_counts_per_rank, tiled_coord_map] =
       insert_node_positions_in_grid(coords, tile_grid_, grid_neighborhood_,
                                     random_manager_);
+  // Random numbers are drawn only to share the positions of a tile among its
+  // owners, so an insertion that places no position leaves the RNG settings
+  // open. The positions are the same on every rank, and so is the decision.
+  if (coords.size() < num_positions)
+    rng_used_ = true;
 
   temp_node_insertion_data_.emplace_front(std::move(tiled_node_counts_per_rank),
                                           std::move(tiled_coord_map));
