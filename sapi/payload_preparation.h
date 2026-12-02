@@ -243,8 +243,9 @@ void reconstruct_received_info(CommunicationInfo<CoordT> &comm_info,
        info_reading_pos == info_reading_end) &&
       content_reading_pos == content_reading_end);
 
-  // Automatically clear after successful reconstruction
-  comm_info.data_payload_.clear();
+  // Release the payload after a successful reconstruction: it is not read
+  // again, and clear() would keep its capacity through connection generation
+  std::vector<uint64_t>().swap(comm_info.data_payload_);
 }
 } // namespace sapi
 

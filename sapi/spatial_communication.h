@@ -427,11 +427,12 @@ void communicate_connect_distributed_pair_data(
   MPI_Waitall(static_cast<int>(send_requests.size()), send_requests.data(),
               MPI_STATUSES_IGNORE);
 
-  // At this point it is safe to clear sender payloads
+  // The sends completed: release the sender payloads (clear() would keep
+  // their capacity until the connection tasks finish)
   for (const auto &rpi_map_ptr : {&distributed_pair_data.source_side_info_,
                                   &distributed_pair_data.target_side_info_})
     for (auto &rpi_pair : *rpi_map_ptr)
-      rpi_pair.second.sender_info_.data_payload_.clear();
+      std::vector<uint64_t>().swap(rpi_pair.second.sender_info_.data_payload_);
 #endif
 }
 } // namespace sapi
