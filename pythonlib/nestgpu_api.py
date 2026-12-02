@@ -4231,7 +4231,7 @@ def get_num_threads() -> int:
 
 @_spatial_call
 def set_num_threads(num_threads: int) -> None:
-    ll_sapi.test_param(
+    ll_sapi.validate_param(
         "num_threads",
         num_threads,
         partial(ll_sapi.is_integer, ctype=ll_sapi.vp_t, minimum=1),
@@ -4250,7 +4250,7 @@ def get_rng_seed() -> int:
 
 @_spatial_call
 def set_rng_seed(seed: int) -> None:
-    ll_sapi.test_param(
+    ll_sapi.validate_param(
         "seed", seed, partial(ll_sapi.is_integer, ctype=ll_sapi.rng_seed_t)
     )
     ret = _nestgpu.set_rng_seed(ll_sapi.rng_seed_t(seed))
@@ -4265,7 +4265,9 @@ def get_rng_type() -> str:
 
 @_spatial_call
 def set_rng_type(rng_type: str) -> None:
-    ll_sapi.test_param("rng_type", rng_type, "random_generators", _parameter_names())
+    ll_sapi.validate_param(
+        "rng_type", rng_type, "random_generators", _parameter_names()
+    )
     carr = ll_sapi.str_to_carr(rng_type)
     ret = _nestgpu.set_rng_type(ctypes.byref(carr))
     _check_error()
@@ -4348,12 +4350,12 @@ def generate_nodes_in_grid(
     grid_distribution_mode: str | int = "balanced",
     tile_distribution_mode: str | int = "squeezed",
 ) -> ll_sapi.SpatialNodeSeq:
-    ll_sapi.test_param(
+    ll_sapi.validate_param(
         "num_nodes",
         num_nodes,
         partial(ll_sapi.is_integer, ctype=ll_sapi.lnix_t, minimum=1),
     )
-    ll_sapi.test_param(
+    ll_sapi.validate_param(
         "num_ports",
         num_ports,
         partial(ll_sapi.is_integer, ctype=ctypes.c_int, minimum=0),
@@ -4392,7 +4394,7 @@ def insert_positions_in_grid(
 ) -> typing.Tuple[ll_sapi.SpatialNodeSeq, typing.List[typing.List[float]]]:
     if positions is None or len(positions) < 1:
         raise ValueError("Cannot insert empty position collection")
-    ll_sapi.test_param(
+    ll_sapi.validate_param(
         "num_ports",
         num_ports,
         partial(ll_sapi.is_integer, ctype=ctypes.c_int, minimum=0),
@@ -4487,7 +4489,7 @@ def view_node_positions(
 
 
 def _check_conn_index(conn_index: int) -> None:
-    ll_sapi.test_param(
+    ll_sapi.validate_param(
         "conn_index", conn_index, partial(ll_sapi.is_integer, ctype=ctypes.c_size_t)
     )
 

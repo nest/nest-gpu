@@ -13,8 +13,8 @@ import ctypes
 import dataclasses
 import enum
 import itertools
+import math
 import numbers
-import pathlib
 import sys
 import typing
 import functools
@@ -72,6 +72,17 @@ def np_view(ptr: ctypes._Pointer, shape: typing.Tuple[int, ...]) -> typing.Any:
 def num_ptr_to_list(ptr: ctypes._Pointer, count: int) -> list:
     """The first count values at ptr (ptr may be null when count is 0)"""
     return ptr[:count] if count else []
+
+
+def nested_lists(flat: list, shape: typing.Tuple[int, ...]) -> list:
+    """flat (row-major) as nested lists of shape"""
+    if len(shape) == 1:
+        return flat
+    step = math.prod(shape[1:])
+    return [
+        nested_lists(flat[i * step : (i + 1) * step], shape[1:])
+        for i in range(shape[0])
+    ]
 
 
 def check_count_ptrs(count: int, ptrs: typing.Sequence[typing.Any], what: str) -> None:
@@ -161,28 +172,10 @@ class NodesViewStruct(ctypes.Structure):
         if self.node_count_ < 1:
             return [], []
 
-        indexes = [0] * self.node_count_
-        coordinates = [[]] * self.dimensions_
-
-        c_count = 0
-        fill_once = True
-        for d in range(self.dimensions_):
-            coordinates[d] = [0] * self.node_count_
-            if fill_once:
-                fill_once = False
-                for n in range(self.node_count_):
-                    indexes[n] = self.indexes_[n]
-                    coordinates[d][n] = self.coordinates_[c_count]
-                    c_count += 1
-            else:
-                for n in range(self.node_count_):
-                    coordinates[d][n] = self.coordinates_[c_count]
-                    c_count += 1
-
-        if c_count != self.dimensions_ * self.node_count_:
-            raise ValueError("Error converting nodes coords to tuple")
-
-        return indexes, coordinates
+        return self.indexes_[: self.node_count_], nested_lists(
+            self.coordinates_[: self.dimensions_ * self.node_count_],
+            (self.dimensions_, self.node_count_),
+        )
 
     def to_np_data(self) -> tuple:
         if NP is None:
@@ -247,11 +240,11 @@ class PositionViewStruct(ctypes.Structure):
     def to_tuple(self) -> typing.List[typing.List[float]]:
         """Point-major positions [[x, y(, z)], ...]"""
         num_positions = self._num_positions()
-        flat = self.coordinates_[: self.coord_count_] if num_positions else []
-        return [
-            flat[p * self.dimensions_ : (p + 1) * self.dimensions_]
-            for p in range(num_positions)
-        ]
+        if num_positions < 1:
+            return []
+        return nested_lists(
+            self.coordinates_[: self.coord_count_], (num_positions, self.dimensions_)
+        )
 
     def to_np_data(self) -> typing.Any:
         """Point-major view of shape (positions, dimensions), not a copy"""
@@ -351,6 +344,25 @@ class ConnectionViewStruct(ctypes.Structure):
             "ConnectionViewStruct",
         )
 
+    def _partitions(self) -> typing.List[typing.Tuple[int, tuple]]:
+        """Each partition's size and its source, target, weight and delay
+        pointers, after the consistency checks"""
+        self._check_pointers()
+        partitions = []
+        for i in range(self.num_partitions_):
+            arrays = (
+                self.sources_[i],
+                self.targets_[i],
+                self.weights_[i],
+                self.delays_[i],
+            )
+            for array in arrays:
+                check_ptr(array)
+            if self.partition_sizes_[i] < 1:
+                raise ValueError("Corrupted partition size")
+            partitions.append((self.partition_sizes_[i], arrays))
+        return partitions
+
     def to_tuple(
         self,
     ) -> typing.List[
@@ -361,79 +373,18 @@ class ConnectionViewStruct(ctypes.Structure):
             typing.List[float],
         ]
     ]:
-        self._check_pointers()
-        if self.num_partitions_ < 1:
-            return []
-
-        res = [tuple([])] * self.num_partitions_
-        for i in range(self.num_partitions_):
-            check_ptr(self.sources_[i])
-            check_ptr(self.targets_[i])
-            check_ptr(self.weights_[i])
-            check_ptr(self.delays_[i])
-
-            partition_size = self.partition_sizes_[i]
-            if partition_size < 1:
-                raise ValueError("Corrupted partition size")
-
-            c_sources, c_targets, c_weights, c_delays = (
-                self.sources_[i],
-                self.targets_[i],
-                self.weights_[i],
-                self.delays_[i],
-            )
-
-            p_sources, p_targets, p_weights, p_delays = (
-                [0] * partition_size,
-                [0] * partition_size,
-                [0] * partition_size,
-                [0] * partition_size,
-            )
-
-            for p in range(partition_size):
-                p_sources[p] = c_sources[p]
-                p_targets[p] = c_targets[p]
-                p_weights[p] = c_weights[p]
-                p_delays[p] = c_delays[p]
-
-            res[i] = (p_sources, p_targets, p_weights, p_delays)
-
-        return res
+        return [
+            tuple(array[:size] for array in arrays)
+            for size, arrays in self._partitions()
+        ]
 
     def to_np_data(self) -> typing.List[tuple]:
         if NP is None:
             raise RuntimeError("Cannot create connection views without Numpy")
-
-        self._check_pointers()
-        if self.num_partitions_ < 1:
-            return []
-
-        res = [tuple([])] * self.num_partitions_
-        for i in range(self.num_partitions_):
-            check_ptr(self.sources_[i])
-            check_ptr(self.targets_[i])
-            check_ptr(self.weights_[i])
-            check_ptr(self.delays_[i])
-
-            partition_size = self.partition_sizes_[i]
-            if partition_size < 1:
-                raise ValueError("Corrupted partition size")
-
-            c_sources, c_targets, c_weights, c_delays = (
-                self.sources_[i],
-                self.targets_[i],
-                self.weights_[i],
-                self.delays_[i],
-            )
-
-            res[i] = (
-                np_view(c_sources, (partition_size,)),
-                np_view(c_targets, (partition_size,)),
-                np_view(c_weights, (partition_size,)),
-                np_view(c_delays, (partition_size,)),
-            )
-
-        return res
+        return [
+            tuple(np_view(array, (size,)) for array in arrays)
+            for size, arrays in self._partitions()
+        ]
 
 
 class ConnectionCountsViewStruct(ctypes.Structure):
@@ -665,33 +616,22 @@ class GridViewStruct(ctypes.Structure):
         if total_tile_size < 1:
             return [], [], []
 
-        t_indexes = [0] * self.num_tiles_
-        t_vertices = [[]] * self.num_tiles_
-        l_vertices = [[]] * self.num_tiles_
-
-        tv_count = 0
-        lv_count = 0
-        for t in range(self.num_tiles_):
-            t_indexes[t] = self.tile_indexes_[t]
-            t_vertices[t] = [[]] * self.vertices_per_tile_
-            for v in range(self.vertices_per_tile_):
-                t_vertices[t][v] = [0] * self.dimensions_
-                for c in range(self.dimensions_):
-                    t_vertices[t][v][c] = self.tile_vertices_[tv_count]
-                    tv_count += 1
-            l_vertices[t] = [[]] * self.leaves_per_tile_
-            for l in range(self.leaves_per_tile_):
-                l_vertices[t][l] = [[]] * self.vertices_per_leaf_
-                for v in range(self.vertices_per_leaf_):
-                    l_vertices[t][l][v] = [0] * self.dimensions_
-                    for c in range(self.dimensions_):
-                        l_vertices[t][l][v][c] = self.leaf_vertices_[lv_count]
-                        lv_count += 1
-
-        if tv_count != total_tile_size or lv_count != total_leaf_size:
-            raise ValueError("Error during grid vertex conversion")
-
-        return t_indexes, t_vertices, l_vertices
+        return (
+            self.tile_indexes_[: self.num_tiles_],
+            nested_lists(
+                self.tile_vertices_[:total_tile_size],
+                (self.num_tiles_, self.vertices_per_tile_, self.dimensions_),
+            ),
+            nested_lists(
+                self.leaf_vertices_[:total_leaf_size],
+                (
+                    self.num_tiles_,
+                    self.leaves_per_tile_,
+                    self.vertices_per_leaf_,
+                    self.dimensions_,
+                ),
+            ),
+        )
 
     def to_np_data(self) -> tuple:
         if NP is None:
@@ -810,12 +750,12 @@ AbiLayoutPairArray = pair_array_template(CharArray, SizeTArray)
 
 def check_bool(b_val: ctypes.c_bool) -> None:
     if not b_val:
-        raise ValueError("is false")
+        raise ValueError("The library call reported a failure")
 
 
 def check_ptr(ptr: ctypes._Pointer) -> None:
     if not bool(ptr):
-        raise ValueError("is nullptr")
+        raise ValueError("Unexpected null pointer")
 
 
 def str_to_carr(string: str) -> ctypes.Structure:
@@ -1084,7 +1024,7 @@ _CPS_FIELDS = (
 )
 
 
-def test_param(
+def validate_param(
     name: str,
     value: typing.Any,
     test: str | typing.Callable[[typing.Any], bool],
@@ -1125,9 +1065,9 @@ def io_struct_template(
 
         def to_dict(self) -> dict:
             res = dict()
-            for name, type, _, _ in self._fmp:
+            for name, field_type, _, _ in self._fmp:
                 try:
-                    res[name] = _CONVERTERS[type][0](self.__getattribute__(name))
+                    res[name] = _CONVERTERS[field_type][0](self.__getattribute__(name))
                 except KeyError:
                     raise KeyError("Unknown field in structure")
             return res
@@ -1136,16 +1076,18 @@ def io_struct_template(
             self, d: dict, param_names: typing.Mapping[str, typing.Sequence[str]]
         ) -> None:
             used_keys = []
-            for name, type, dfg, test in self._fmp:
+            for name, field_type, dfg, test in self._fmp:
                 if name in d:
                     val = d[name]
-                    test_param(name, val, test, param_names, type is NestedCharArray)
-                    self.__setattr__(name, _CONVERTERS[type][1](val))
+                    validate_param(
+                        name, val, test, param_names, field_type is NestedCharArray
+                    )
+                    self.__setattr__(name, _CONVERTERS[field_type][1](val))
                     used_keys.append(name)
                 else:
                     self.__setattr__(
                         name,
-                        _CONVERTERS[type][1](dfg()),
+                        _CONVERTERS[field_type][1](dfg()),
                     )
 
             for name in d:
@@ -1562,15 +1504,17 @@ def parse_distribution_mode(
     mode: str | int,
     param_names: typing.Mapping[str, typing.Sequence[str]],
 ) -> ctypes.c_uint8:
-    if isinstance(mode, str):
-        for i, name in enumerate(param_names["distribution_modes"]):
-            if mode == name:
-                return ctypes.c_uint8(i)
-    elif isinstance(mode, int):
-        if not (0 <= mode < len(param_names["distribution_modes"])):
-            raise ValueError("Invalid distribution mode")
+    """The library's index of a distribution mode, given by name or index
+    (the registry lists the names in index order)"""
+    names = param_names["distribution_modes"]
+    if isinstance(mode, str) and mode in names:
+        return ctypes.c_uint8(names.index(mode))
+    if is_integer(mode, ctypes.c_uint8) and mode < len(names):
         return ctypes.c_uint8(mode)
-    raise ValueError("Invalid distribution  mode")
+    raise ValueError(
+        f"Invalid distribution mode {mode!r}, valid modes: {', '.join(names)} "
+        f"or their indexes 0 to {len(names) - 1}"
+    )
 
 
 def simple_prime_factorization(n: int) -> typing.Generator[int, None, None]:
@@ -1602,11 +1546,16 @@ def largest_m_factors(n: int, m: int) -> typing.Sequence[int]:
 
 
 def check_rank_tile_ownership(
-    rank_tile_ownership: str | typing.Sequence[typing.Set[int]],
+    rank_tile_ownership: str | typing.Sequence[typing.Iterable[int]],
     grid_dimensions: typing.Sequence[int],
     num_processes: int,
-) -> typing.Sequence[typing.Set[int]]:
-    total_tiles = functools.reduce(lambda x, y: x * y, grid_dimensions, 1)
+) -> typing.List[typing.List[int]]:
+    """The tiles each rank owns: from a directive ("unique": one tile per rank,
+    "round_robin" or "shared": every rank owns every tile) or an explicit
+    sequence with one collection of tile indexes per rank, returned sorted
+    without duplicates. Tiles may be left without an owner. The library
+    checks the tile indexes against the grid."""
+    total_tiles = math.prod(grid_dimensions)
     if isinstance(rank_tile_ownership, str):
         match rank_tile_ownership.lower():
             case "unique":
@@ -1614,27 +1563,31 @@ def check_rank_tile_ownership(
                     raise ValueError(
                         "Cannot generate an ownership map with a unique tile per rank with given dimensions"
                     )
-                return [{i} for i in range(total_tiles)]
+                return [[i] for i in range(total_tiles)]
             case "round_robin":
-                map = [set()] * num_processes
-                for p in range(num_processes):
-                    map[p] = set()
-                for t in range(total_tiles):
-                    map[t % num_processes].add(t)
-                return map
+                return [
+                    list(range(rank, total_tiles, num_processes))
+                    for rank in range(num_processes)
+                ]
             case "shared":
-                return [{i for i in range(total_tiles)} for _ in range(num_processes)]
+                return [list(range(total_tiles)) for _ in range(num_processes)]
             case _:
                 raise ValueError(
                     "Unknown ownership directive, possible are: unique, round_robin, shared"
                 )
-    else:
-        if len(rank_tile_ownership) != num_processes:
-            raise ValueError(
-                "Ownership map must be equal in length to the number of processes"
-            )
-        if not all(
-            all(0 <= t < total_tiles for t in tiles) for tiles in rank_tile_ownership
-        ):
-            raise ValueError("Invalid tile indexes in ownership map")
-        return rank_tile_ownership
+    if len(rank_tile_ownership) != num_processes:
+        raise ValueError(
+            "Ownership map must be equal in length to the number of processes"
+        )
+    if not all(
+        isinstance(tiles, collections.abc.Iterable)
+        and not isinstance(tiles, (str, bytes))
+        for tiles in rank_tile_ownership
+    ):
+        raise ValueError("Ownership map entries must be collections of tile indexes")
+    # Read each entry once, so one-shot iterables work too
+    ownership = [list(tiles) for tiles in rank_tile_ownership]
+    is_tile = functools.partial(is_integer, ctype=tix_t)
+    if not all(is_tile(t) for tiles in ownership for t in tiles):
+        raise ValueError("Ownership map entries must hold integer tile indexes")
+    return [sorted(set(tiles)) for tiles in ownership]
