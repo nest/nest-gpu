@@ -163,9 +163,17 @@ def check_node_positions(
 
 
 def check_insertion(dims: int, center: typing.List[float]) -> None:
-    """The tile center is inserted and a point far outside the grid comes back
-    as the only leftover; positions of another dimension are rejected."""
+    """Positions all outside the grid are rejected (and leave the next
+    insertion unaffected); the tile center is inserted and a point far outside
+    the grid comes back as the only leftover; positions of another dimension
+    are rejected."""
     outside = [10.0] * dims
+    try:
+        nestgpu.insert_positions_in_grid("iaf_psc_exp", [outside])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("an insertion outside the grid was accepted")
     sp_ins, leftovers = nestgpu.insert_positions_in_grid(
         "iaf_psc_exp", [list(center), outside]
     )

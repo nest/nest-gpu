@@ -1923,8 +1923,12 @@ insert_positions_in_grid(const sapi::CharArray &model_name,
     const auto [nodes_per_rank, leftovers] =
         capi.insert_positions_in_grid(positions);
 
-    if (leftovers->coord_count_ == positions.coord_count_)
+    if (leftovers->coord_count_ == positions.coord_count_) {
+      // SAPI queued the (empty) insertion data; consume it as an empty
+      // population, which no node sequence refers to, before rejecting
+      capi.insert_positions_in_tiles(sapi::RankNodeSequenceMap{});
       throw std::runtime_error("Failed to insert any provided node position");
+    }
 
     auto rank_map =
         update_node_counts_per_rank(nodes_per_rank, model_name, num_ports);
