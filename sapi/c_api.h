@@ -23,6 +23,7 @@
 #ifndef C_API_H
 #define C_API_H
 
+#include <memory>
 #include <string>
 
 #include "api_containers.h"
@@ -30,14 +31,15 @@
 #include "node_containers.h"
 
 namespace sapi {
-// Forward definition to link with spatial_manager.h
-class BaseSpatialManager;
+// Declared only: c_api.cpp sees the manager's declarations, not the spatial
+// infrastructure compiled in spatial_manager.cpp
+class SpatialManager;
 
 struct CAPI {
   CAPI();
   CAPI(const CAPI &) = delete;
-  CAPI(CAPI &&) noexcept = default;
-  ~CAPI() noexcept = default;
+  CAPI(CAPI &&) noexcept;
+  ~CAPI() noexcept;
 
   CAPI &operator=(const CAPI &) = delete;
   CAPI &operator=(CAPI &&) = delete;
@@ -116,10 +118,9 @@ private:
 
   GC gc_;
   GC view_gc_;
-  GC spatial_storage_;
-  BaseSpatialManager *spatial_manager_ = nullptr;
+  std::unique_ptr<SpatialManager> spatial_manager_;
 
-  BaseSpatialManager &_manager() const;
+  SpatialManager &_manager() const;
 };
 } // namespace sapi
 

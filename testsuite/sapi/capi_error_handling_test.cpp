@@ -26,8 +26,10 @@
 
 #include <stdexcept>
 
+#include "algebraic_functors.h"
 #include "api_test_helpers.h"
 #include "cg_creators.h"
+#include "connection_generator.h"
 #include "gf_creators.h"
 #include "grid_neighborhood.h"
 #include "mask_creators.h"

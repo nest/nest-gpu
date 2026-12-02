@@ -27,6 +27,11 @@
 #include "spatial_manager.h"
 
 namespace sapi {
+// Defined here, where SpatialManager is complete (spatial_manager_ is a
+// unique_ptr to it)
+CAPI::CAPI(CAPI &&) noexcept = default;
+CAPI::~CAPI() noexcept = default;
+
 static bool INIT_OMP_ONCE = true;
 
 CAPI::CAPI() {
@@ -49,8 +54,7 @@ AbiLayoutPairArray *CAPI::get_abi_layout() {
 void CAPI::reset() {
   gc_.free_gc();
   view_gc_.free_gc();
-  spatial_storage_.free_gc();
-  spatial_manager_ = nullptr;
+  spatial_manager_.reset();
   seed_ = DEFAULT_BASE_SEED_;
   rng_type_ = DEFAULT_RNG_TYPE_;
 }
@@ -122,21 +126,8 @@ void CAPI::generate_tile_grid(const NestedTileIdxArray &rank_tiles_ownership,
 
   // Configured and initialized locally, so a failure at any point leaves the
   // api without a manager and the original exception propagates unchanged.
-  std::unique_ptr<BaseSpatialManager> manager;
-  switch (grid_parameters.grid_dimensions_.size_) {
-  case 2:
-    manager =
-        std::make_unique<SpatialManager<Coord2D>>(local_rank_, num_processes_);
-    break;
-
-  case 3:
-    manager =
-        std::make_unique<SpatialManager<Coord3D>>(local_rank_, num_processes_);
-    break;
-
-  default:
-    throw std::invalid_argument("Invalid grid dimensions");
-  }
+  auto manager = std::make_unique<SpatialManager>(
+      grid_parameters.grid_dimensions_.size_, local_rank_, num_processes_);
 
   if (seed_ != DEFAULT_BASE_SEED_)
     manager->set_rng_seed(seed_);
@@ -148,12 +139,10 @@ void CAPI::generate_tile_grid(const NestedTileIdxArray &rank_tiles_ownership,
       nested_array_to_set_vector(rank_tiles_ownership),
       gpstruct_to_grid_params(grid_parameters));
 
-  const auto manager_ptr = manager.get();
-  spatial_storage_.collect(std::move(manager));
-  spatial_manager_ = manager_ptr;
+  spatial_manager_ = std::move(manager);
 }
 
-BaseSpatialManager &CAPI::_manager() const {
+SpatialManager &CAPI::_manager() const {
   if (spatial_manager_ == nullptr)
     throw std::runtime_error("Spatial grid not initialized yet");
   return *spatial_manager_;
@@ -168,15 +157,14 @@ NodeCountVector CAPI::generate_nodes_in_grid(const largenodeidx_t num_nodes,
   if (target_tiles.size_ > 0)
     set.emplace(array_to_set(target_tiles));
 
-  return manager.distribute_nodes_in_grid(
-      num_nodes, set, get_distribution_mode(distribution_mode));
+  return manager.distribute_nodes_in_grid(num_nodes, set, distribution_mode);
 }
 
 std::size_t CAPI::generate_nodes_in_tiles(
     const RankNodeSequenceMap &node_sequences_per_rank,
     const uint8_t distribution_mode) {
-  return _manager().generate_nodes_in_tiles(
-      node_sequences_per_rank, get_distribution_mode(distribution_mode));
+  return _manager().generate_nodes_in_tiles(node_sequences_per_rank,
+                                            distribution_mode);
 }
 
 std::pair<NodeCountVector, PositionViewStruct *>
