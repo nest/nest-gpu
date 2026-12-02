@@ -8,9 +8,10 @@ Authors: JoseJVS.
 
 """
 
+import collections.abc
 import ctypes
 import enum
-import math
+import numbers
 import pathlib
 import sys
 import typing
@@ -1046,137 +1047,174 @@ _CONVERTERS = {
     ),
 }
 
+# Field validators check what the library cannot: types, sequence lengths and
+# integer widths (ctypes wraps out-of-range integers silently). Value ranges
+# (finite, positive, per-shape counts) are checked by the library on every
+# rank. Counts keep their minimum of 0 here: the library ignores them where
+# they are unused (no splits, probabilistic rules), so a negative one would
+# otherwise pass unnoticed.
+
+
+def int_range(ctype: type[ctypes._SimpleCData]) -> range:
+    """The integers ctype holds without wrapping"""
+    bits = 8 * ctypes.sizeof(ctype)
+    if scalar_abi_kind(ctype) == AbiKind.SIGNED_INTEGER:
+        return range(-(1 << (bits - 1)), 1 << (bits - 1))
+    return range(1 << bits)
+
+
+def is_bool(value: typing.Any) -> bool:
+    return isinstance(value, bool) or (NP is not None and isinstance(value, NP.bool_))
+
+
+def is_integer(
+    value: typing.Any, ctype: type[ctypes._SimpleCData], minimum: int | None = None
+) -> bool:
+    return (
+        isinstance(value, numbers.Integral)
+        and not is_bool(value)
+        and int(value) in int_range(ctype)
+        and (minimum is None or minimum <= value)
+    )
+
+
+def is_real(value: typing.Any) -> bool:
+    return isinstance(value, numbers.Real) and not is_bool(value)
+
+
+def is_sequence_of(
+    value: typing.Any,
+    is_element: typing.Callable[[typing.Any], bool],
+    lengths: range = range(sys.maxsize),
+) -> bool:
+    """An ordered collection (not a string) of a length in lengths whose
+    elements all pass is_element"""
+    if isinstance(value, (str, bytes)) or not (
+        isinstance(value, collections.abc.Sequence)
+        or (NP is not None and isinstance(value, NP.ndarray) and value.ndim > 0)
+    ):
+        return False
+    return len(value) in lengths and all(is_element(v) for v in value)
+
+
+_REALS = functools.partial(is_sequence_of, is_element=is_real)
+_NESTED_REALS = functools.partial(is_sequence_of, is_element=_REALS)
+# A 2D or 3D point or displacement
+_POINT = functools.partial(is_sequence_of, is_element=is_real, lengths=range(2, 4))
+
 _GPS_FIELDS = (
-    ("grid_origin", SpaceTArray, lambda: tuple(), lambda go: 2 <= len(go) <= 3),
+    ("grid_origin", SpaceTArray, lambda: tuple(), _POINT),
     (
         "grid_dimensions",
         TileIdxArray,
         lambda: tuple(),
-        lambda gd: 2 <= len(gd) <= 3 and all(0 < d < (1 << 32) for d in gd),
+        functools.partial(
+            is_sequence_of,
+            is_element=functools.partial(is_integer, ctype=tix_t),
+            lengths=range(2, 4),
+        ),
     ),
     ("tile_type", CharArray, lambda: "", "tile_shapes"),
     (
         "tile_side_lengths",
         SpaceTArray,
         lambda: tuple(),
-        lambda tsl: 1 <= len(tsl) <= 3 and all(0 < sl for sl in tsl),
+        functools.partial(is_sequence_of, is_element=is_real, lengths=range(1, 4)),
     ),
     (
         "tile_angular_offsets",
         SpaceTArray,
         lambda: tuple(),
-        lambda tao: len(tao) <= 3 and all(math.isfinite(a) for a in tao),
+        functools.partial(is_sequence_of, is_element=is_real, lengths=range(4)),
+    ),
+    ("compute_splits", ctypes.c_bool, lambda: False, is_bool),
+    ("num_splits", split_t, lambda: 0, functools.partial(is_integer, ctype=split_t)),
+    (
+        "expected_total_nodes",
+        nix_t,
+        lambda: 0,
+        functools.partial(is_integer, ctype=nix_t, minimum=0),
     ),
     (
-        "compute_splits",
-        ctypes.c_bool,
-        lambda: False,
-        lambda cs: 0 <= cs <= 1,
+        "expected_nodes_per_leaf",
+        nix_t,
+        lambda: 0,
+        functools.partial(is_integer, ctype=nix_t, minimum=0),
     ),
-    ("num_splits", split_t, lambda: 0, lambda ns: 0 <= ns < (1 << 8)),
-    ("expected_total_nodes", nix_t, lambda: 0, lambda etn: 0 <= etn < (1 << 32)),
-    ("expected_nodes_per_leaf", nix_t, lambda: 0, lambda enpl: 0 <= enpl < (1 << 32)),
 )
 
 _MPS_FIELDS = (
     ("mask_blueprint_name", CharArray, lambda: "", "mask_shapes"),
-    ("mask_blueprint_params", SpaceTArray, lambda: tuple(), None),
-    (
-        "mask_blueprint_offset",
-        SpaceTArray,
-        lambda: tuple(),
-        lambda o: 2 <= len(o) <= 3,
-    ),
+    ("mask_blueprint_params", SpaceTArray, lambda: tuple(), _REALS),
+    ("mask_blueprint_offset", SpaceTArray, lambda: tuple(), _POINT),
     ("source_mask_name", CharArray, lambda: "", "mask_shapes"),
-    (
-        "source_mask_origin",
-        SpaceTArray,
-        lambda: tuple(),
-        lambda o: 2 <= len(o) <= 3,
-    ),
-    ("source_mask_params", SpaceTArray, lambda: tuple(), None),
-    (
-        "source_mask_offset",
-        SpaceTArray,
-        lambda: tuple(),
-        lambda o: 2 <= len(o) <= 3,
-    ),
+    ("source_mask_origin", SpaceTArray, lambda: tuple(), _POINT),
+    ("source_mask_params", SpaceTArray, lambda: tuple(), _REALS),
+    ("source_mask_offset", SpaceTArray, lambda: tuple(), _POINT),
     ("target_mask_name", CharArray, lambda: "", "mask_shapes"),
-    (
-        "target_mask_origin",
-        SpaceTArray,
-        lambda: tuple(),
-        lambda o: 2 <= len(o) <= 3,
-    ),
-    ("target_mask_params", SpaceTArray, lambda: tuple(), None),
-    (
-        "target_mask_offset",
-        SpaceTArray,
-        lambda: tuple(),
-        lambda o: 2 <= len(o) <= 3,
-    ),
+    ("target_mask_origin", SpaceTArray, lambda: tuple(), _POINT),
+    ("target_mask_params", SpaceTArray, lambda: tuple(), _REALS),
+    ("target_mask_offset", SpaceTArray, lambda: tuple(), _POINT),
 )
 
 _CPS_FIELDS = (
-    ("edge_wrap", ctypes.c_bool, lambda: False, lambda cs: cs == True or cs == False),
+    ("edge_wrap", ctypes.c_bool, lambda: False, is_bool),
+    ("only_neighborhood", ctypes.c_bool, lambda: False, is_bool),
+    ("allow_multiplicity", ctypes.c_bool, lambda: False, is_bool),
+    ("allow_self_connections", ctypes.c_bool, lambda: False, is_bool),
+    ("partition_connections", ctypes.c_bool, lambda: False, is_bool),
     (
-        "only_neighborhood",
-        ctypes.c_bool,
-        lambda: False,
-        lambda cs: 0 <= cs <= 1,
+        "connection_counts",
+        count_t,
+        lambda: 0,
+        functools.partial(is_integer, ctype=count_t, minimum=0),
     ),
-    (
-        "allow_multiplicity",
-        ctypes.c_bool,
-        lambda: False,
-        lambda cs: 0 <= cs <= 1,
-    ),
-    (
-        "allow_self_connections",
-        ctypes.c_bool,
-        lambda: False,
-        lambda cs: 0 <= cs <= 1,
-    ),
-    (
-        "partition_connections",
-        ctypes.c_bool,
-        lambda: False,
-        lambda cs: 0 <= cs <= 1,
-    ),
-    ("connection_counts", count_t, lambda: 0, lambda cc: 0 <= cc < (1 << 32)),
     ("rule", CharArray, lambda: "", "connection_rules"),
     ("weight_df_name", CharArray, lambda: "", "displacement_functions"),
-    ("weight_df_params", SpaceTArray, lambda: tuple(), None),
+    ("weight_df_params", SpaceTArray, lambda: tuple(), _REALS),
     ("weight_ufs_names", NestedCharArray, lambda: tuple(), "unary_functions"),
-    ("weight_ufs_params", NestedSpaceTArray, lambda: tuple(), None),
+    ("weight_ufs_params", NestedSpaceTArray, lambda: tuple(), _NESTED_REALS),
     ("delay_df_name", CharArray, lambda: "", "displacement_functions"),
-    ("delay_df_params", SpaceTArray, lambda: tuple(), None),
+    ("delay_df_params", SpaceTArray, lambda: tuple(), _REALS),
     ("delay_ufs_names", NestedCharArray, lambda: tuple(), "unary_functions"),
-    ("delay_ufs_params", NestedSpaceTArray, lambda: tuple(), None),
+    ("delay_ufs_params", NestedSpaceTArray, lambda: tuple(), _NESTED_REALS),
     ("prob_df_name", CharArray, lambda: "", "displacement_functions"),
-    ("prob_df_params", SpaceTArray, lambda: tuple(), None),
+    ("prob_df_params", SpaceTArray, lambda: tuple(), _REALS),
     ("prob_ufs_names", NestedCharArray, lambda: tuple(), "unary_functions"),
-    ("prob_ufs_params", NestedSpaceTArray, lambda: tuple(), None),
+    ("prob_ufs_params", NestedSpaceTArray, lambda: tuple(), _NESTED_REALS),
 )
 
 
 def test_param(
     name: str,
     value: typing.Any,
-    test: str | typing.Callable | None,
+    test: str | typing.Callable[[typing.Any], bool],
     param_names: typing.Mapping[str, typing.Sequence[str]],
-):
-    if test is not None:
-        if isinstance(test, str):
-            names = param_names[test]
-            if not isinstance(value, str) and isinstance(value, typing.Iterable):
-                for v in value:
-                    if v not in names:
-                        raise KeyError(f"Invalid name {v} for parameter {name}")
-            elif value not in names:
-                raise KeyError(f"Invalid name {value} for parameter {name}")
-        elif not test(value):
-            raise ValueError(f"Invalid value for parameter {name}")
+    nested: bool = False,
+) -> None:
+    """Raise ValueError naming the parameter if value fails test: a callable,
+    or the key of a registry in param_names whose names value must be one of
+    (a sequence of such names if nested)"""
+    if callable(test):
+        if not test(value):
+            raise ValueError(f"Invalid value {value!r} for parameter {name}")
+        return
+    names = param_names[test]
+    if not (
+        is_sequence_of(value, lambda v: isinstance(v, str))
+        if nested
+        else isinstance(value, str)
+    ):
+        raise ValueError(
+            f"Parameter {name} takes {'a sequence of names' if nested else 'a name'}"
+            f", not {value!r}"
+        )
+    for v in value if nested else (value,):
+        if v not in names:
+            raise ValueError(
+                f"Invalid name {v!r} for parameter {name}, valid names: "
+                + ", ".join(names)
+            )
 
 
 def io_struct_template(
@@ -1202,7 +1240,7 @@ def io_struct_template(
             for name, type, dfg, test in self._fmp:
                 if name in d:
                     val = d[name]
-                    test_param(name, val, test, param_names)
+                    test_param(name, val, test, param_names, type is NestedCharArray)
                     self.__setattr__(name, _CONVERTERS[type][1](val))
                     used_keys.append(name)
                 else:
