@@ -462,13 +462,14 @@ compute_spatial_connections(std::size_t source_index, std::size_t target_index,
 
 sapi::NodesViewStruct *
 view_node_positions(sapi::OptionalIndex index,
-                    const sapi::MPStruct &mask_parameters);
+                    const sapi::MPStruct &mask_parameters, bool as_view);
 
 sapi::RemoteConnectionViewPair *view_spatial_connections(std::size_t index);
 
-sapi::ConnectionCountsViewStruct *view_connection_counts(std::size_t index);
+sapi::ConnectionCountsViewStruct *view_connection_counts(std::size_t index,
+                                                         bool as_view);
 
-sapi::GridViewStruct *view_grid_vertices();
+sapi::GridViewStruct *view_grid_vertices(bool as_view);
 
 sapi::TiledNodeSequencePairArray *
 get_distributed_node_sequences(std::size_t index);

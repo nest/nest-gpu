@@ -216,7 +216,8 @@ CAPI::compute_spatial_connections(const std::size_t source_index,
 }
 
 NodesViewStruct *CAPI::view_node_positions(const OptionalIndex &index,
-                                           const MPStruct &mask_parameters) {
+                                           const MPStruct &mask_parameters,
+                                           const bool as_view) {
   auto &manager = _manager();
 
   std::optional<std::size_t> opt_idx;
@@ -226,7 +227,7 @@ NodesViewStruct *CAPI::view_node_positions(const OptionalIndex &index,
   auto uptr = std::make_unique<IndexedNodeCoordinates>(
       manager.get_nodes(opt_idx, mpstruct_to_mask_params(mask_parameters)));
   const auto ptr = uptr.get();
-  view_gc_.collect(std::move(uptr));
+  (as_view ? view_gc_ : gc_).collect(std::move(uptr));
 
   return make_view_from_indexed_node_coords(*ptr, gc_);
 }
@@ -238,19 +239,19 @@ CAPI::view_spatial_connections(const std::size_t index) {
 }
 
 ConnectionCountsViewStruct *
-CAPI::view_connection_counts(const std::size_t index) {
+CAPI::view_connection_counts(const std::size_t index, const bool as_view) {
   auto uptr = std::make_unique<ConnectionCounts>(
       _manager().get_connection_counts(index));
   const auto ptr = uptr.get();
-  view_gc_.collect(std::move(uptr));
+  (as_view ? view_gc_ : gc_).collect(std::move(uptr));
 
   return make_view_from_connection_counts(*ptr, gc_);
 }
 
-GridViewStruct *CAPI::view_grid_vertices() {
+GridViewStruct *CAPI::view_grid_vertices(const bool as_view) {
   auto uptr = std::make_unique<GridVertexMap>(_manager().get_grid_vertices());
   const auto ptr = uptr.get();
-  view_gc_.collect(std::move(uptr));
+  (as_view ? view_gc_ : gc_).collect(std::move(uptr));
 
   return make_view_from_grid_vertex_map(*ptr, gc_);
 }

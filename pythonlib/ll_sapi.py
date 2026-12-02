@@ -56,13 +56,17 @@ class SpatialNodeSeq:
 
 
 def np_view(ptr: ctypes._Pointer, shape: typing.Tuple[int, ...]) -> typing.Any:
-    """NumPy array of shape over the C array at ptr, typed as ptr's ctypes
-    type, without copying. A shape without elements gives an empty array of
-    that type and shape (ptr may then be null)."""
+    """Read-only NumPy array of shape over the C array at ptr, typed as ptr's
+    ctypes type, without copying: the library owns the memory, so writes
+    would change its results. A shape without elements gives an empty array
+    of that type and shape (ptr may then be null)."""
     if 0 in shape:
-        return NP.empty(shape, dtype=NP.dtype(ptr._type_))
-    check_ptr(ptr)
-    return NP.ctypeslib.as_array(ptr, shape)
+        view = NP.empty(shape, dtype=NP.dtype(ptr._type_))
+    else:
+        check_ptr(ptr)
+        view = NP.ctypeslib.as_array(ptr, shape)
+    view.setflags(write=False)
+    return view
 
 
 def num_ptr_to_list(ptr: ctypes._Pointer, count: int) -> list:

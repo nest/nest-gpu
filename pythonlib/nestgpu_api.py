@@ -4105,6 +4105,7 @@ _nestgpu.compute_spatial_connections.restype = ll_sapi.OptionalIndex
 _nestgpu.view_node_positions.argtypes = (
     ll_sapi.OptionalIndex,
     ctypes.POINTER(ll_sapi.MPStruct),
+    ctypes.c_bool,
 )
 _nestgpu.view_node_positions.restype = ctypes.POINTER(ll_sapi.NodesViewStruct)
 
@@ -4113,11 +4114,12 @@ _nestgpu.view_spatial_connections.restype = ctypes.POINTER(
     ll_sapi.RemoteConnectionViewPair
 )
 
-_nestgpu.view_connection_counts.argtypes = (ctypes.c_size_t,)
+_nestgpu.view_connection_counts.argtypes = (ctypes.c_size_t, ctypes.c_bool)
 _nestgpu.view_connection_counts.restype = ctypes.POINTER(
     ll_sapi.ConnectionCountsViewStruct
 )
 
+_nestgpu.view_grid_vertices.argtypes = (ctypes.c_bool,)
 _nestgpu.view_grid_vertices.restype = ctypes.POINTER(ll_sapi.GridViewStruct)
 
 _nestgpu.get_distributed_node_sequences.argtypes = (ctypes.c_size_t,)
@@ -4161,21 +4163,16 @@ def _spatial_call(function):
     return checked
 
 
-def _read_result(
-    ret: typing.Any, convert: typing.Callable, free_views: bool = False
-) -> typing.Any:
+def _read_result(ret: typing.Any, convert: typing.Callable) -> typing.Any:
     """Check the call that returned the pointer ret and convert what it points
     to. free_gc then releases the call's results, also on errors, so convert
-    must copy (or view the view collector, see free_view_gc) what it keeps.
-    free_views also frees the view collector after a successful read."""
+    must copy what it keeps, unless the data was asked for as a view (kept by
+    the library until free_view_gc)."""
     try:
         _check_error()
-        result = convert(ll_sapi.safe_ptr_deref(ret))
+        return convert(ll_sapi.safe_ptr_deref(ret))
     finally:
         free_gc()
-    if free_views:
-        free_view_gc()
-    return result
 
 
 @_spatial_call
@@ -4453,7 +4450,7 @@ def compute_spatial_connections(
 
 
 def _view_node_positions(
-    sp_node_seq: ll_sapi.SpatialNodeSeq | None, mask_params: dict | None
+    sp_node_seq: ll_sapi.SpatialNodeSeq | None, mask_params: dict | None, as_view: bool
 ) -> typing.Any:
     """The library call shared by get_ and view_node_positions"""
     c_opt = ll_sapi.OptionalIndex()
@@ -4463,7 +4460,7 @@ def _view_node_positions(
     mps = ll_sapi.MPStruct()
     if mask_params is not None:
         mps.from_dict(mask_params, _parameter_names())
-    return _nestgpu.view_node_positions(c_opt, ctypes.byref(mps))
+    return _nestgpu.view_node_positions(c_opt, ctypes.byref(mps), as_view)
 
 
 @_spatial_call
@@ -4474,9 +4471,8 @@ def get_node_positions(
     typing.List[typing.List[float]],
 ]:
     return _read_result(
-        _view_node_positions(sp_node_seq, mask_params),
+        _view_node_positions(sp_node_seq, mask_params, False),
         ll_sapi.NodesViewStruct.to_tuple,
-        free_views=True,
     )
 
 
@@ -4485,7 +4481,7 @@ def view_node_positions(
     sp_node_seq: ll_sapi.SpatialNodeSeq | None = None, mask_params: dict | None = None
 ) -> tuple:
     return _read_result(
-        _view_node_positions(sp_node_seq, mask_params),
+        _view_node_positions(sp_node_seq, mask_params, True),
         ll_sapi.NodesViewStruct.to_np_data,
     )
 
@@ -4559,9 +4555,8 @@ def get_connection_counts(
 ]:
     _check_conn_index(conn_index)
     return _read_result(
-        _nestgpu.view_connection_counts(ctypes.c_size_t(conn_index)),
+        _nestgpu.view_connection_counts(ctypes.c_size_t(conn_index), False),
         ll_sapi.ConnectionCountsViewStruct.to_tuple,
-        free_views=True,
     )
 
 
@@ -4574,7 +4569,7 @@ def view_connection_counts(
 ]:
     _check_conn_index(conn_index)
     return _read_result(
-        _nestgpu.view_connection_counts(ctypes.c_size_t(conn_index)),
+        _nestgpu.view_connection_counts(ctypes.c_size_t(conn_index), True),
         ll_sapi.ConnectionCountsViewStruct.to_np_data,
     )
 
@@ -4586,14 +4581,14 @@ def get_grid_vertices() -> typing.Tuple[
     typing.List[typing.List[typing.List[typing.List[float]]]],
 ]:
     return _read_result(
-        _nestgpu.view_grid_vertices(), ll_sapi.GridViewStruct.to_tuple, free_views=True
+        _nestgpu.view_grid_vertices(False), ll_sapi.GridViewStruct.to_tuple
     )
 
 
 @_spatial_call
 def view_grid_vertices() -> tuple:
     return _read_result(
-        _nestgpu.view_grid_vertices(), ll_sapi.GridViewStruct.to_np_data
+        _nestgpu.view_grid_vertices(True), ll_sapi.GridViewStruct.to_np_data
     )
 
 

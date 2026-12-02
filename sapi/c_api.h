@@ -87,14 +87,19 @@ struct CAPI {
                               const MPStruct &mask_parameters,
                               const CPStruct &connection_parameters);
 
+  // The data of a view stays in the view collector until free_view_gc() when
+  // as_view is set; otherwise it is released with the other results by
+  // free_gc(), for callers that copy it right away
   NodesViewStruct *view_node_positions(const OptionalIndex &index,
-                                       const MPStruct &mask_parameters);
+                                       const MPStruct &mask_parameters,
+                                       const bool as_view = true);
 
   RemoteConnectionViewPair *view_spatial_connections(const std::size_t index);
 
-  ConnectionCountsViewStruct *view_connection_counts(const std::size_t index);
+  ConnectionCountsViewStruct *view_connection_counts(const std::size_t index,
+                                                     const bool as_view = true);
 
-  GridViewStruct *view_grid_vertices();
+  GridViewStruct *view_grid_vertices(const bool as_view = true);
 
   TiledNodeSequencePairArray *
   get_distributed_node_sequences(const std::size_t index);

@@ -2098,8 +2098,10 @@ compute_spatial_connections(std::size_t source_index, std::size_t target_index,
 
 sapi::NodesViewStruct *
 view_node_positions(sapi::OptionalIndex index,
-                    const sapi::MPStruct &mask_parameters) {
-  BEGIN_ERR_PROP { return capi.view_node_positions(index, mask_parameters); }
+                    const sapi::MPStruct &mask_parameters, bool as_view) {
+  BEGIN_ERR_PROP {
+    return capi.view_node_positions(index, mask_parameters, as_view);
+  }
   END_ERR_PROP
   return nullptr;
 }
@@ -2110,14 +2112,15 @@ sapi::RemoteConnectionViewPair *view_spatial_connections(std::size_t index) {
   return nullptr;
 }
 
-sapi::ConnectionCountsViewStruct *view_connection_counts(std::size_t index) {
-  BEGIN_ERR_PROP { return capi.view_connection_counts(index); }
+sapi::ConnectionCountsViewStruct *view_connection_counts(std::size_t index,
+                                                         bool as_view) {
+  BEGIN_ERR_PROP { return capi.view_connection_counts(index, as_view); }
   END_ERR_PROP
   return nullptr;
 }
 
-sapi::GridViewStruct *view_grid_vertices() {
-  BEGIN_ERR_PROP { return capi.view_grid_vertices(); }
+sapi::GridViewStruct *view_grid_vertices(bool as_view) {
+  BEGIN_ERR_PROP { return capi.view_grid_vertices(as_view); }
   END_ERR_PROP
   return nullptr;
 }
