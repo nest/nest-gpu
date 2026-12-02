@@ -18,9 +18,43 @@ import nestgpu
 
 parser = ArgumentParser()
 parser.add_argument("--no_space", action="store_true")
+parser.add_argument("--dims", type=int, choices=(2, 3), default=2)
 parser.add_argument("--rng_seed", type=int, default=12345)
 parser.add_argument("--verbosity", type=int, default=20)
 args = parser.parse_args()
+
+
+# Per dimension: the grid (one tile shared by all ranks), a ball mask and a
+# shell mask disjoint from it (the GPU check tells the two connection sets
+# apart by their weight). A unit cube is sparser per node than a unit square,
+# so the 3D masks are larger; both stay within half the period for edge wrap.
+GEOMETRY = {
+    2: {
+        "grid": {
+            "grid_origin": (0, 0),
+            "grid_dimensions": (1, 1),
+            "tile_type": "rectangle",
+            "tile_side_lengths": (1,),
+            # Real-valued angle (degrees), passed as a ctypes double
+            "tile_angular_offsets": (37.5,),
+        },
+        "vertices_per_tile": 4,
+        "ball": ("circular", 0.1),
+        "shell": ("annular", 0.12, 0.2),
+    },
+    3: {
+        "grid": {
+            "grid_origin": (0, 0, 0),
+            "grid_dimensions": (1, 1, 1),
+            "tile_type": "box",
+            "tile_side_lengths": (1,),
+            "tile_angular_offsets": (37.5, -10, 20),
+        },
+        "vertices_per_tile": 8,
+        "ball": ("spherical", 0.25),
+        "shell": ("spherical_shell", 0.3, 0.45),
+    },
+}
 
 
 def update_verbosity():
@@ -71,6 +105,80 @@ def no_space_main() -> None:
     print(len(conn_status))
 
 
+def check_grid_vertices(dims: int, vertices_per_tile: int) -> typing.List[float]:
+    """The grid view has the grid's dimension and tile shape; returns the
+    center of the (single) tile, the mean of its vertices."""
+    tile_indexes, tile_vertices, leaf_vertices = nestgpu.get_grid_vertices()
+    # The tile is shared, so every rank owns it
+    assert tile_indexes == [0], tile_indexes
+    vertices = tile_vertices[0]
+    assert len(vertices) == vertices_per_tile, len(vertices)
+    assert all(len(v) == dims for v in vertices)
+    assert leaf_vertices[0] and all(
+        len(v) == dims for leaf in leaf_vertices[0] for v in leaf
+    )
+    return [sum(v[d] for v in vertices) / len(vertices) for d in range(dims)]
+
+
+def tile_bounds(dims: int) -> typing.List[typing.Tuple[float, float]]:
+    _, tile_vertices, _ = nestgpu.get_grid_vertices()
+    return [
+        (min(v[d] for v in tile_vertices[0]), max(v[d] for v in tile_vertices[0]))
+        for d in range(dims)
+    ]
+
+
+def check_node_positions(
+    sp_ns, dims: int, center: typing.List[float], ball_name: str, radius: float
+) -> None:
+    """Local node positions have the grid's dimension and lie within the
+    tile's bounds; a ball source mask slices the ones within its radius."""
+    eps = 1e-9
+    bounds = tile_bounds(dims)
+    indexes, coords = nestgpu.get_node_positions(sp_ns)
+    if not indexes:
+        return
+    assert len(coords) == dims, len(coords)
+    for d, (low, high) in enumerate(bounds):
+        assert all(low - eps <= x <= high + eps for x in coords[d])
+
+    sliced, sliced_coords = nestgpu.get_node_positions(
+        sp_ns,
+        {
+            "source_mask_name": ball_name,
+            "source_mask_origin": tuple(center),
+            "source_mask_params": (radius,),
+        },
+    )
+    assert set(sliced) <= set(indexes)
+    for n in range(len(sliced)):
+        distance2 = sum((sliced_coords[d][n] - center[d]) ** 2 for d in range(dims))
+        assert distance2 <= radius * radius * (1 + eps), distance2
+    # And no node robustly inside the ball is missing from the slice
+    sliced_set = set(sliced)
+    for n, index in enumerate(indexes):
+        distance2 = sum((coords[d][n] - center[d]) ** 2 for d in range(dims))
+        if distance2 < radius * radius * (1 - eps):
+            assert index in sliced_set, index
+
+
+def check_insertion(dims: int, center: typing.List[float]) -> None:
+    """The tile center is inserted and a point far outside the grid comes back
+    as the only leftover; positions of another dimension are rejected."""
+    outside = [10.0] * dims
+    sp_ins, leftovers = nestgpu.insert_positions_in_grid(
+        "iaf_psc_exp", [list(center), outside]
+    )
+    assert sp_ins.total_length == 1, sp_ins.total_length
+    assert leftovers == [outside], leftovers
+    try:
+        nestgpu.insert_positions_in_grid("iaf_psc_exp", [[0.5] * (5 - dims)])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("positions of another dimension were accepted")
+
+
 def main() -> None:
     nestgpu.set_rng_seed(args.rng_seed)
     nestgpu.SetBoolParam("check_node_maps", True)
@@ -81,31 +189,31 @@ def main() -> None:
     # a high chance of having local connections
     total_nodes = NODES_PER_PROCESS * num_processes * num_processes
 
-    LOG.info("RANK %i: tile grid", local_rank)
-    nestgpu.generate_tile_grid(
-        {
-            "grid_origin": (0, 0),
-            "grid_dimensions": (1, 1),
-            "tile_type": "rectangle",
-            "tile_side_lengths": (1,),
-            # Real-valued angle (degrees), passed as a ctypes double
-            "tile_angular_offsets": (37.5,),
-        },
-        rank_tile_ownership="shared",
-    )
+    dims = args.dims
+    geometry = GEOMETRY[dims]
+    ball_name, ball_radius = geometry["ball"]
+    shell_name, r_in, r_out = geometry["shell"]
+    names = nestgpu.get_parameter_names()["mask_shapes"]
+    assert ball_name in names and shell_name in names
+
+    LOG.info("RANK %i: %iD tile grid", local_rank, dims)
+    nestgpu.generate_tile_grid(geometry["grid"], rank_tile_ownership="shared")
+    center = check_grid_vertices(dims, geometry["vertices_per_tile"])
 
     LOG.info("RANK %i: generating %i nodes in grid", local_rank, total_nodes)
     sp_ns = nestgpu.generate_nodes_in_grid(
         "iaf_psc_exp", total_nodes, grid_distribution_mode="balanced"
     )
+    check_node_positions(sp_ns, dims, center, ball_name, ball_radius)
+    check_insertion(dims, center)
 
     LOG.info("RANK %i: computing spatial connections", local_rank)
     conn_index = nestgpu.compute_spatial_connections(
         sp_ns,
         sp_ns,
         {
-            "mask_blueprint_name": "circular",
-            "mask_blueprint_params": (0.1,),
+            "mask_blueprint_name": ball_name,
+            "mask_blueprint_params": (ball_radius,),
         },
         {
             "edge_wrap": True,
@@ -124,17 +232,15 @@ def main() -> None:
         },
     )
 
-    # Annular mask: closed ring r_in <= distance <= r_out, disjoint from the
-    # circular mask above (radius 0.1) so that the GPU check below can tell
-    # the two sets apart by their weight. The delay is the distance (no offset).
-    assert "annular" in nestgpu.get_parameter_names()["mask_shapes"]
-    r_in, r_out = 0.12, 0.2
-    LOG.info("RANK %i: computing annular spatial connections", local_rank)
+    # Shell mask: closed shell r_in <= distance <= r_out, disjoint from the ball
+    # mask above so that the GPU check below can tell the two sets apart by
+    # their weight. The delay is the distance (no offset).
+    LOG.info("RANK %i: computing %s spatial connections", local_rank, shell_name)
     ring_index = nestgpu.compute_spatial_connections(
         sp_ns,
         sp_ns,
         {
-            "mask_blueprint_name": "annular",
+            "mask_blueprint_name": shell_name,
             "mask_blueprint_params": (r_in, r_out),
         },
         {
@@ -162,8 +268,9 @@ def main() -> None:
             incoming_conns, _ = nestgpu.get_spatial_connections(index)
             # Ranks without local connections have no entry
             local_conns.extend(incoming_conns.get(local_rank, []))
-        # Every annular connection (weight 43) lies within the closed ring; the
-        # delay is the (wrapped) distance
+        # Every shell connection (weight 43) lies within the closed shell and
+        # every ball connection (weight 42, delay offset by 42) within the
+        # ball; the delay is the (wrapped) distance
         eps = 1e-5
         ring_conns = 0
         for _, _, weights, delays in local_conns:
@@ -171,8 +278,11 @@ def main() -> None:
                 if weight == 43:
                     ring_conns += 1
                     assert r_in - eps <= delay <= r_out + eps, delay
+                else:
+                    assert weight == 42, weight
+                    assert -eps <= delay - 42 <= ball_radius + eps, delay
         # The ring check must not pass without checking anything
-        assert not local_conns or 0 < ring_conns, "no annular connections"
+        assert not local_conns or 0 < ring_conns, f"no {shell_name} connections"
         print(json.dumps(local_conns, indent=4))
         total_cons = 0
         spatial_conn_map = {}
