@@ -123,11 +123,17 @@ struct GPStruct {
   SpaceTArray grid_origin_;
   TileIdxArray grid_dimensions_;
 
-  // Tile type and size
+  // Tile type and size. Side lengths per shape:
+  //   2D: rectangle {a} (square) or {w, h}; triangle {a} or {a, b} (the legs
+  //       of the right angle); hexagon {a} (side)
+  //   3D: the face lengths first, the height last: box {a} (cube), {a, h} or
+  //       {w, d, h}; triangular_prism {a}, {a, h} or {a, b, h}; hexagonal_prism
+  //       {a} or {a, h}
   CharArray tile_type_;
   SpaceTArray tile_side_lengths_;
   // Degrees (real-valued), turned clockwise (tiles, grids and the ellipse mask
-  // all turn clockwise)
+  // all turn clockwise): one angle in 2D; in 3D up to three {alpha, beta,
+  // gamma} for R = Rz(alpha) Ry(beta) Rx(gamma) (missing angles are 0)
   SpaceTArray tile_angular_offsets_;
 
   // Split parameters

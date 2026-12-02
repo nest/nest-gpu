@@ -831,13 +831,16 @@ inline CoordT closest_point_on_simplex_to_origin(Simplex<CoordT> &simplex) {
     return closest_point_on_segment_to_origin(simplex);
   case 3:
     return closest_point_on_triangle_to_origin(simplex);
-  default:
+  case 4:
     if constexpr (CoordT::D == 3) {
       return closest_point_on_tetrahedron_to_origin(simplex);
     } else {
       assert(false && "A 2D simplex has at most three vertices");
       return CoordT();
     }
+  default:
+    assert(false && "A simplex has at most D + 1 vertices");
+    return CoordT();
   }
 }
 

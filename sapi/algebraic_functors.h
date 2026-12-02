@@ -95,7 +95,8 @@ struct DisplacementFunctor {
 };
 
 // Number of dimensions a displacement needs for the function: the axis it
-// reads plus one (x 1, y 2, z 3), 0 for functions that read no axis
+// reads plus one (x 1, y 2, z 3), 0 for functions that read no axis and for
+// an unset functor (NULL_DF, e.g. no probability kernel)
 constexpr inline dim_t
 required_dimensions(const DisplacementFunctor &df) noexcept {
   switch (df.func_) {
@@ -111,7 +112,13 @@ required_dimensions(const DisplacementFunctor &df) noexcept {
   case DISPLACEMENT_FUNCTION::DISTANCE_Z:
     return 3;
 
+  case DISPLACEMENT_FUNCTION::CONSTANT:
+  case DISPLACEMENT_FUNCTION::DISTANCE:
+  case DISPLACEMENT_FUNCTION::NULL_DF:
+    return 0;
+
   default:
+    assert(false && "Invalid displacement function");
     return 0;
   }
 }
