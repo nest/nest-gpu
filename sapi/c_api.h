@@ -43,6 +43,7 @@ struct CAPI {
   CAPI &operator=(CAPI &&) = delete;
 
   ParameterNamesPairArray *get_parameter_names();
+  AbiLayoutPairArray *get_abi_layout();
 
   void reset();
   void free_gc();
@@ -107,12 +108,10 @@ private:
   vp_t num_processes_ = 1;
   rng_seed_t seed_ = DEFAULT_BASE_SEED_;
   std::string rng_type_ = DEFAULT_RNG_TYPE_;
-  ParameterNamesPairArray param_name_map_;
 
   GC gc_;
   GC view_gc_;
   GC spatial_storage_;
-  GC param_name_gc_;
   BaseSpatialManager *spatial_manager_ = nullptr;
 
   BaseSpatialManager &_manager() const;

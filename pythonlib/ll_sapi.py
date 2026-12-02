@@ -9,6 +9,7 @@ Authors: JoseJVS.
 """
 
 import ctypes
+import enum
 import math
 import pathlib
 import sys
@@ -893,6 +894,13 @@ RemoteConnectionViewPair = pair_template(
 
 ParameterNamesPairArray = pair_array_template(CharArray, NestedCharArray)
 
+SizeTArray = array_template(ctypes.c_size_t)
+NodeGenerationResult = pair_template(ctypes.c_bool, SpatialNodeSequence)
+NodeInsertionResult = triplet_template(
+    ctypes.c_bool, SpatialNodeSequence, ctypes.POINTER(PositionViewStruct)
+)
+AbiLayoutPairArray = pair_array_template(CharArray, SizeTArray)
+
 
 def check_bool(b_val: ctypes.c_bool) -> None:
     if not b_val:
@@ -1213,6 +1221,164 @@ def io_struct_template(
 GPStruct = io_struct_template(_GPS_FIELDS)
 MPStruct = io_struct_template(_MPS_FIELDS)
 CPStruct = io_struct_template(_CPS_FIELDS)
+
+
+class AbiKind(enum.IntEnum):
+    """Mirror of ABI_KIND in sapi/enum_store.h"""
+
+    UNSIGNED_INTEGER = 0
+    SIGNED_INTEGER = 1
+    FLOATING_POINT = 2
+    BOOLEAN = 3
+    CHARACTER = 4
+    POINTER = 5
+    STRUCTURE = 6
+
+
+# The ctypes mirror of every type the library lists in its ABI layout table,
+# keyed by the C++ name (sapi_config.h typedefs and api_containers.h structs)
+_ABI_MIRRORS = {
+    "vp_t": vp_t,
+    "nodeidx_t": nix_t,
+    "largenodeidx_t": lnix_t,
+    "tileidx_t": tix_t,
+    "split_t": split_t,
+    "dim_t": dim_t,
+    "count_t": count_t,
+    "space_t": space_t,
+    "conn_index_t": conn_index_t,
+    "conn_param_t": conn_param_t,
+    "rng_seed_t": rng_seed_t,
+    "size_t": ctypes.c_size_t,
+    "uint8_t": ctypes.c_uint8,
+    "int": ctypes.c_int,
+    "NodesViewStruct": NodesViewStruct,
+    "PositionViewStruct": PositionViewStruct,
+    "ConnectionViewStruct": ConnectionViewStruct,
+    "ConnectionCountsViewStruct": ConnectionCountsViewStruct,
+    "GridViewStruct": GridViewStruct,
+    "OptionalIndex": OptionalIndex,
+    "SpatialNodeSequence": SpatialNodeSequence,
+    "NodeGenerationResult": NodeGenerationResult,
+    "NodeInsertionResult": NodeInsertionResult,
+    "CharArray": CharArray,
+    "SpaceTArray": SpaceTArray,
+    "TileIdxArray": TileIdxArray,
+    "SizeTArray": SizeTArray,
+    "NestedCharArray": NestedCharArray,
+    "NestedSpaceTArray": NestedSpaceTArray,
+    "NestedTileIdxArray": NestedTileIdxArray,
+    "TiledNodeSequencePairArray": TiledNodeSequencePairArray,
+    "RankTimerDataPairArray": RankTimerDataPairArray,
+    "ThreadTimerDataPairArray": ThreadTimerDataPairArray,
+    "RecordedTimesArrayPair": RecordedTimesArrayPair,
+    "ConnectionViewPairArray": ConnectionViewPairArray,
+    "RemoteConnectionViewPair": RemoteConnectionViewPair,
+    "ParameterNamesPairArray": ParameterNamesPairArray,
+    "AbiLayoutPairArray": AbiLayoutPairArray,
+    "GPStruct": GPStruct,
+    "MPStruct": MPStruct,
+    "CPStruct": CPStruct,
+}
+
+# Kind per ctypes simple type code: each scalar class has a one-letter _type_
+# from the struct module format (lowercase signed, uppercase unsigned; the
+# fixed-width names are aliases, e.g. c_int32 is c_int with "i"). Sizes are
+# checked separately with ctypes.sizeof.
+_SCALAR_KINDS = (
+    ("?", AbiKind.BOOLEAN),
+    ("c", AbiKind.CHARACTER),
+    ("fdg", AbiKind.FLOATING_POINT),
+    ("bhilq", AbiKind.SIGNED_INTEGER),
+    ("BHILQ", AbiKind.UNSIGNED_INTEGER),
+)
+
+
+def scalar_abi_kind(ctype: type[ctypes._SimpleCData]) -> AbiKind:
+    for codes, kind in _SCALAR_KINDS:
+        if ctype._type_ in codes:
+            return kind
+    raise TypeError(f"No ABI kind for {ctype.__name__}")
+
+
+def describe_abi_layout(
+    ctype: type[CData],
+    path: str,
+    label: str,
+    layouts: typing.Dict[str, typing.List[int]],
+    labels: typing.Dict[str, str],
+) -> None:
+    """Add the layout of ctype and of everything it contains, under the paths
+    the library uses: ".<field index>" per field, "*" per pointer level.
+    labels maps each path to the same path with the ll_sapi field names."""
+    labels[path] = label
+    if issubclass(ctype, ctypes.Structure):
+        layouts[path] = [
+            AbiKind.STRUCTURE,
+            ctypes.sizeof(ctype),
+            ctypes.alignment(ctype),
+            *(getattr(ctype, name).offset for name, _ in ctype._fields_),
+        ]
+        for index, (name, field_type) in enumerate(ctype._fields_):
+            describe_abi_layout(
+                field_type, f"{path}.{index}", f"{label}.{name}", layouts, labels
+            )
+    elif issubclass(ctype, ctypes._Pointer):
+        layouts[path] = [
+            AbiKind.POINTER,
+            ctypes.sizeof(ctype),
+            ctypes.alignment(ctype),
+        ]
+        describe_abi_layout(ctype._type_, path + "*", label + "*", layouts, labels)
+    else:
+        layouts[path] = [
+            scalar_abi_kind(ctype),
+            ctypes.sizeof(ctype),
+            ctypes.alignment(ctype),
+        ]
+
+
+def abi_layout_pair_array_to_dict(
+    alpa: ctypes.Structure,
+) -> typing.Dict[str, typing.List[int]]:
+    check_ptr(alpa.array_)
+    return {
+        carr_to_str(pair.first_): num_arr_to_num_seq(pair.second_)
+        for pair in alpa.array_[: alpa.size_]
+    }
+
+
+def format_abi_layout(layout: typing.List[int] | None) -> str:
+    if layout is None:
+        return "(missing)"
+    text = f"({AbiKind(layout[0]).name}, size {layout[1]}, alignment {layout[2]}"
+    if len(layout) > 3:
+        text += f", offsets {list(layout[3:])}"
+    return text + ")"
+
+
+def check_abi_layout(alpa: ctypes.Structure) -> None:
+    """Compare the library's ABI layout table with the ctypes mirrors of this
+    module, so a type or struct changed on one side only fails here instead of
+    reading wrong bytes. Raises RuntimeError naming the mismatched paths."""
+    library = abi_layout_pair_array_to_dict(alpa)
+    mirror: typing.Dict[str, typing.List[int]] = {}
+    labels: typing.Dict[str, str] = {}
+    for name, ctype in _ABI_MIRRORS.items():
+        describe_abi_layout(ctype, name, name, mirror, labels)
+    if library == mirror:
+        return
+
+    mismatches = [
+        f"{labels.get(path, path)}: library {format_abi_layout(library.get(path))}"
+        f", ll_sapi {format_abi_layout(mirror.get(path))}"
+        for path in list(library) + [p for p in mirror if p not in library]
+        if library.get(path) != mirror.get(path)
+    ]
+    raise RuntimeError(
+        f"ll_sapi.py does not match the library ABI, {len(mismatches)} "
+        "mismatches:\n  " + "\n  ".join(mismatches[:10])
+    )
 
 
 def dict_to_parameter_name_pair_array(

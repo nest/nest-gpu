@@ -99,6 +99,7 @@ typedef TripletT<std::size_t, nodeidx_t, nodeidx_t> SpatialNodeSequence;
 typedef ArrayT<char> CharArray;
 typedef ArrayT<space_t> SpaceTArray;
 typedef ArrayT<tileidx_t> TileIdxArray;
+typedef ArrayT<std::size_t> SizeTArray;
 
 typedef ArrayT<CharArray> NestedCharArray;
 typedef ArrayT<SpaceTArray> NestedSpaceTArray;
@@ -117,6 +118,15 @@ typedef PairT<ConnectionViewPairArray, ConnectionViewPairArray>
     RemoteConnectionViewPair;
 
 typedef PairArrayT<CharArray, NestedCharArray> ParameterNamesPairArray;
+
+// Results of the node generation and insertion entry points
+typedef PairT<bool, SpatialNodeSequence> NodeGenerationResult;
+typedef TripletT<bool, SpatialNodeSequence, PositionViewStruct *>
+    NodeInsertionResult;
+
+// Per type name: the ABI_KIND, sizeof and alignof, then the field offsets of
+// a structure in declaration order
+typedef PairArrayT<CharArray, SizeTArray> AbiLayoutPairArray;
 
 struct GPStruct {
   // Grid size and origin

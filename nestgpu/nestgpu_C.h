@@ -420,6 +420,8 @@ int NESTGPU_ConnectDistributedFixedIndegreeGroupGroup(
 
 sapi::ParameterNamesPairArray *get_parameter_names();
 
+sapi::AbiLayoutPairArray *get_abi_layout();
+
 bool free_gc();
 
 bool free_view_gc();

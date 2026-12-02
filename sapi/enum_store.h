@@ -151,6 +151,18 @@ enum class RNG64 : uint8_t { PCG, MT, FAKE, NULL_RNG };
 constexpr static const char *const RNG_NAMES_64BIT[uint8_t(RNG64::NULL_RNG)] = {
     "pcg", "mersenne_twister", "fake"};
 
+// Kind of each type in the ABI layout table (CAPI::get_abi_layout). The values
+// cross the C boundary: ll_sapi.py mirrors them, so new kinds are appended.
+enum class ABI_KIND : uint8_t {
+  UNSIGNED_INTEGER,
+  SIGNED_INTEGER,
+  FLOATING_POINT,
+  BOOLEAN,
+  CHARACTER,
+  POINTER,
+  STRUCTURE
+};
+
 // Each *_NAMES array is sized by its NULL_ enumerator, so a missing entry is
 // value-initialized to nullptr and two adjacent literals without a comma
 // silently merge. Reject both at compile time.

@@ -34,12 +34,16 @@ CAPI::CAPI() {
     init_omp(1);
     INIT_OMP_ONCE = false;
   }
-
-  generate_param_name_pair_array(param_name_map_, param_name_gc_);
 }
 
+// Python reads both tables once and caches them, so they are built per call
+// and released with the other results by free_gc()
 ParameterNamesPairArray *CAPI::get_parameter_names() {
-  return &param_name_map_;
+  return generate_param_name_pair_array(gc_);
+}
+
+AbiLayoutPairArray *CAPI::get_abi_layout() {
+  return generate_abi_layout_pair_array(gc_);
 }
 
 void CAPI::reset() {

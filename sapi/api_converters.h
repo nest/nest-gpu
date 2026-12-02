@@ -257,7 +257,9 @@ recorded_times_to_array_pair(const RecordedTimes &times, GC &gc) {
   return ctimes;
 }
 
-void generate_param_name_pair_array(ParameterNamesPairArray &pnpa, GC &gc);
+ParameterNamesPairArray *generate_param_name_pair_array(GC &gc);
+
+AbiLayoutPairArray *generate_abi_layout_pair_array(GC &gc);
 
 GridParameters gpstruct_to_grid_params(const GPStruct &gps);
 

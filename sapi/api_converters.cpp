@@ -22,13 +22,23 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <span>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
 
 #include "api_converters.h"
 #include "enum_store.h"
 #include "timer_manager.h"
 
 namespace sapi {
+// One ABI layout entry per path: the type name, then ".<field index>" per
+// structure field and "*" per pointer level
+typedef std::vector<std::pair<std::string, std::vector<std::size_t>>>
+    AbiLayoutEntries;
+
 std::vector<std::string>
 nested_charray_to_string_vector(const NestedCharArray &cstrings) {
   if (cstrings.size_ < 1)
@@ -241,11 +251,306 @@ void fill_names(PairT<CharArray, NestedCharArray> &pair,
 }
 } // namespace
 
-void generate_param_name_pair_array(ParameterNamesPairArray &pnpa, GC &gc) {
-  pnpa.resize(PARAM_NAMES_TABLE.size(), gc);
+ParameterNamesPairArray *generate_param_name_pair_array(GC &gc) {
+  const auto pnpa = gc.make_collected<ParameterNamesPairArray>();
+  pnpa->resize(PARAM_NAMES_TABLE.size(), gc);
 
   for (std::size_t i = 0; i < PARAM_NAMES_TABLE.size(); ++i)
-    fill_names(pnpa.array_[i], PARAM_NAMES_TABLE[i], gc);
+    fill_names(pnpa->array_[i], PARAM_NAMES_TABLE[i], gc);
+  return pnpa;
+}
+
+namespace {
+// The layout of every type that crosses the C boundary is described down to
+// its scalars, so ll_sapi.py can compare each of its ctypes mirrors (sizes,
+// alignments, field offsets, integer signedness) with what the compiler chose.
+// offsetof needs standard-layout structures.
+//
+// A field is described by its offset and its type. offsetof needs the field
+// name as text, which no function can take, so the macro pastes the name into
+// both offsetof(S, f) and the member pointer &S::f, whose type carries the
+// field type for describe_structure to deduce.
+#define SAPI_ABI_FIELD(S, f)                                                   \
+  std::pair { offsetof(S, f), &S::f }
+
+template <typename T>
+  requires std::is_arithmetic_v<T>
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<T>);
+template <typename T>
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<T *>);
+template <typename L, typename R>
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<PairT<L, R>>);
+template <typename T0, typename T1, typename T2>
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<TripletT<T0, T1, T2>>);
+template <typename T>
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<ArrayT<T>>);
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<NodesViewStruct>);
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<PositionViewStruct>);
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<ConnectionViewStruct>);
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<ConnectionCountsViewStruct>);
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<GridViewStruct>);
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<GPStruct>);
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<MPStruct>);
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<CPStruct>);
+
+template <typename T> constexpr ABI_KIND scalar_kind() {
+  if constexpr (std::is_same_v<T, bool>)
+    return ABI_KIND::BOOLEAN;
+  else if constexpr (std::is_same_v<T, char>)
+    return ABI_KIND::CHARACTER;
+  else if constexpr (std::is_floating_point_v<T>)
+    return ABI_KIND::FLOATING_POINT;
+  else if constexpr (std::is_signed_v<T>)
+    return ABI_KIND::SIGNED_INTEGER;
+  else
+    return ABI_KIND::UNSIGNED_INTEGER;
+}
+
+template <typename T>
+  requires std::is_arithmetic_v<T>
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<T>) {
+  entries.emplace_back(path,
+                       std::vector<std::size_t>{std::size_t(scalar_kind<T>()),
+                                                sizeof(T), alignof(T)});
+}
+
+template <typename T>
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<T *>) {
+  entries.emplace_back(path,
+                       std::vector<std::size_t>{std::size_t(ABI_KIND::POINTER),
+                                                sizeof(T *), alignof(T *)});
+  describe_layout(entries, path + "*",
+                  std::type_identity<std::remove_cv_t<T>>{});
+}
+
+// The structure entry first, then each field in declaration order. Fs is
+// deduced from the member pointers, one type per field. fields.first...
+// expands the offsets into the entry, and the comma fold describes each field
+// type left to right, so index++ numbers the paths in declaration order.
+template <typename S, typename... Fs>
+void describe_structure(AbiLayoutEntries &entries, const std::string &path,
+                        const std::pair<std::size_t, Fs S::*> &...fields) {
+  static_assert(std::is_standard_layout_v<S>);
+  entries.emplace_back(
+      path, std::vector<std::size_t>{std::size_t(ABI_KIND::STRUCTURE),
+                                     sizeof(S), alignof(S), fields.first...});
+  std::size_t index = 0;
+  (describe_layout(entries, path + "." + std::to_string(index++),
+                   std::type_identity<Fs>{}),
+   ...);
+}
+
+template <typename L, typename R>
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<PairT<L, R>>) {
+  // A macro argument cannot hold the comma of the template arguments
+  typedef PairT<L, R> S;
+  describe_structure<S>(entries, path, SAPI_ABI_FIELD(S, first_),
+                        SAPI_ABI_FIELD(S, second_));
+}
+
+template <typename T0, typename T1, typename T2>
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<TripletT<T0, T1, T2>>) {
+  typedef TripletT<T0, T1, T2> S;
+  describe_structure<S>(entries, path, SAPI_ABI_FIELD(S, first_),
+                        SAPI_ABI_FIELD(S, second_), SAPI_ABI_FIELD(S, third_));
+}
+
+template <typename T>
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<ArrayT<T>>) {
+  describe_structure<ArrayT<T>>(entries, path, SAPI_ABI_FIELD(ArrayT<T>, size_),
+                                SAPI_ABI_FIELD(ArrayT<T>, array_));
+}
+
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<NodesViewStruct>) {
+  describe_structure<NodesViewStruct>(
+      entries, path, SAPI_ABI_FIELD(NodesViewStruct, dimensions_),
+      SAPI_ABI_FIELD(NodesViewStruct, node_count_),
+      SAPI_ABI_FIELD(NodesViewStruct, indexes_),
+      SAPI_ABI_FIELD(NodesViewStruct, coordinates_));
+}
+
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<PositionViewStruct>) {
+  describe_structure<PositionViewStruct>(
+      entries, path, SAPI_ABI_FIELD(PositionViewStruct, dimensions_),
+      SAPI_ABI_FIELD(PositionViewStruct, coord_count_),
+      SAPI_ABI_FIELD(PositionViewStruct, coordinates_));
+}
+
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<ConnectionViewStruct>) {
+  describe_structure<ConnectionViewStruct>(
+      entries, path, SAPI_ABI_FIELD(ConnectionViewStruct, num_partitions_),
+      SAPI_ABI_FIELD(ConnectionViewStruct, partition_sizes_),
+      SAPI_ABI_FIELD(ConnectionViewStruct, sources_),
+      SAPI_ABI_FIELD(ConnectionViewStruct, targets_),
+      SAPI_ABI_FIELD(ConnectionViewStruct, weights_),
+      SAPI_ABI_FIELD(ConnectionViewStruct, delays_));
+}
+
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<ConnectionCountsViewStruct>) {
+  describe_structure<ConnectionCountsViewStruct>(
+      entries, path,
+      SAPI_ABI_FIELD(ConnectionCountsViewStruct, incoming_ranks_),
+      SAPI_ABI_FIELD(ConnectionCountsViewStruct, outgoing_ranks_),
+      SAPI_ABI_FIELD(ConnectionCountsViewStruct, source_ranks_),
+      SAPI_ABI_FIELD(ConnectionCountsViewStruct, incoming_counts_),
+      SAPI_ABI_FIELD(ConnectionCountsViewStruct, target_ranks_),
+      SAPI_ABI_FIELD(ConnectionCountsViewStruct, outgoing_counts_));
+}
+
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<GridViewStruct>) {
+  describe_structure<GridViewStruct>(
+      entries, path, SAPI_ABI_FIELD(GridViewStruct, dimensions_),
+      SAPI_ABI_FIELD(GridViewStruct, num_tiles_),
+      SAPI_ABI_FIELD(GridViewStruct, leaves_per_tile_),
+      SAPI_ABI_FIELD(GridViewStruct, vertices_per_tile_),
+      SAPI_ABI_FIELD(GridViewStruct, vertices_per_leaf_),
+      SAPI_ABI_FIELD(GridViewStruct, tile_indexes_),
+      SAPI_ABI_FIELD(GridViewStruct, tile_vertices_),
+      SAPI_ABI_FIELD(GridViewStruct, leaf_vertices_));
+}
+
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<GPStruct>) {
+  describe_structure<GPStruct>(
+      entries, path, SAPI_ABI_FIELD(GPStruct, grid_origin_),
+      SAPI_ABI_FIELD(GPStruct, grid_dimensions_),
+      SAPI_ABI_FIELD(GPStruct, tile_type_),
+      SAPI_ABI_FIELD(GPStruct, tile_side_lengths_),
+      SAPI_ABI_FIELD(GPStruct, tile_angular_offsets_),
+      SAPI_ABI_FIELD(GPStruct, compute_splits_),
+      SAPI_ABI_FIELD(GPStruct, num_splits_),
+      SAPI_ABI_FIELD(GPStruct, expected_total_nodes_),
+      SAPI_ABI_FIELD(GPStruct, expected_nodes_per_leaf_));
+}
+
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<MPStruct>) {
+  describe_structure<MPStruct>(entries, path,
+                               SAPI_ABI_FIELD(MPStruct, mask_blueprint_name_),
+                               SAPI_ABI_FIELD(MPStruct, mask_blueprint_params_),
+                               SAPI_ABI_FIELD(MPStruct, mask_blueprint_offset_),
+                               SAPI_ABI_FIELD(MPStruct, source_mask_name_),
+                               SAPI_ABI_FIELD(MPStruct, source_mask_origin_),
+                               SAPI_ABI_FIELD(MPStruct, source_mask_params_),
+                               SAPI_ABI_FIELD(MPStruct, source_mask_offset_),
+                               SAPI_ABI_FIELD(MPStruct, target_mask_name_),
+                               SAPI_ABI_FIELD(MPStruct, target_mask_origin_),
+                               SAPI_ABI_FIELD(MPStruct, target_mask_params_),
+                               SAPI_ABI_FIELD(MPStruct, target_mask_offset_));
+}
+
+void describe_layout(AbiLayoutEntries &entries, const std::string &path,
+                     std::type_identity<CPStruct>) {
+  describe_structure<CPStruct>(
+      entries, path, SAPI_ABI_FIELD(CPStruct, edge_wrap_),
+      SAPI_ABI_FIELD(CPStruct, only_neighborhood_),
+      SAPI_ABI_FIELD(CPStruct, allow_multiplicity_),
+      SAPI_ABI_FIELD(CPStruct, allow_self_connections_),
+      SAPI_ABI_FIELD(CPStruct, partition_connections_),
+      SAPI_ABI_FIELD(CPStruct, connection_counts_),
+      SAPI_ABI_FIELD(CPStruct, rule_),
+      SAPI_ABI_FIELD(CPStruct, weight_df_name_),
+      SAPI_ABI_FIELD(CPStruct, weight_df_params_),
+      SAPI_ABI_FIELD(CPStruct, weight_ufs_names_),
+      SAPI_ABI_FIELD(CPStruct, weight_ufs_params_),
+      SAPI_ABI_FIELD(CPStruct, delay_df_name_),
+      SAPI_ABI_FIELD(CPStruct, delay_df_params_),
+      SAPI_ABI_FIELD(CPStruct, delay_ufs_names_),
+      SAPI_ABI_FIELD(CPStruct, delay_ufs_params_),
+      SAPI_ABI_FIELD(CPStruct, prob_df_name_),
+      SAPI_ABI_FIELD(CPStruct, prob_df_params_),
+      SAPI_ABI_FIELD(CPStruct, prob_ufs_names_),
+      SAPI_ABI_FIELD(CPStruct, prob_ufs_params_));
+}
+
+#undef SAPI_ABI_FIELD
+
+template <typename T>
+void add_layout(AbiLayoutEntries &entries, const char *const name) {
+  describe_layout(entries, name, std::type_identity<T>{});
+}
+} // namespace
+
+AbiLayoutPairArray *generate_abi_layout_pair_array(GC &gc) {
+  AbiLayoutEntries entries;
+
+  // The sapi_config.h types used at the boundary
+  add_layout<vp_t>(entries, "vp_t");
+  add_layout<nodeidx_t>(entries, "nodeidx_t");
+  add_layout<largenodeidx_t>(entries, "largenodeidx_t");
+  add_layout<tileidx_t>(entries, "tileidx_t");
+  add_layout<split_t>(entries, "split_t");
+  add_layout<dim_t>(entries, "dim_t");
+  add_layout<count_t>(entries, "count_t");
+  add_layout<space_t>(entries, "space_t");
+  add_layout<conn_index_t>(entries, "conn_index_t");
+  add_layout<conn_param_t>(entries, "conn_param_t");
+  add_layout<rng_seed_t>(entries, "rng_seed_t");
+  add_layout<std::size_t>(entries, "size_t");
+  // Plain C types of the entry point arguments (distribution modes, ports)
+  add_layout<uint8_t>(entries, "uint8_t");
+  add_layout<int>(entries, "int");
+
+  // Every structure passed by value or pointer
+  add_layout<NodesViewStruct>(entries, "NodesViewStruct");
+  add_layout<PositionViewStruct>(entries, "PositionViewStruct");
+  add_layout<ConnectionViewStruct>(entries, "ConnectionViewStruct");
+  add_layout<ConnectionCountsViewStruct>(entries, "ConnectionCountsViewStruct");
+  add_layout<GridViewStruct>(entries, "GridViewStruct");
+  add_layout<OptionalIndex>(entries, "OptionalIndex");
+  add_layout<SpatialNodeSequence>(entries, "SpatialNodeSequence");
+  add_layout<NodeGenerationResult>(entries, "NodeGenerationResult");
+  add_layout<NodeInsertionResult>(entries, "NodeInsertionResult");
+  add_layout<CharArray>(entries, "CharArray");
+  add_layout<SpaceTArray>(entries, "SpaceTArray");
+  add_layout<TileIdxArray>(entries, "TileIdxArray");
+  add_layout<SizeTArray>(entries, "SizeTArray");
+  add_layout<NestedCharArray>(entries, "NestedCharArray");
+  add_layout<NestedSpaceTArray>(entries, "NestedSpaceTArray");
+  add_layout<NestedTileIdxArray>(entries, "NestedTileIdxArray");
+  add_layout<TiledNodeSequencePairArray>(entries, "TiledNodeSequencePairArray");
+  add_layout<RankTimerDataPairArray>(entries, "RankTimerDataPairArray");
+  add_layout<ThreadTimerDataPairArray>(entries, "ThreadTimerDataPairArray");
+  add_layout<RecordedTimesArrayPair>(entries, "RecordedTimesArrayPair");
+  add_layout<ConnectionViewPairArray>(entries, "ConnectionViewPairArray");
+  add_layout<RemoteConnectionViewPair>(entries, "RemoteConnectionViewPair");
+  add_layout<ParameterNamesPairArray>(entries, "ParameterNamesPairArray");
+  add_layout<AbiLayoutPairArray>(entries, "AbiLayoutPairArray");
+  add_layout<GPStruct>(entries, "GPStruct");
+  add_layout<MPStruct>(entries, "MPStruct");
+  add_layout<CPStruct>(entries, "CPStruct");
+
+  const auto alpa = gc.make_collected<AbiLayoutPairArray>();
+  alpa->resize(entries.size(), gc);
+  for (std::size_t i = 0; i < entries.size(); ++i) {
+    copy_to_charray_from_string(alpa->array_[i].first_, entries[i].first, gc);
+    copy_to_array_from_collection(alpa->array_[i].second_, entries[i].second,
+                                  gc);
+  }
+  return alpa;
 }
 
 GridParameters gpstruct_to_grid_params(const GPStruct &gps) {

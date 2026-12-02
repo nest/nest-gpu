@@ -429,8 +429,7 @@ void test_parameter_names(GC &gc) {
   else
     names["random_generators"] = all_names(RNG_NAMES_64BIT);
 
-  ParameterNamesPairArray pnpa;
-  generate_param_name_pair_array(pnpa, gc);
+  const auto &pnpa = *generate_param_name_pair_array(gc);
 
   std::unordered_map<std::string, std::vector<std::string>> test;
 

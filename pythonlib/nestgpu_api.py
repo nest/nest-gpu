@@ -9,7 +9,7 @@ import platform
 import sys
 import typing
 import unicodedata
-from functools import wraps
+from functools import cache, wraps
 
 from . import ll_sapi
 
@@ -4055,6 +4055,7 @@ def ConnectDistributedFixedIndegree(
     return ret
 
 
+_nestgpu.get_abi_layout.restype = ctypes.POINTER(ll_sapi.AbiLayoutPairArray)
 _nestgpu.get_parameter_names.restype = ctypes.POINTER(ll_sapi.ParameterNamesPairArray)
 _nestgpu.free_gc.restype = ctypes.c_bool
 _nestgpu.free_view_gc.restype = ctypes.c_bool
@@ -4084,20 +4085,14 @@ _nestgpu.generate_nodes_in_grid.argtypes = (
     ctypes.c_uint8,
     ctypes.c_uint8,
 )
-_nestgpu.generate_nodes_in_grid.restype = ll_sapi.pair_template(
-    ctypes.c_bool, ll_sapi.SpatialNodeSequence
-)
+_nestgpu.generate_nodes_in_grid.restype = ll_sapi.NodeGenerationResult
 
 _nestgpu.insert_positions_in_grid.argtypes = (
     ctypes.POINTER(ll_sapi.CharArray),
     ctypes.POINTER(ll_sapi.PositionViewStruct),
     ctypes.c_int,
 )
-_nestgpu.insert_positions_in_grid.restype = ll_sapi.triplet_template(
-    ctypes.c_bool,
-    ll_sapi.SpatialNodeSequence,
-    ctypes.POINTER(ll_sapi.PositionViewStruct),
-)
+_nestgpu.insert_positions_in_grid.restype = ll_sapi.NodeInsertionResult
 
 _nestgpu.compute_spatial_connections.argtypes = (
     ctypes.c_size_t,
@@ -4136,23 +4131,60 @@ _nestgpu.clear_spatial_connections.argtypes = (ctypes.c_size_t,)
 _nestgpu.clear_spatial_connections.restype = ctypes.c_bool
 
 
+# A stale ctypes mirror would read wrong bytes. The check runs once, at the
+# first spatial call, so a mismatch does not block the rest of the simulator.
+@cache
+def _check_abi_layout() -> None:
+    ret = _nestgpu.get_abi_layout()
+    if GetErrorCode() != 0:
+        raise ValueError(GetErrorMessage())
+    try:
+        ll_sapi.check_abi_layout(ll_sapi.safe_ptr_deref(ret))
+    finally:
+        _free_gc()
+
+
+def _spatial_call(function):
+    @wraps(function)
+    def checked(*args, **kwargs):
+        _check_abi_layout()
+        return function(*args, **kwargs)
+
+    return checked
+
+
+@_spatial_call
 def get_parameter_names() -> typing.Dict[str, typing.List[str]]:
     ret = _nestgpu.get_parameter_names()
     if GetErrorCode() != 0:
         raise ValueError(GetErrorMessage())
-    return ll_sapi.parameter_name_pair_array_to_dict(ll_sapi.safe_ptr_deref(ret))
+    try:
+        return ll_sapi.parameter_name_pair_array_to_dict(ll_sapi.safe_ptr_deref(ret))
+    finally:
+        free_gc()
 
 
-_PARAMS = get_parameter_names()
+# One dict shared by every spatial call: read it, never change it
+@cache
+def _parameter_names() -> typing.Dict[str, typing.List[str]]:
+    return get_parameter_names()
 
 
-def free_gc() -> None:
+# Undecorated, for _check_abi_layout: the decorated free_gc would run the
+# check again before its result is cached
+def _free_gc() -> None:
     ret = _nestgpu.free_gc()
     if GetErrorCode() != 0:
         raise ValueError(GetErrorMessage())
     ll_sapi.check_bool(ret)
 
 
+@_spatial_call
+def free_gc() -> None:
+    _free_gc()
+
+
+@_spatial_call
 def free_view_gc() -> None:
     ret = _nestgpu.free_view_gc()
     if GetErrorCode() != 0:
@@ -4160,6 +4192,7 @@ def free_view_gc() -> None:
     ll_sapi.check_bool(ret)
 
 
+@_spatial_call
 def get_rank() -> int:
     ret = _nestgpu.get_rank()
     if GetErrorCode() != 0:
@@ -4167,6 +4200,7 @@ def get_rank() -> int:
     return ll_sapi.check_optional(ret)
 
 
+@_spatial_call
 def get_num_processes() -> int:
     ret = _nestgpu.get_num_processes()
     if GetErrorCode() != 0:
@@ -4174,6 +4208,7 @@ def get_num_processes() -> int:
     return ll_sapi.check_optional(ret)
 
 
+@_spatial_call
 def get_num_threads() -> int:
     ret = _nestgpu.get_num_threads()
     if GetErrorCode() != 0:
@@ -4181,6 +4216,7 @@ def get_num_threads() -> int:
     return ll_sapi.check_optional(ret)
 
 
+@_spatial_call
 def set_num_threads(num_threads: int) -> None:
     if not (0 < num_threads < (1 << 32)):
         raise ValueError("Invalid num threads")
@@ -4190,6 +4226,7 @@ def set_num_threads(num_threads: int) -> None:
     ll_sapi.check_bool(ret)
 
 
+@_spatial_call
 def get_rng_seed() -> int:
     ret = _nestgpu.get_rng_seed()
     if GetErrorCode() != 0:
@@ -4197,6 +4234,7 @@ def get_rng_seed() -> int:
     return ll_sapi.check_optional(ret)
 
 
+@_spatial_call
 def set_rng_seed(seed: int) -> None:
     if not (0 < seed < (1 << 32)):
         raise ValueError("Invalid seed")
@@ -4206,6 +4244,7 @@ def set_rng_seed(seed: int) -> None:
     ll_sapi.check_bool(ret)
 
 
+@_spatial_call
 def get_rng_type() -> str:
     ret = _nestgpu.get_rng_type()
     if GetErrorCode() != 0:
@@ -4215,8 +4254,9 @@ def get_rng_type() -> str:
     return ret
 
 
+@_spatial_call
 def set_rng_type(rng_type: str) -> None:
-    ll_sapi.test_param("rng_type", rng_type, "random_generators", _PARAMS)
+    ll_sapi.test_param("rng_type", rng_type, "random_generators", _parameter_names())
     carr = ll_sapi.str_to_carr(rng_type)
     ret = _nestgpu.set_rng_type(ctypes.byref(carr))
     if GetErrorCode() != 0:
@@ -4224,6 +4264,7 @@ def set_rng_type(rng_type: str) -> None:
     ll_sapi.check_bool(ret)
 
 
+@_spatial_call
 def generate_tile_grid(
     grid_params: dict,
     rank_tile_ownership: str | typing.Sequence[typing.Set[int]] = "unique",
@@ -4244,7 +4285,7 @@ def generate_tile_grid(
             "expected_total_nodes": expected_total_nodes,
             "expected_nodes_per_leaf": expected_nodes_per_leaf,
         },
-        _PARAMS,
+        _parameter_names(),
     )
     rank_tile_ownership = ll_sapi.check_rank_tile_ownership(
         rank_tile_ownership, grid_params["grid_dimensions"], get_num_processes()
@@ -4258,6 +4299,7 @@ def generate_tile_grid(
     ll_sapi.check_bool(ret)
 
 
+@_spatial_call
 def generate_nodes_in_grid(
     model_name: str,
     num_nodes: int = 1,
@@ -4283,8 +4325,8 @@ def generate_nodes_in_grid(
         ll_sapi.lnix_t(num_nodes),
         ctypes.byref(tiles_arr),
         ctypes.c_int(num_ports),
-        ll_sapi.parse_distribution_mode(grid_distribution_mode, _PARAMS),
-        ll_sapi.parse_distribution_mode(tile_distribution_mode, _PARAMS),
+        ll_sapi.parse_distribution_mode(grid_distribution_mode, _parameter_names()),
+        ll_sapi.parse_distribution_mode(tile_distribution_mode, _parameter_names()),
     )
     if GetErrorCode() != 0:
         raise ValueError(GetErrorMessage())
@@ -4304,6 +4346,7 @@ def generate_nodes_in_grid(
     )
 
 
+@_spatial_call
 def insert_positions_in_grid(
     model_name: str,
     positions: typing.Sequence[typing.Sequence[float]],
@@ -4345,6 +4388,7 @@ def insert_positions_in_grid(
     return sp_ns, leftovers
 
 
+@_spatial_call
 def compute_spatial_connections(
     sp_ns_source: ll_sapi.SpatialNodeSeq,
     sp_ns_target: ll_sapi.SpatialNodeSeq,
@@ -4364,9 +4408,9 @@ def compute_spatial_connections(
                     "Only receptor port or synapse group parameters are possible SynSpec arguments for spatial connections"
                 )
     mps = ll_sapi.MPStruct()
-    mps.from_dict(mask_params, _PARAMS)
+    mps.from_dict(mask_params, _parameter_names())
     cps = ll_sapi.CPStruct()
-    cps.from_dict(conn_params, _PARAMS)
+    cps.from_dict(conn_params, _parameter_names())
     ret = _nestgpu.compute_spatial_connections(
         ctypes.c_size_t(sp_ns_source.spatial_index),
         ctypes.c_size_t(sp_ns_target.spatial_index),
@@ -4378,6 +4422,7 @@ def compute_spatial_connections(
     return ll_sapi.check_optional(ret)
 
 
+@_spatial_call
 def get_node_positions(
     sp_node_seq: ll_sapi.SpatialNodeSeq | None = None, mask_params: dict | None = None
 ) -> typing.Tuple[
@@ -4390,7 +4435,7 @@ def get_node_positions(
         c_opt.second_ = sp_node_seq.spatial_index
     mps = ll_sapi.MPStruct()
     if mask_params is not None:
-        mps.from_dict(mask_params, _PARAMS)
+        mps.from_dict(mask_params, _parameter_names())
     ret = _nestgpu.view_node_positions(c_opt, ctypes.byref(mps))
     res = ll_sapi.safe_ptr_deref(ret).to_tuple()
     free_gc()
@@ -4398,6 +4443,7 @@ def get_node_positions(
     return res
 
 
+@_spatial_call
 def view_node_positions(
     sp_node_seq: ll_sapi.SpatialNodeSeq | None = None, mask_params: dict | None = None
 ) -> tuple:
@@ -4407,13 +4453,14 @@ def view_node_positions(
         c_opt.second_ = sp_node_seq.spatial_index
     mps = ll_sapi.MPStruct()
     if mask_params is not None:
-        mps.from_dict(mask_params, _PARAMS)
+        mps.from_dict(mask_params, _parameter_names())
     ret = _nestgpu.view_node_positions(c_opt, ctypes.byref(mps))
     res = ll_sapi.safe_ptr_deref(ret).to_np_data()
     free_gc()
     return res
 
 
+@_spatial_call
 def get_spatial_connections(
     conn_index: int,
 ) -> typing.Tuple[
@@ -4456,6 +4503,7 @@ def get_spatial_connections(
     return res
 
 
+@_spatial_call
 def view_spatial_connections(
     conn_index: int,
 ) -> typing.Tuple[
@@ -4478,6 +4526,7 @@ def view_spatial_connections(
     return res
 
 
+@_spatial_call
 def get_connection_counts(
     conn_index: int,
 ) -> typing.Tuple[
@@ -4497,6 +4546,7 @@ def get_connection_counts(
     return pair
 
 
+@_spatial_call
 def view_connection_counts(
     conn_index: int,
 ) -> typing.Tuple[
@@ -4515,6 +4565,7 @@ def view_connection_counts(
     return pair
 
 
+@_spatial_call
 def get_grid_vertices() -> typing.Tuple[
     typing.List[int],
     typing.List[typing.List[typing.List[float]]],
@@ -4529,6 +4580,7 @@ def get_grid_vertices() -> typing.Tuple[
     return gv
 
 
+@_spatial_call
 def view_grid_vertices() -> tuple:
     ret = _nestgpu.view_grid_vertices()
     if GetErrorCode() != 0:
@@ -4538,6 +4590,7 @@ def view_grid_vertices() -> tuple:
     return gv
 
 
+@_spatial_call
 def get_distributed_node_sequences(
     sp_node_seq: ll_sapi.SpatialNodeSeq,
 ) -> typing.Dict[int, typing.Dict[int, typing.Tuple[int, int]]]:
@@ -4551,6 +4604,7 @@ def get_distributed_node_sequences(
     return dtns
 
 
+@_spatial_call
 def get_timer_data() -> typing.Dict[str, float | typing.List[float]]:
     ret = _nestgpu.get_timer_data()
     if GetErrorCode() != 0:
@@ -4562,6 +4616,7 @@ def get_timer_data() -> typing.Dict[str, float | typing.List[float]]:
     return td
 
 
+@_spatial_call
 def clear_spatial_connections(conn_index: int) -> None:
     if conn_index < 0:
         raise ValueError("Invalid connection index")

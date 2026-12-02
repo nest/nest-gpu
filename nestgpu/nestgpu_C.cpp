@@ -1728,6 +1728,12 @@ sapi::ParameterNamesPairArray *get_parameter_names() {
   return nullptr;
 }
 
+sapi::AbiLayoutPairArray *get_abi_layout() {
+  BEGIN_ERR_PROP { return capi.get_abi_layout(); }
+  END_ERR_PROP
+  return nullptr;
+}
+
 bool free_gc() {
   BEGIN_ERR_PROP {
     capi.free_gc();
