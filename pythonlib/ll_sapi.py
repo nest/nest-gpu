@@ -1084,7 +1084,7 @@ def test_param(
     name: str,
     value: typing.Any,
     test: str | typing.Callable[[typing.Any], bool],
-    param_names: typing.Mapping[str, typing.Sequence[str]],
+    param_names: typing.Mapping[str, typing.Sequence[str]] | None = None,
     nested: bool = False,
 ) -> None:
     """Raise ValueError naming the parameter if value fails test: a callable,
