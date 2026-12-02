@@ -4,15 +4,22 @@
 
 CTypes conversion bindings test for Spatial API.
 
+Runs without pytest: python test_ctypes_converters.py (exit 0 = all passed).
+
 Authors: JoseJVS.
 
 """
 
 import ctypes
-
+import sys
 from functools import reduce
+from traceback import print_exc
 
-from sapi import ll_sapi
+import nestgpu
+from nestgpu import ll_sapi
+
+# Registry names from the library, which the struct converters validate against
+PARAMS = nestgpu.get_parameter_names()
 
 
 def test_array_conversion():
@@ -67,7 +74,7 @@ def test_mpstruct():
     }
 
     mps = ll_sapi.MPStruct()
-    mps.from_dict(d, ll_sapi._PARAMS)
+    mps.from_dict(d, PARAMS)
     assert mps.to_dict() == d and len(d) == len(ll_sapi._MPS_FIELDS)
 
 
@@ -90,7 +97,7 @@ def test_cpstruct():
     }
 
     cps = ll_sapi.CPStruct()
-    cps.from_dict(d, ll_sapi._PARAMS)
+    cps.from_dict(d, PARAMS)
     nd = cps.to_dict()
     assert len(nd) > len(d) and len(nd) == len(ll_sapi._CPS_FIELDS)
     for k, v in d.items():
@@ -272,7 +279,7 @@ def test_gpstruct():
     }
 
     gps = ll_sapi.GPStruct()
-    gps.from_dict(d, ll_sapi._PARAMS)
+    gps.from_dict(d, PARAMS)
     nd = gps.to_dict()
 
     assert d == nd and len(d) == len(ll_sapi._GPS_FIELDS)
@@ -293,3 +300,31 @@ def test_positions_view():
     c_pos = ll_sapi.PositionViewStruct()
     c_pos.from_tuple(pos)
     assert c_pos.to_tuple() == pos
+
+
+def main() -> int:
+    tests = [
+        (name, test)
+        for name, test in globals().items()
+        if name.startswith("test_") and callable(test)
+    ]
+    if not tests:
+        print("No converter tests found", file=sys.stderr)
+        return 1
+    failed = []
+    for name, test in tests:
+        try:
+            test()
+        except Exception:
+            print(f"FAIL {name}", file=sys.stderr)
+            print_exc()
+            failed.append(name)
+    print(
+        f"{len(tests) - len(failed)}/{len(tests)} converter tests passed",
+        file=sys.stderr,
+    )
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
