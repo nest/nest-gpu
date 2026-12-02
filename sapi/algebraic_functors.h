@@ -81,7 +81,7 @@ inline space_t UnaryFunctor::operator()(const space_t x) const {
   }
 
   default:
-    assert(false && "Invalid unary function name");
+    assert(false && "Invalid unary function");
     return x;
   }
 }
@@ -153,7 +153,7 @@ DisplacementFunctor::operator()(const Displacement<CoordT> &d) const {
     return std::fabs(d.displacement_.component(2));
 
   default:
-    assert(false && "Invalid displacement function name");
+    assert(false && "Invalid displacement function");
     return 0;
   }
 }

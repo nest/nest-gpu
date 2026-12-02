@@ -473,7 +473,7 @@ generate_connections(AnyRNG &rng, ProceduralConnectivityBlocks &proc_block,
   }
 
   default:
-    assert(false && "Invalid connection method");
+    assert(false && "Invalid connection rule");
     return 0;
   }
 }

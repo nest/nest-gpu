@@ -588,9 +588,15 @@ CircumscribedRadius<CoordT> smallest_enclosing_ball(const PointRange &points) {
         center = circumscribed_center(s[0], s[1], s[2]);
         break;
 
-      default:
+      case 4:
         if constexpr (CoordT::D == 3)
           center = circumscribed_center(s[0], s[1], s[2], s[3]);
+        else
+          assert(false && "A 2D ball is circumscribed by at most three points");
+        break;
+
+      default:
+        assert(false && "A ball is circumscribed by at most D + 1 points");
         break;
       }
 

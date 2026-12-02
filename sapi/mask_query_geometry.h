@@ -339,7 +339,7 @@ inline CoordT mask_support(const Mask<CoordT> &mask, const CoordT &direction) {
     return mask.anchor_ + simplex_mask_support(mask, direction);
 
   default:
-    assert(false && "Invalid mask shape");
+    assert(false && "Mask shape has no support function");
     return mask.anchor_;
   }
 }

@@ -246,7 +246,12 @@ Mask<CoordT>::get_overlapping_leaf_sub_tiles(const Tile<CoordT> &tile) const {
       break;
     }
 
+    // No overlap: the tile is skipped
+    case OVERLAP_LEVEL::NONE:
+      break;
+
     default:
+      assert(false && "Invalid overlap level");
       break;
     }
 

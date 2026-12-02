@@ -269,7 +269,7 @@ distribute_node_counts_in_grid(
       break;
     }
 
-    default: {
+    case DISTRIBUTION_MODE::BALANCED: {
       if (large_distribution)
         node_counts_per_tile =
             uniform_distribute_node_counts<largenodeidx_t, true, true>(
@@ -284,6 +284,10 @@ distribute_node_counts_in_grid(
 
       break;
     }
+
+    default:
+      assert(false && "Invalid distribution mode");
+      break;
     }
 
     assert(tile_set.has_value()
@@ -485,12 +489,16 @@ void distribute_node_counts_in_tiles(
     break;
   }
 
-  default: {
+  case DISTRIBUTION_MODE::BALANCED: {
     distribute_node_counts_in_tiles<CoordT, false, true>(
         grid_node_col, node_seq_per_tile, tile_grid, rng_manager);
 
     break;
   }
+
+  default:
+    assert(false && "Invalid distribution mode");
+    break;
   }
 
   rng_manager.update_rank_paired_seed(

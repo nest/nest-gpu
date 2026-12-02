@@ -25,7 +25,6 @@
 
 #include <cassert>
 #include <cmath>
-#include <stdexcept>
 #include <type_traits>
 #include <vector>
 
@@ -63,7 +62,7 @@ inline void initialize_mask_helpers(Mask<CoordT> &mask,
       break;
 
     default:
-      throw std::invalid_argument("Invalid mask shape");
+      assert(false && "Invalid mask shape");
     }
   } else {
     switch (mask.shape_) {
@@ -88,7 +87,7 @@ inline void initialize_mask_helpers(Mask<CoordT> &mask,
       break;
 
     default:
-      throw std::invalid_argument("Invalid mask shape");
+      assert(false && "Invalid mask shape");
     }
   }
 }

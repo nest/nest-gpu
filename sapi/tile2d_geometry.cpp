@@ -620,7 +620,8 @@ split_t compute_minimal_splits_2D(const double expected_total_nodes,
         0.));
 
   default:
-    throw std::invalid_argument("Invalid tile shape");
+    assert(false && "Invalid tile shape");
+    return 0;
   }
 }
 
