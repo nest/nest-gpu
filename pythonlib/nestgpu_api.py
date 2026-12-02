@@ -9,6 +9,7 @@ import platform
 import sys
 import typing
 import unicodedata
+import warnings
 from functools import cache, partial, wraps
 
 from . import ll_sapi
@@ -4056,6 +4057,8 @@ def ConnectDistributedFixedIndegree(
 
 
 _nestgpu.get_abi_layout.restype = ctypes.POINTER(ll_sapi.AbiLayoutPairArray)
+_nestgpu.centered_grid_origin.argtypes = (ctypes.POINTER(ll_sapi.GPStruct),)
+_nestgpu.centered_grid_origin.restype = ctypes.POINTER(ll_sapi.SpaceTArray)
 _nestgpu.get_parameter_names.restype = ctypes.POINTER(ll_sapi.ParameterNamesPairArray)
 _nestgpu.free_gc.restype = ctypes.c_bool
 _nestgpu.free_view_gc.restype = ctypes.c_bool
@@ -4272,6 +4275,72 @@ def set_rng_type(rng_type: str) -> None:
     ret = _nestgpu.set_rng_type(ctypes.byref(carr))
     _check_error()
     ll_sapi.check_bool(ret)
+
+
+# Tiles elongated beyond this aspect ratio raise a warning (6 tiles, 3 x 2,
+# stay below; 7 tiles, 7 x 1, do not)
+_CENTERED_TILE_ASPECT_LIMIT = 2
+
+
+@_spatial_call
+def centered_grid_params(
+    num_tiles: int,
+    dimensions: int,
+    extent: float,
+    angles: typing.Sequence[float] | None = None,
+    tile_type: str | None = None,
+) -> dict:
+    """grid_params for generate_tile_grid: num_tiles rectangle (2D) or box
+    (3D) tiles covering a square or cube of area or volume extent, centered on
+    the origin and turned by angles (degrees, clockwise; 3D: about z, y, x).
+    The grid dimensions are the most balanced factors of num_tiles, largest
+    along x; each tile spans the square's or cube's side divided by its axis'
+    factor. Call it before generate_tile_grid and adjust the result if needed,
+    e.g. num_tiles = get_num_processes() for one tile per rank. Warns when the
+    factors are unbalanced (e.g. a prime num_tiles), which elongates tiles."""
+    validate = ll_sapi.validate_param
+    validate(
+        "num_tiles",
+        num_tiles,
+        partial(ll_sapi.is_integer, ctype=ll_sapi.tix_t, minimum=1),
+    )
+    validate(
+        "dimensions",
+        dimensions,
+        lambda d: ll_sapi.is_integer(d, ll_sapi.dim_t) and d in (2, 3),
+    )
+    validate("extent", extent, lambda e: ll_sapi.is_real(e) and 0 < e < float("inf"))
+    supported_type = "rectangle" if dimensions == 2 else "box"
+    if tile_type is not None and tile_type != supported_type:
+        raise ValueError(
+            f"Invalid value {tile_type!r} for parameter tile_type: centered "
+            "grids support rectangle (2D) and box (3D) tiles"
+        )
+    grid_dimensions = ll_sapi.balanced_factors(num_tiles, dimensions)
+    # The tiles' longest over shortest side; elongated tiles have large
+    # enclosing disks for their area, which widens the tile overlap tests
+    aspect = grid_dimensions[0] / grid_dimensions[-1]
+    if _CENTERED_TILE_ASPECT_LIMIT < aspect:
+        warnings.warn(
+            f"{num_tiles} tiles give a {' x '.join(map(str, grid_dimensions))} "
+            f"grid of elongated tiles (aspect {aspect:g}); a tile count with "
+            "more balanced factors gives more even tiles",
+            stacklevel=3,
+        )
+    side = extent ** (1 / dimensions)
+    grid_params = {
+        "grid_origin": [0.0] * dimensions,
+        "grid_dimensions": grid_dimensions,
+        "tile_type": supported_type,
+        "tile_side_lengths": [side / n for n in grid_dimensions],
+        "tile_angular_offsets": list(angles) if angles is not None else [],
+    }
+    gps = ll_sapi.GPStruct()
+    gps.from_dict(grid_params, _parameter_names())
+    grid_params["grid_origin"] = _read_result(
+        _nestgpu.centered_grid_origin(ctypes.byref(gps)), ll_sapi.num_arr_to_num_seq
+    )
+    return grid_params
 
 
 # Set by generate_tile_grid from its arguments

@@ -1734,6 +1734,12 @@ sapi::AbiLayoutPairArray *get_abi_layout() {
   return nullptr;
 }
 
+sapi::SpaceTArray *centered_grid_origin(const sapi::GPStruct &grid_parameters) {
+  BEGIN_ERR_PROP { return capi.centered_grid_origin(grid_parameters); }
+  END_ERR_PROP
+  return nullptr;
+}
+
 bool free_gc() {
   BEGIN_ERR_PROP {
     capi.free_gc();

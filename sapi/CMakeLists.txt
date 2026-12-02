@@ -31,6 +31,7 @@ timer_manager.h
 connection_containers.h
 creator_registry.h
 c_api.cpp
+grid_centering.h
 mask_geometry.h
 comparisons.h
 bounding_box.h

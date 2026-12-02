@@ -422,6 +422,8 @@ sapi::ParameterNamesPairArray *get_parameter_names();
 
 sapi::AbiLayoutPairArray *get_abi_layout();
 
+sapi::SpaceTArray *centered_grid_origin(const sapi::GPStruct &grid_parameters);
+
 bool free_gc();
 
 bool free_view_gc();

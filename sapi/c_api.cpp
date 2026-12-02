@@ -24,6 +24,7 @@
 
 #include "api_converters.h"
 #include "c_api.h"
+#include "grid_centering.h"
 #include "spatial_manager.h"
 
 namespace sapi {
@@ -49,6 +50,22 @@ ParameterNamesPairArray *CAPI::get_parameter_names() {
 
 AbiLayoutPairArray *CAPI::get_abi_layout() {
   return generate_abi_layout_pair_array(gc_);
+}
+
+SpaceTArray *CAPI::centered_grid_origin(const GPStruct &grid_parameters) {
+  const auto params = gpstruct_to_grid_params(grid_parameters);
+  switch (params.grid_dimensions_.size()) {
+  case 2:
+    return collection_to_array(sapi::centered_grid_origin<Coord2D>(params),
+                               gc_);
+
+  case 3:
+    return collection_to_array(sapi::centered_grid_origin<Coord3D>(params),
+                               gc_);
+
+  default:
+    throw std::invalid_argument("Invalid grid dimensions");
+  }
 }
 
 void CAPI::reset() {

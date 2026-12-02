@@ -24,6 +24,8 @@
 #define GF_COLLECTION_H
 
 #include <algorithm>
+#include <cassert>
+#include <stdexcept>
 #include <utility>
 
 #include "grid_functors.h"
@@ -99,6 +101,32 @@ inline CoordT GFCollection<CoordT>::shift_origin(
 template <Coordinate CoordT>
 inline WrapGeometry<CoordT> GFCollection<CoordT>::wrap_geometry() const {
   return soc_.wrap_geometry(grid_dimensions_);
+}
+
+// The grid origin (the center of tile 0) that centers the grid on 0, from a
+// collection built with its origin at 0. Rectangle and box tile centers are
+// linear in the grid position, so the grid's center lies halfway to the center
+// of the far corner tile (with the grid's rotation); halving is exact. Other
+// shapes stagger their rows or pair their tiles, so their center differs.
+template <Coordinate CoordT>
+CoordT centered_origin(const GFCollection<CoordT> &gfc) {
+  assert(gfc.grid_origin_ == CoordT{});
+  switch (gfc.soc_.shape_) {
+  case TILE_SHAPE::RECTANGLE:
+  case TILE_SHAPE::BOX:
+    break;
+
+  default:
+    throw std::invalid_argument(
+        "Centered grids are available for rectangle and box tiles only");
+  }
+
+  GridPosition<CoordT> far_corner{};
+  std::ranges::transform(gfc.grid_dimensions_, far_corner.begin(),
+                         [](const tileidx_t d) { return d - 1; });
+  GridPositionParity<CoordT> parity{};
+  std::ranges::transform(far_corner, parity.begin(), evenTix);
+  return gfc.shift_origin(far_corner, parity) * space_t(-0.5);
 }
 
 template <Coordinate CoordT>

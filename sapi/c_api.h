@@ -47,6 +47,9 @@ struct CAPI {
   ParameterNamesPairArray *get_parameter_names();
   AbiLayoutPairArray *get_abi_layout();
 
+  // The origin that centers a rectangle or box grid on 0
+  SpaceTArray *centered_grid_origin(const GPStruct &grid_parameters);
+
   void reset();
   void free_gc();
   void free_view_gc();

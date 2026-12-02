@@ -1517,32 +1517,66 @@ def parse_distribution_mode(
     )
 
 
-def simple_prime_factorization(n: int) -> typing.Generator[int, None, None]:
-    if n < 1:
-        raise ValueError("Cannot factorize negative or null values")
-
-    while n % 2 == 0:
-        yield 2
-        n //= 2
-
-    d = 3
-    while d * d <= n:
-        while n % d == 0:
-            yield d
-            n //= d
-        d += 2
-
+def prime_factors(n: int) -> collections.Counter:
+    """The prime factorization of n >= 1 (validated by the caller) as prime ->
+    multiplicity"""
+    factors: collections.Counter = collections.Counter()
+    divisor = 2
+    while divisor * divisor <= n:
+        while n % divisor == 0:
+            factors[divisor] += 1
+            n //= divisor
+        divisor += 1 if divisor == 2 else 2
     if n > 1:
-        yield n
-
-
-def largest_m_factors(n: int, m: int) -> typing.Sequence[int]:
-    if m < 1:
-        raise ValueError("Invalid factor count")
-    factors = [1] * m
-    for i, f in enumerate(simple_prime_factorization(n)):
-        factors[i % m] *= f
+        factors[n] += 1
     return factors
+
+
+def divisors_with_factors(
+    factors: collections.Counter,
+) -> typing.List[typing.Tuple[int, collections.Counter]]:
+    """Every divisor of the number with prime factors factors, ascending, each
+    with its own prime factors"""
+    divisors = [(1, collections.Counter())]
+    for prime, multiplicity in factors.items():
+        divisors = [
+            (divisor * prime**power, used + collections.Counter({prime: power}))
+            for divisor, used in divisors
+            for power in range(multiplicity + 1)
+        ]
+    return sorted(divisors, key=lambda pair: pair[0])
+
+
+def balanced_factorization(
+    n: int, factors: collections.Counter, m: int
+) -> typing.List[int]:
+    """balanced_factors of n, given its prime factors"""
+    if m == 1:
+        return [n]
+    if n == 1:
+        return [1] * m
+    # The largest factor is at least the m-th root of n; the first that leaves
+    # a balanced remainder no larger than itself is the smallest possible
+    for largest, used in divisors_with_factors(factors):
+        if largest**m < n:
+            continue
+        rest = balanced_factorization(n // largest, factors - used, m - 1)
+        if rest[0] <= largest:
+            return [largest, *rest]
+    raise AssertionError("n itself is always a valid largest factor")
+
+
+def balanced_factors(n: int, m: int) -> typing.List[int]:
+    """The m factors of n, descending, as equal as possible: the smallest
+    possible largest factor, then the smallest second, and so on (60 in 3:
+    [5, 4, 3]). Padded with 1s when n has too few prime factors (7 in 2:
+    [7, 1]). Grid dimensions for a number of tiles: see centered_grid_params."""
+    if not all(
+        isinstance(v, numbers.Integral) and not is_bool(v) and 0 < v for v in (n, m)
+    ):
+        raise ValueError(f"Cannot split {n!r} into {m!r} factors")
+    n, m = int(n), int(m)
+    return balanced_factorization(n, prime_factors(n), m)
 
 
 def check_rank_tile_ownership(

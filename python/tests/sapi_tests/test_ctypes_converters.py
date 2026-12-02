@@ -289,8 +289,9 @@ def test_factorization():
     for base in range(0, 64, 3):
         for num_factors in range(1, 10):
             product = (1 << base) + 1
-            factors = ll_sapi.largest_m_factors(product, num_factors)
+            factors = ll_sapi.balanced_factors(product, num_factors)
             assert len(factors) == num_factors and all(0 < i for i in factors)
+            assert factors == sorted(factors, reverse=True)
             assert reduce(lambda x, y: x * y, factors, 1) == product
 
 
