@@ -25,6 +25,7 @@
 
 #include <cassert>
 #include <deque>
+#include <utility>
 
 #include "coordinate_geometry.h"
 #include "sapi_forward_declarations.h"
@@ -132,20 +133,18 @@ inline Tile<CoordT> &Tile<CoordT>::operator=(Tile &&t) noexcept {
   index_ = t.index_;
   c_radius_ = t.c_radius_;
 
-  vertices_.swap(t.vertices_);
+  vertices_ = t.vertices_;
   t.vertices_.clear();
 
-  helper_vectors_.swap(t.helper_vectors_);
+  helper_vectors_ = t.helper_vectors_;
   t.helper_vectors_.clear();
 
-  helper_scalars_.swap(t.helper_scalars_);
+  helper_scalars_ = t.helper_scalars_;
   t.helper_scalars_.clear();
 
-  sub_tiles_.swap(t.sub_tiles_);
-  t.sub_tiles_.clear();
+  sub_tiles_ = std::move(t.sub_tiles_);
 
-  leaf_tiles_.swap(t.leaf_tiles_);
-  t.leaf_tiles_.clear();
+  leaf_tiles_ = std::move(t.leaf_tiles_);
   if (!leaf_tiles_.empty() && leaf_tiles_.front() == &t)
     leaf_tiles_.front() = this;
 

@@ -25,6 +25,7 @@
 
 #include <cassert>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 #include "coordinates.h"
@@ -95,8 +96,7 @@ BoundingBox<CoordT>::operator=(BoundingBox &&bb) noexcept {
   minmax_bounds_.first = bb.minmax_bounds_.first;
   minmax_bounds_.second = bb.minmax_bounds_.second;
 
-  inner_boxes_.swap(bb.inner_boxes_);
-  bb.inner_boxes_.clear();
+  inner_boxes_ = std::move(bb.inner_boxes_);
 
   return *this;
 }

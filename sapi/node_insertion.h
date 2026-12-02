@@ -140,8 +140,6 @@ void aggregate_tiled_node_count_by_rank(
 
     coords.clear();
   }
-
-  global_tiled_coord_map.clear();
 }
 
 template <Coordinate CoordT>
@@ -257,8 +255,6 @@ void insert_node_positions_in_leafs(std::deque<CoordT> &coords,
     st_coords.clear();
   }
   assert((st_node_index - node_sequence.first) == node_sequence.second);
-
-  sub_tile_coord_map.clear();
 }
 
 template <Coordinate CoordT>

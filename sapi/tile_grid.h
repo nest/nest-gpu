@@ -149,8 +149,7 @@ TileGrid<CoordT> &TileGrid<CoordT>::operator=(TileGrid &&tg) noexcept {
 
   bounding_box_ = std::move(tg.bounding_box_);
 
-  positions_.swap(tg.positions_);
-  tg.positions_.clear();
+  positions_ = std::move(tg.positions_);
 
   return *this;
 }

@@ -457,7 +457,6 @@ SpatialManager<CoordT>::insert_positions_in_grid(
   auto lt_it = leftovers.begin();
   for (const auto &coord : coords)
     coord.copy_to_vec(lt_it);
-  coords.clear();
 
   return std::make_pair(std::move(node_counts_per_rank), std::move(leftovers));
 }

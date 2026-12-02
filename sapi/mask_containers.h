@@ -24,6 +24,7 @@
 #define MASK_CONTAINERS_H
 
 #include <forward_list>
+#include <utility>
 
 #include "comparisons.h"
 #include "node_containers.h"
@@ -80,8 +81,7 @@ TilePairInfo<CoordT>::operator=(TilePairInfo &&tpi) noexcept {
   image_displacements_ = tpi.image_displacements_;
   tpi.image_displacements_ = nullptr;
 
-  aggregated_leaf_pairs_.swap(tpi.aggregated_leaf_pairs_);
-  tpi.aggregated_leaf_pairs_.clear();
+  aggregated_leaf_pairs_ = std::move(tpi.aggregated_leaf_pairs_);
 
   return *this;
 }
@@ -128,8 +128,7 @@ TileSetInfo<CoordT>::operator=(TileSetInfo &&tsi) noexcept {
   total_node_count_ = tsi.total_node_count_;
   tsi.total_node_count_ = 0;
 
-  tile_pairings_.swap(tsi.tile_pairings_);
-  tsi.tile_pairings_.clear();
+  tile_pairings_ = std::move(tsi.tile_pairings_);
 
   return *this;
 }
@@ -189,11 +188,8 @@ CommunicationInfo<CoordT>::operator=(CommunicationInfo &&ci) noexcept {
   total_received_num_leaves_ = ci.total_received_num_leaves_;
   ci.total_received_num_leaves_ = 0;
 
-  filtered_coords_.swap(ci.filtered_coords_);
-  ci.filtered_coords_.clear();
-
-  data_payload_.swap(ci.data_payload_);
-  ci.data_payload_.clear();
+  filtered_coords_ = std::move(ci.filtered_coords_);
+  data_payload_ = std::move(ci.data_payload_);
 
   return *this;
 }

@@ -209,7 +209,8 @@ generate_connection_partitions(
     }
   }
 
-  procedural_connections.clear();
+  // Release the outer buffer too: the connection map keeps this member
+  std::vector<ProceduralConnectivityBlocks>().swap(procedural_connections);
 
   return procedural_partitions;
 }
@@ -264,8 +265,6 @@ void consolidate_partitions(
 
     procedural_partition.clear();
   }
-
-  procedural_partitions.clear();
 }
 
 } // namespace
@@ -291,7 +290,8 @@ void RankConnectionInfo::consolidate_connection_map() {
         procedural_connections_, total_generated_connections_,
         sort_by_pool_indexes_);
 
-    procedural_connections_.clear();
+    // Release the outer buffer too: the connection map is kept until cleared
+    std::vector<ProceduralConnectivityBlocks>().swap(procedural_connections_);
   }
 }
 } // namespace sapi
