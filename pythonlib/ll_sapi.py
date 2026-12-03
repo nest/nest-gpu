@@ -1,8 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
+ctypes mirrors of the SAPI C++ types and converters between them and Python
+objects, for the spatial wrappers of nestgpu_api.py.
 
-CTypes bindings for low level Spatial API.
+The scalar aliases (vp_t, space_t, ...) mirror the typedefs of sapi_config.h
+and the structures mirror those of api_containers.h. check_abi_layout compares
+both with the library's own layout table, so a change on one side only fails
+with the names of the mismatched types instead of reading wrong bytes.
+
+The view structures (NodesViewStruct, PositionViewStruct, ConnectionViewStruct,
+ConnectionCountsViewStruct, GridViewStruct) convert in both directions:
+from_tuple copies Python data into ctypes arrays, to_tuple copies library data
+into lists, and to_np_data returns read-only NumPy arrays over the library's
+memory without copying. NumPy is optional: only to_np_data needs it.
 
 Authors: JoseJVS.
 
@@ -75,7 +86,19 @@ def num_ptr_to_list(ptr: ctypes._Pointer, count: int) -> list:
 
 
 def nested_lists(flat: list, shape: typing.Tuple[int, ...]) -> list:
-    """flat (row-major) as nested lists of shape"""
+    """flat as nested lists of shape, with flat in row-major order (the last
+    index varies fastest), as the library stores its arrays, e.g. a slice of a
+    ctypes array for shape (tiles, vertices, dimensions).
+
+    The result equals np.array(flat).reshape(shape).tolist() without needing
+    NumPy, and the element types stay unchanged. A zero inner dimension gives
+    empty lists. Each nesting level copies its slices, so the cost is about
+    (len(shape) - 1) * len(flat) copied values.
+
+    The shape encodes the layout of flat: node coordinates are stored per
+    dimension, so their shape is (dimensions, nodes); positions are stored
+    point by point, so theirs is (positions, dimensions).
+    """
     if len(shape) == 1:
         return flat
     step = math.prod(shape[1:])
@@ -93,6 +116,12 @@ def check_count_ptrs(count: int, ptrs: typing.Sequence[typing.Any], what: str) -
 
 
 class NodesViewStruct(ctypes.Structure):
+    """Mirror of the library's nodes view: node indexes with their
+    coordinates. coordinates_ holds dimensions_ * node_count_ values stored
+    per dimension (every x, then every y, then every z), so as an array it
+    has shape (dimensions, nodes). A view without nodes has dimensions_ and
+    node_count_ 0 and null pointers."""
+
     _fields_ = [
         ("dimensions_", dim_t),
         ("node_count_", ctypes.c_size_t),
@@ -107,6 +136,12 @@ class NodesViewStruct(ctypes.Structure):
             typing.Sequence[typing.Sequence[float]],
         ],
     ) -> None:
+        """Fill from (indexes, coordinates), where coordinates[d][i] is the
+        coordinate d of node i: one row per dimension (2 or 3), each as long
+        as indexes. An empty tuple gives an empty struct; a wrong
+        structure raises ValueError, an element ctypes cannot convert raises
+        TypeError. Validation errors leave the struct unchanged; an error
+        while copying empties it."""
         if len(t) < 1:
             self.dimensions_ = 0
             self.node_count_ = 0
@@ -163,6 +198,8 @@ class NodesViewStruct(ctypes.Structure):
         typing.List[int],
         typing.List[typing.List[float]],
     ]:
+        """Copy to (indexes, coordinates) lists, with coordinates[d][i] the
+        coordinate d of node i; ([], []) without nodes"""
         if (0 < self.node_count_) != (0 < self.dimensions_):
             raise ValueError("Corrupted NodesViewStruct")
 
@@ -178,6 +215,11 @@ class NodesViewStruct(ctypes.Structure):
         )
 
     def to_np_data(self) -> tuple:
+        """Read-only NumPy views (indexes, coordinates) of shapes (nodes,) and
+        (dimensions, nodes), over the library's memory without copying: they
+        are valid as long as the library keeps that memory (see the view_
+        wrappers of nestgpu_api). Without nodes they are empty arrays of the
+        same dtypes and shapes."""
         if NP is None:
             raise RuntimeError("Cannot create node views without Numpy")
 
@@ -193,6 +235,13 @@ class NodesViewStruct(ctypes.Structure):
 
 
 class PositionViewStruct(ctypes.Structure):
+    """Mirror of the library's positions view. coordinates_ holds the points
+    one after the other (x, y(, z) of the first point, then of the second,
+    ...), so as an array it has shape (positions, dimensions). coord_count_
+    counts values, not points: it is dimensions_ times the number of points.
+    An empty view has coord_count_ 0 and a null pointer; the library still
+    sets dimensions_."""
+
     _fields_ = [
         ("dimensions_", dim_t),
         ("coord_count_", ctypes.c_size_t),
@@ -204,7 +253,18 @@ class PositionViewStruct(ctypes.Structure):
         t: typing.Sequence[typing.Sequence[float]],
     ) -> None:
         """Fill from point-major positions [[x, y(, z)], ...]. On an empty
-        sequence or an error the struct is left empty."""
+        sequence or an error the struct is left empty.
+
+        The values are flattened lazily by itertools.chain.from_iterable into
+        the order the library reads, and (space_t * coord_count) is the ctypes
+        array type of that length: calling it with the values allocates the
+        buffer and converts each element (TypeError for a value that is not a
+        number; the dimension check above guarantees the count). The array is
+        complete before any field is assigned, so a failed fill leaves the
+        struct empty. Assigning it to the pointer field keeps it alive through
+        the struct's _objects. The unpacking holds a temporary tuple of all
+        the Python values, which costs memory for very large inputs.
+        """
         self.dimensions_ = 0
         self.coord_count_ = 0
         self.coordinates_ = None
@@ -238,7 +298,7 @@ class PositionViewStruct(ctypes.Structure):
         return num_positions
 
     def to_tuple(self) -> typing.List[typing.List[float]]:
-        """Point-major positions [[x, y(, z)], ...]"""
+        """Copy to point-major positions [[x, y(, z)], ...]"""
         num_positions = self._num_positions()
         if num_positions < 1:
             return []
@@ -247,13 +307,21 @@ class PositionViewStruct(ctypes.Structure):
         )
 
     def to_np_data(self) -> typing.Any:
-        """Point-major view of shape (positions, dimensions), not a copy"""
+        """Read-only NumPy view of shape (positions, dimensions) over the
+        library's memory, without copying: it is valid as long as the library
+        keeps that memory."""
         if NP is None:
             raise RuntimeError("Cannot create position views without Numpy")
         return np_view(self.coordinates_, (self._num_positions(), self.dimensions_))
 
 
 class ConnectionViewStruct(ctypes.Structure):
+    """Mirror of the library's connections view: partitions of connections,
+    each with equally long source, target, weight and delay arrays
+    (partition_sizes_[i] entries). sources_, targets_, weights_ and delays_
+    hold one array pointer per partition. A view without partitions has
+    num_partitions_ 0 and null pointers."""
+
     _fields_ = [
         ("num_partitions_", ctypes.c_size_t),
         ("partition_sizes_", ctypes.POINTER(ctypes.c_size_t)),
@@ -274,6 +342,11 @@ class ConnectionViewStruct(ctypes.Structure):
             ]
         ],
     ) -> None:
+        """Fill from a sequence of partitions (sources, targets, weights,
+        delays): four equally long, non-empty sequences each, copied into
+        ctypes arrays. An empty sequence gives an empty struct; an invalid
+        partition raises ValueError, an element ctypes cannot convert raises
+        TypeError. The struct is left empty on any error."""
         num_partitions = len(t)
         if num_partitions < 1:
             self.num_partitions_ = 0
@@ -373,12 +446,18 @@ class ConnectionViewStruct(ctypes.Structure):
             typing.List[float],
         ]
     ]:
+        """Copy to a list with one (sources, targets, weights, delays) tuple
+        of lists per partition"""
         return [
             tuple(array[:size] for array in arrays)
             for size, arrays in self._partitions()
         ]
 
     def to_np_data(self) -> typing.List[tuple]:
+        """A list with one (sources, targets, weights, delays) tuple of
+        read-only 1-D NumPy views per partition, over the library's memory
+        without copying: they are valid as long as the library keeps that
+        memory."""
         if NP is None:
             raise RuntimeError("Cannot create connection views without Numpy")
         return [
@@ -388,6 +467,12 @@ class ConnectionViewStruct(ctypes.Structure):
 
 
 class ConnectionCountsViewStruct(ctypes.Structure):
+    """Mirror of the library's connection counts: for each rank the local
+    rank receives connections from (source_ranks_, incoming_counts_,
+    incoming_ranks_ entries) and for each rank it sends connections to
+    (target_ranks_, outgoing_counts_, outgoing_ranks_ entries), the number
+    of connections."""
+
     _fields_ = [
         ("incoming_ranks_", ctypes.c_size_t),
         ("outgoing_ranks_", ctypes.c_size_t),
@@ -404,6 +489,10 @@ class ConnectionCountsViewStruct(ctypes.Structure):
             typing.Tuple[typing.Sequence[int], typing.Sequence[int]],
         ],
     ) -> None:
+        """Fill from ((source_ranks, incoming_counts), (target_ranks,
+        outgoing_counts)); each pair holds two equally long sequences, which
+        may be empty. A wrong structure raises ValueError, an element ctypes
+        cannot convert raises TypeError."""
         if len(t) != 2 or len(t[0]) != 2 or len(t[1]) != 2:
             raise ValueError("Invalid connection count tuple")
 
@@ -463,6 +552,8 @@ class ConnectionCountsViewStruct(ctypes.Structure):
         typing.Tuple[typing.List[int], typing.List[int]],
         typing.Tuple[typing.List[int], typing.List[int]],
     ]:
+        """Copy to ((source_ranks, incoming_counts), (target_ranks,
+        outgoing_counts)) as lists of ints"""
         self._check_pointers()
         return (
             (
@@ -476,6 +567,10 @@ class ConnectionCountsViewStruct(ctypes.Structure):
         )
 
     def to_np_data(self) -> typing.Tuple[tuple, tuple]:
+        """The same pairs as to_tuple as read-only 1-D NumPy views over the
+        library's memory without copying: they are valid as long as the
+        library keeps that memory. Empty ones are empty arrays of the same
+        dtypes."""
         if NP is None:
             raise RuntimeError("Cannot create connection views without Numpy")
 
@@ -493,6 +588,13 @@ class ConnectionCountsViewStruct(ctypes.Structure):
 
 
 class GridViewStruct(ctypes.Structure):
+    """Mirror of the library's tile grid view: for each of num_tiles_ tiles
+    its index, its vertices_per_tile_ vertices and its leaves_per_tile_
+    leaves of vertices_per_leaf_ vertices each, with dimensions_ coordinates
+    per vertex. tile_vertices_ has shape (tiles, vertices per tile,
+    dimensions) and leaf_vertices_ (tiles, leaves per tile, vertices per
+    leaf, dimensions), both row-major."""
+
     _fields_ = [
         ("dimensions_", dim_t),
         ("num_tiles_", ctypes.c_size_t),
@@ -517,6 +619,13 @@ class GridViewStruct(ctypes.Structure):
             typing.Sequence[typing.Sequence[typing.Sequence[typing.Sequence[float]]]],
         ],
     ) -> None:
+        """Fill from the sizes and (tile_indexes, tile_vertices,
+        leaf_vertices), nested as in the shapes of the class docstring, with
+        one entry per tile in each. Sizes that are all zero with a non-empty
+        tuple (e.g. ([], [], [])) give an empty struct; only some of them
+        zero, or a tuple not matching the sizes, raises ValueError. The struct
+        is reset only when an error occurs while copying; validation errors
+        leave it unchanged."""
         sizes = (
             dimensions,
             num_tiles,
@@ -597,6 +706,8 @@ class GridViewStruct(ctypes.Structure):
         typing.List[typing.List[typing.List[float]]],
         typing.List[typing.List[typing.List[typing.List[float]]]],
     ]:
+        """Copy to (tile_indexes, tile_vertices, leaf_vertices) as nested
+        lists with the shapes of the class docstring; ([], [], []) if empty"""
         total_tile_size = self.num_tiles_ * self.vertices_per_tile_ * self.dimensions_
         total_leaf_size = (
             self.num_tiles_
@@ -634,6 +745,11 @@ class GridViewStruct(ctypes.Structure):
         )
 
     def to_np_data(self) -> tuple:
+        """Read-only NumPy views (tile_indexes, tile_vertices, leaf_vertices)
+        of shapes (tiles,) and those of the class docstring, over the
+        library's memory without copying: they are valid as long as the
+        library keeps that memory. An empty grid gives empty arrays of the
+        same dtypes."""
         if NP is None:
             raise RuntimeError("Cannot create node views without Numpy")
 
@@ -673,6 +789,8 @@ class GridViewStruct(ctypes.Structure):
 
 
 def pair_template(t0: type[CData], t1: type[CData]) -> type[ctypes.Structure]:
+    """A structure of two fields, first_ and second_, like std::pair"""
+
     class PairT(ctypes.Structure):
         _fields_ = [("first_", t0), ("second_", t1)]
 
@@ -684,6 +802,8 @@ def triplet_template(
     t1: type[CData],
     t2: type[CData],
 ) -> type[ctypes.Structure]:
+    """A structure of three fields, first_, second_ and third_"""
+
     class TripletT(ctypes.Structure):
         _fields_ = [("first_", t0), ("second_", t1), ("third_", t2)]
 
@@ -691,6 +811,9 @@ def triplet_template(
 
 
 def array_template(t: type[CData]) -> type[ctypes.Structure]:
+    """A structure of size_ and a pointer array_ to that many elements of t,
+    as the library's ArrayT; an empty array has a null array_"""
+
     class ArrayT(ctypes.Structure):
         _fields_ = [("size_", ctypes.c_size_t), ("array_", ctypes.POINTER(t))]
         array_type: type[CData] = t
@@ -707,6 +830,8 @@ def array_template(t: type[CData]) -> type[ctypes.Structure]:
 
 
 def pair_array_template(k: type[CData], v: type[CData]) -> type[ctypes.Structure]:
+    """An array of (first_, second_) pairs of types k and v, i.e. a dict
+    in the library's containers"""
     return array_template(pair_template(k, v))
 
 
@@ -749,11 +874,13 @@ AbiLayoutPairArray = pair_array_template(CharArray, SizeTArray)
 
 
 def check_bool(b_val: ctypes.c_bool) -> None:
+    """Raise ValueError if a library call returned false"""
     if not b_val:
         raise ValueError("The library call reported a failure")
 
 
 def check_ptr(ptr: ctypes._Pointer) -> None:
+    """Raise ValueError if ptr is null"""
     if not bool(ptr):
         raise ValueError("Unexpected null pointer")
 
@@ -770,6 +897,8 @@ def str_to_carr(string: str) -> ctypes.Structure:
 
 
 def carr_to_str(carr: ctypes.Structure) -> str:
+    """The string of a CharArray (size_ counts the terminating NUL); raises
+    ValueError for an inconsistent size and pointer"""
     string = ""
     if 1 < carr.size_:
         check_ptr(carr.array_)
@@ -782,6 +911,7 @@ def carr_to_str(carr: ctypes.Structure) -> str:
 
 
 def str_seq_to_nested_carr(str_seq: typing.Sequence[str]) -> ctypes.Structure:
+    """A NestedCharArray of the strings, in order"""
     nca = NestedCharArray()
     nca.resize(len(str_seq))
     for i, string in enumerate(str_seq):
@@ -790,6 +920,7 @@ def str_seq_to_nested_carr(str_seq: typing.Sequence[str]) -> ctypes.Structure:
 
 
 def nested_carr_to_str_seq(nested_carr: ctypes.Structure) -> typing.List[str]:
+    """The list of strings of a NestedCharArray"""
     l = []
     if 0 < nested_carr.size_:
         check_ptr(nested_carr.array_)
@@ -803,6 +934,8 @@ def num_seq_to_num_arr(
     num_arr_type: type[ctypes.Structure],
     num_seq: typing.Sequence[int] | typing.Sequence[float] | typing.Set[int],
 ) -> ctypes.Structure:
+    """A num_arr_type array (e.g. SpaceTArray) of the values, in order. The
+    elements are converted by ctypes, which wraps out-of-range integers."""
     arr = num_arr_type()
     arr.resize(len(num_seq))
     for i, v in enumerate(num_seq):
@@ -813,6 +946,7 @@ def num_seq_to_num_arr(
 def num_arr_to_num_seq(
     num_arr: ctypes.Structure,
 ) -> typing.List[int] | typing.List[float]:
+    """The list of values of a numerical array"""
     l = []
     if 0 < num_arr.size_:
         check_ptr(num_arr.array_)
@@ -830,6 +964,8 @@ def nested_num_seq_to_nested_arr(
         | typing.Sequence[typing.Set[int]]
     ),
 ) -> ctypes.Structure:
+    """A nested_num_arr_type array (e.g. NestedSpaceTArray) with one inner
+    array per sequence, in order"""
     na = nested_num_arr_type()
     na.resize(len(nested_num_seq))
     for i, num_seq in enumerate(nested_num_seq):
@@ -840,6 +976,7 @@ def nested_num_seq_to_nested_arr(
 def nested_num_arr_to_nested_num_seq(
     nested_num_arr: ctypes.Structure,
 ) -> typing.List[typing.List[int] | typing.List[float]]:
+    """The list of lists of values of a nested numerical array"""
     l = []
     if 0 < nested_num_arr.size_:
         check_ptr(nested_num_arr.array_)
@@ -903,12 +1040,15 @@ def int_range(ctype: type[ctypes._SimpleCData]) -> range:
 
 
 def is_bool(value: typing.Any) -> bool:
+    """Whether value is a Python or NumPy bool"""
     return isinstance(value, bool) or (NP is not None and isinstance(value, NP.bool_))
 
 
 def is_integer(
     value: typing.Any, ctype: type[ctypes._SimpleCData], minimum: int | None = None
 ) -> bool:
+    """Whether value is an integer (not a bool) that ctype holds without
+    wrapping and, if given, is at least minimum"""
     return (
         isinstance(value, numbers.Integral)
         and not is_bool(value)
@@ -918,6 +1058,7 @@ def is_integer(
 
 
 def is_real(value: typing.Any) -> bool:
+    """Whether value is a real number (not a bool)"""
     return isinstance(value, numbers.Real) and not is_bool(value)
 
 
@@ -1064,6 +1205,7 @@ def io_struct_template(
         _fmp = field_map
 
         def to_dict(self) -> dict:
+            """The fields as a dict of Python values (str, lists, numbers)"""
             res = dict()
             for name, field_type, _, _ in self._fmp:
                 try:
@@ -1075,6 +1217,10 @@ def io_struct_template(
         def from_dict(
             self, d: dict, param_names: typing.Mapping[str, typing.Sequence[str]]
         ) -> None:
+            """Set every field from d, validated by validate_param against
+            param_names (the registries of get_parameter_names); fields
+            missing from d get their default. Raises ValueError for an
+            invalid value and KeyError for a key that is no field."""
             used_keys = []
             for name, field_type, dfg, test in self._fmp:
                 if name in d:
@@ -1174,6 +1320,7 @@ _SCALAR_KINDS = (
 
 
 def scalar_abi_kind(ctype: type[ctypes._SimpleCData]) -> AbiKind:
+    """The ABI kind of a ctypes simple type; TypeError if it has none"""
     for codes, kind in _SCALAR_KINDS:
         if ctype._type_ in codes:
             return kind
@@ -1220,6 +1367,8 @@ def describe_abi_layout(
 def abi_layout_pair_array_to_dict(
     alpa: ctypes.Structure,
 ) -> typing.Dict[str, typing.List[int]]:
+    """The library's layout table, an AbiLayoutPairArray, as a dict from path
+    to its list of numbers (kind, size, alignment, field offsets)"""
     check_ptr(alpa.array_)
     return {
         carr_to_str(pair.first_): num_arr_to_num_seq(pair.second_)
@@ -1228,6 +1377,7 @@ def abi_layout_pair_array_to_dict(
 
 
 def format_abi_layout(layout: typing.List[int] | None) -> str:
+    """A layout entry as text for the mismatch message; None is missing"""
     if layout is None:
         return "(missing)"
     text = f"({AbiKind(layout[0]).name}, size {layout[1]}, alignment {layout[2]}"
@@ -1263,6 +1413,7 @@ def check_abi_layout(alpa: ctypes.Structure) -> None:
 def dict_to_parameter_name_pair_array(
     d: typing.Mapping[str, typing.Sequence[str]],
 ) -> ctypes.Structure:
+    """A ParameterNamesPairArray from {category: [names]}"""
     pnpa = ParameterNamesPairArray()
     pnpa.resize(len(d))
     for p, (category, names) in enumerate(d.items()):
@@ -1276,6 +1427,7 @@ def dict_to_parameter_name_pair_array(
 def parameter_name_pair_array_to_dict(
     pnpa: ctypes.Structure,  # ParameterNamesPairArray
 ) -> typing.Dict[str, typing.List[str]]:
+    """{category: [names]} from a ParameterNamesPairArray"""
     res = dict()
     if 0 < pnpa.size_:
         check_ptr(pnpa.array_)
@@ -1305,6 +1457,9 @@ def dict_to_connection_view_pair_array(
         ],
     ],
 ) -> ctypes.Structure:  # ConnectionInfoPairArray
+    """A ConnectionViewPairArray from {rank: partitions}, each partitions a
+    sequence of (sources, targets, weights, delays) as in
+    ConnectionViewStruct.from_tuple"""
     cvpa = ConnectionViewPairArray()
     cvpa.resize(len(d))
     for r, (rank, conn_collection) in enumerate(d.items()):
@@ -1328,6 +1483,8 @@ def connection_view_pair_array_to_dict(
         ]
     ],
 ]:
+    """{rank: partitions} as lists, each partitions as returned by
+    ConnectionViewStruct.to_tuple"""
     res = dict()
     if 0 < cvpa.size_:
         check_ptr(cvpa.array_)
@@ -1347,6 +1504,9 @@ def connection_view_pair_array_to_dict(
 def connection_view_pair_array_to_np_dict(
     cvpa: ctypes.Structure,  # ConnectionInfoPairArray
 ) -> typing.Dict[int, typing.List[tuple]]:
+    """{rank: partitions} as returned by ConnectionViewStruct.to_np_data:
+    read-only NumPy views over the library's memory, valid as long as the
+    library keeps it"""
     res = dict()
     if 0 < cvpa.size_:
         check_ptr(cvpa.array_)
@@ -1372,6 +1532,8 @@ def dict_to_tiled_node_sequence_pair_array(
         ],
     ],
 ) -> ctypes.Structure:  # TiledNodeSequencePairArray
+    """A TiledNodeSequencePairArray from {rank: {tile index: (first node,
+    number of nodes)}}"""
     tnspa = TiledNodeSequencePairArray()
     tnspa.resize(len(d))
     for r, (rank, tix_ns_map) in enumerate(d.items()):
@@ -1396,6 +1558,8 @@ def tiled_node_sequence_pair_array_to_dict(
         typing.Tuple[int, int],  # First node in sequence, length of sequence
     ],
 ]:
+    """{rank: {tile index: (first node, number of nodes)}} from a
+    TiledNodeSequencePairArray"""
     res = dict()
     if 0 < tnspa.size_:
         check_ptr(tnspa.array_)
@@ -1429,6 +1593,7 @@ def tiled_node_sequence_pair_array_to_dict(
 def dict_to_rank_timer_data_pair_array(
     d: typing.Mapping[str, float],  # Timer name : Time
 ) -> ctypes.Structure:  # RankTimerDataPairArray
+    """A RankTimerDataPairArray from {timer name: time}"""
     rtdpa = RankTimerDataPairArray()
     rtdpa.resize(len(d))
     for i, (timer_name, time) in enumerate(d.items()):
@@ -1442,6 +1607,7 @@ def dict_to_rank_timer_data_pair_array(
 def rank_timer_data_pair_array_to_dict(
     rtdpa: ctypes.Structure,  # RankTimerDataPairArray
 ) -> typing.Dict[str, float]:  # Timer name : Time
+    """{timer name: time} from a RankTimerDataPairArray"""
     res = dict()
     if 0 < rtdpa.size_:
         check_ptr(rtdpa.array_)
@@ -1461,6 +1627,7 @@ def rank_timer_data_pair_array_to_dict(
 def dict_to_thread_timer_data_pair_array(
     d: typing.Mapping[str, typing.Sequence[float]],  # Timer name : Time
 ) -> ctypes.Structure:  # TimerDataPairArray
+    """A ThreadTimerDataPairArray from {timer name: one time per thread}"""
     ttdpa = ThreadTimerDataPairArray()
     ttdpa.resize(len(d))
     for i, (timer_name, times) in enumerate(d.items()):
@@ -1474,6 +1641,7 @@ def dict_to_thread_timer_data_pair_array(
 def thread_timer_data_pair_array_to_dict(
     rtdpa: ctypes.Structure,  # TimerDataPairArray
 ) -> typing.Dict[str, typing.List[float]]:  # Timer name : Time
+    """{timer name: one time per thread} from a ThreadTimerDataPairArray"""
     res = dict()
     if 0 < rtdpa.size_:
         check_ptr(rtdpa.array_)
@@ -1491,11 +1659,13 @@ def thread_timer_data_pair_array_to_dict(
 
 
 def check_optional(opt: ctypes.Structure):
+    """The index of an OptionalIndex as an int; ValueError if it is unset"""
     check_bool(opt.first_)
     return int(opt.second_)
 
 
 def safe_ptr_deref(ptr: ctypes._Pointer):
+    """The structure ptr points to; ValueError if ptr is null"""
     check_ptr(ptr)
     return ptr.contents
 

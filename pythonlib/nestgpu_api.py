@@ -4056,6 +4056,25 @@ def ConnectDistributedFixedIndegree(
     return ret
 
 
+# Spatial API (SAPI) wrappers.
+#
+# Collective calls: all ranks make every spatial call, in the same order, with
+# the same grid and population arguments. The calls that communicate between
+# ranks are generate_nodes_in_grid, insert_positions_in_grid (every rank passes
+# the same positions) and compute_spatial_connections; generate_tile_grid and
+# the calls that create or connect nodes also rely on identical arguments on
+# every rank. The get_ and view_ queries return what the local rank holds.
+#
+# Errors: invalid arguments raise ValueError (TypeError for values ctypes
+# cannot convert). Library errors raise ValueError with the library's message:
+# the library reports one global error code and message, so there are no finer
+# exception classes. A mismatch between the library and the ctypes mirrors
+# raises RuntimeError at the first spatial call.
+#
+# Results: the library hands results to Python through one shared collector,
+# which free_gc empties as a whole. Every wrapper that gets a result array
+# from the library converts it with _read_result, which releases the collector
+# afterward; results are copied unless a view was requested.
 _nestgpu.get_abi_layout.restype = ctypes.POINTER(ll_sapi.AbiLayoutPairArray)
 _nestgpu.centered_grid_origin.argtypes = (ctypes.POINTER(ll_sapi.GPStruct),)
 _nestgpu.centered_grid_origin.restype = ctypes.POINTER(ll_sapi.SpaceTArray)
@@ -4149,6 +4168,10 @@ def _check_error() -> None:
 
 @cache
 def _check_abi_layout() -> None:
+    """Compare the library's struct layouts with the ctypes mirrors once, at
+    the first spatial call. Raises RuntimeError on a mismatch. Releases the
+    result collector, so every wrapper runs it before its own library call
+    (see _read_result)."""
     ret = _nestgpu.get_abi_layout()
     _check_error()
     try:
@@ -4158,6 +4181,8 @@ def _check_abi_layout() -> None:
 
 
 def _spatial_call(function):
+    """Decorator: run the ABI check before the first spatial call"""
+
     @wraps(function)
     def checked(*args, **kwargs):
         _check_abi_layout()
@@ -4170,7 +4195,13 @@ def _read_result(ret: typing.Any, convert: typing.Callable) -> typing.Any:
     """Check the call that returned the pointer ret and convert what it points
     to. free_gc then releases the call's results, also on errors, so convert
     must copy what it keeps, unless the data was asked for as a view (kept by
-    the library until free_view_gc)."""
+    the library until free_view_gc).
+
+    free_gc empties the library's shared result collector, not only this
+    call's results. Anything read from a pointer after another library call
+    that may release the collector (_parameter_names on its first use, the ABI
+    check) would be freed memory: wrappers therefore read _parameter_names()
+    before their own library call."""
     try:
         _check_error()
         return convert(ll_sapi.safe_ptr_deref(ret))
@@ -4180,14 +4211,19 @@ def _read_result(ret: typing.Any, convert: typing.Callable) -> typing.Any:
 
 @_spatial_call
 def get_parameter_names() -> typing.Dict[str, typing.List[str]]:
+    """The names the library accepts, by registry or parameter group (e.g.
+    "random_generators"), as lists of strings"""
     return _read_result(
         _nestgpu.get_parameter_names(), ll_sapi.parameter_name_pair_array_to_dict
     )
 
 
-# One dict shared by every spatial call: read it, never change it
+# One dict shared by every spatial call: read it, never change it. The first
+# call queries the library and releases its result collector (see
+# _read_result for why wrappers read it before their own library call).
 @cache
 def _parameter_names() -> typing.Dict[str, typing.List[str]]:
+    """The cached names of get_parameter_names"""
     return get_parameter_names()
 
 
@@ -4201,11 +4237,18 @@ def _free_gc() -> None:
 
 @_spatial_call
 def free_gc() -> None:
+    """Release the results of the library calls read so far. The wrappers call
+    it after reading results; view arrays are not affected (see free_view_gc)."""
     _free_gc()
 
 
 @_spatial_call
 def free_view_gc() -> None:
+    """Release the data behind view_node_positions, view_connection_counts and
+    view_grid_vertices, which the library keeps until this call: every such
+    view is invalid afterward, all at once, and the data builds up until then,
+    so call it once the views are no longer needed. The get_ functions copy
+    their data and do not use this collector."""
     ret = _nestgpu.free_view_gc()
     _check_error()
     ll_sapi.check_bool(ret)
@@ -4213,6 +4256,7 @@ def free_view_gc() -> None:
 
 @_spatial_call
 def get_rank() -> int:
+    """The local rank: the MPI rank of this process"""
     ret = _nestgpu.get_rank()
     _check_error()
     return ll_sapi.check_optional(ret)
@@ -4220,6 +4264,7 @@ def get_rank() -> int:
 
 @_spatial_call
 def get_num_processes() -> int:
+    """The number of processes"""
     ret = _nestgpu.get_num_processes()
     _check_error()
     return ll_sapi.check_optional(ret)
@@ -4227,6 +4272,7 @@ def get_num_processes() -> int:
 
 @_spatial_call
 def get_num_threads() -> int:
+    """The number of OpenMP threads of this process"""
     ret = _nestgpu.get_num_threads()
     _check_error()
     return ll_sapi.check_optional(ret)
@@ -4234,6 +4280,9 @@ def get_num_threads() -> int:
 
 @_spatial_call
 def set_num_threads(num_threads: int) -> None:
+    """Set the number of OpenMP threads of this process (at least 1). Raises
+    ValueError once random numbers were drawn, since the random streams are
+    per thread."""
     ll_sapi.validate_param(
         "num_threads",
         num_threads,
@@ -4246,6 +4295,7 @@ def set_num_threads(num_threads: int) -> None:
 
 @_spatial_call
 def get_rng_seed() -> int:
+    """The base seed of the random number streams"""
     ret = _nestgpu.get_rng_seed()
     _check_error()
     return ll_sapi.check_optional(ret)
@@ -4253,6 +4303,8 @@ def get_rng_seed() -> int:
 
 @_spatial_call
 def set_rng_seed(seed: int) -> None:
+    """Set the base seed of the random number streams (an integer of the seed
+    type's width). Raises ValueError once random numbers were drawn."""
     ll_sapi.validate_param(
         "seed", seed, partial(ll_sapi.is_integer, ctype=ll_sapi.rng_seed_t)
     )
@@ -4263,11 +4315,15 @@ def set_rng_seed(seed: int) -> None:
 
 @_spatial_call
 def get_rng_type() -> str:
+    """The name of the random number generator"""
     return _read_result(_nestgpu.get_rng_type(), ll_sapi.carr_to_str)
 
 
 @_spatial_call
 def set_rng_type(rng_type: str) -> None:
+    """Select the random number generator by name (see get_parameter_names()
+    under "random_generators"). Raises ValueError once random numbers were
+    drawn."""
     ll_sapi.validate_param(
         "rng_type", rng_type, "random_generators", _parameter_names()
     )
@@ -4297,7 +4353,10 @@ def centered_grid_params(
     along x; each tile spans the square's or cube's side divided by its axis'
     factor. Call it before generate_tile_grid and adjust the result if needed,
     e.g. num_tiles = get_num_processes() for one tile per rank. Warns when the
-    factors are unbalanced (e.g. a prime num_tiles), which elongates tiles."""
+    factors are unbalanced (e.g. a prime num_tiles), which elongates tiles.
+    Lengths are in the units of the node positions; tile_type, when given,
+    must be "rectangle" (2D) or "box" (3D), else ValueError. The origin is
+    computed by the library, so the grid is centered exactly."""
     validate = ll_sapi.validate_param
     validate(
         "num_tiles",
@@ -4357,6 +4416,19 @@ def generate_tile_grid(
     expected_total_nodes: int = 0,
     expected_nodes_per_leaf: int = 100,
 ) -> None:
+    """Generate the tile grid that the populations are placed in. Call it on
+    every rank with the same arguments, once before creating nodes.
+
+    grid_params holds the grid geometry (see centered_grid_params and
+    get_parameter_names()); compute_splits, num_splits, expected_total_nodes
+    and expected_nodes_per_leaf are set through the arguments, not in the
+    dictionary. rank_tile_ownership is "unique" (one tile per rank: needs as
+    many tiles as processes; default), "round_robin", "shared" (every rank
+    owns every tile), or one collection of tile indexes per rank. With
+    expected_total_nodes above 0 the number of splits is computed from
+    expected_total_nodes and expected_nodes_per_leaf and num_splits is
+    ignored; otherwise num_splits is the number of splits (0 for none). Raises
+    ValueError for invalid arguments and for library errors."""
     reserved = _GRID_ARGUMENT_KEYS & grid_params.keys()
     if reserved:
         raise ValueError(
@@ -4397,7 +4469,8 @@ def _spatial_node_seq(
     status_dict: dict | None,
 ) -> ll_sapi.SpatialNodeSeq:
     """The handle of a new population; status_dict is applied to its local
-    nodes. A negative local index means this rank holds none of them."""
+    nodes, after the nodes exist. A negative local index means the local rank
+    holds none of them."""
     if sequence.second_ < 0:
         return ll_sapi.SpatialNodeSeq(sequence.first_, total_length)
     if sequence.third_ < 1:
@@ -4419,6 +4492,17 @@ def generate_nodes_in_grid(
     grid_distribution_mode: str | int = "balanced",
     tile_distribution_mode: str | int = "squeezed",
 ) -> ll_sapi.SpatialNodeSeq:
+    """Create num_nodes nodes of model_name with num_ports receptor ports and
+    place them in the tile grid at generated positions. Collective: call it on
+    every rank with the same arguments.
+
+    tiles restricts the placement to a set of tile indexes (all tiles when
+    empty or None). grid_distribution_mode and tile_distribution_mode name or
+    number the distribution modes of the library (see get_parameter_names()).
+    status_dict is applied to the local rank's nodes after they are created.
+    Returns the population handle, to pass to the other spatial calls. Raises
+    ValueError for invalid arguments and for library errors, with the
+    library's message."""
     ll_sapi.validate_param(
         "num_nodes",
         num_nodes,
@@ -4461,6 +4545,17 @@ def insert_positions_in_grid(
     num_ports: int = 1,
     status_dict: dict | None = None,
 ) -> typing.Tuple[ll_sapi.SpatialNodeSeq, typing.List[typing.List[float]]]:
+    """Create one node of model_name per position and place it in the tile
+    grid. Collective: every rank passes the same positions, since each rank
+    decides from them which nodes it holds.
+
+    positions are point-major, [[x, y(, z)], ...] with as many coordinates as
+    the grid has dimensions. status_dict is applied to the local rank's nodes
+    after they are created. Returns the population handle and the leftover
+    positions, in the same layout, that fall outside the grid and got no node;
+    the population has len(positions) - len(leftovers) nodes. Raises
+    ValueError for an empty position collection, invalid arguments, library
+    errors, and when no position could be inserted."""
     if positions is None or len(positions) < 1:
         raise ValueError("Cannot insert empty position collection")
     ll_sapi.validate_param(
@@ -4496,6 +4591,17 @@ def compute_spatial_connections(
     conn_params: dict,
     synspec_params: dict | None = None,
 ) -> int:
+    """Compute the connections from the source to the target population and
+    create them in the simulator. Collective: call it on every rank with the
+    same arguments; the ranks exchange the connections they compute.
+
+    mask_params and conn_params hold the mask and the connection rule (see
+    get_parameter_names()). synspec_params accepts only "receptor" and
+    "synapse_group" (an int or a SynGroup); it sets the global SynSpec after
+    mask_params and conn_params were validated. Returns the connection index
+    for get_/view_spatial_connections, get_/view_connection_counts and
+    clear_spatial_connections. Raises ValueError for invalid arguments and
+    for library errors."""
     synspec_params = synspec_params or {}
     if any(param_name not in _SYNSPEC_KEYS for param_name in synspec_params):
         raise ValueError(
@@ -4523,7 +4629,9 @@ def compute_spatial_connections(
 def _view_node_positions(
     sp_node_seq: ll_sapi.SpatialNodeSeq | None, mask_params: dict | None, as_view: bool
 ) -> typing.Any:
-    """The library call shared by get_ and view_node_positions"""
+    """The library call shared by get_ and view_node_positions. The caller
+    reads the result with _read_result; as_view keeps the data in the view
+    collector, otherwise the result is released with the rest."""
     c_opt = ll_sapi.OptionalIndex()
     if sp_node_seq is not None:
         c_opt.first_ = True
@@ -4541,6 +4649,14 @@ def get_node_positions(
     typing.List[int],
     typing.List[typing.List[float]],
 ]:
+    """The indexes and positions of the nodes the local rank holds, as copies
+    (lists). Returns (indexes, coordinates): coordinates has one list per
+    dimension (all x, then all y, ...), each as long as indexes, so the
+    position of node i is [c[i] for c in coordinates]. Both are empty when no
+    node qualifies. sp_node_seq restricts the result to one population (all
+    populations when None); mask_params restricts it to the nodes inside a
+    source mask (see get_parameter_names()). Raises ValueError for invalid
+    arguments and for library errors."""
     return _read_result(
         _view_node_positions(sp_node_seq, mask_params, False),
         ll_sapi.NodesViewStruct.to_tuple,
@@ -4551,6 +4667,10 @@ def get_node_positions(
 def view_node_positions(
     sp_node_seq: ll_sapi.SpatialNodeSeq | None = None, mask_params: dict | None = None
 ) -> tuple:
+    """Like get_node_positions, but returns NumPy arrays (indexes, coordinates)
+    of shapes (nodes,) and (dimensions, nodes) that are read-only zero-copy
+    views of library memory, valid until free_view_gc(). Raises RuntimeError
+    without NumPy."""
     return _read_result(
         _view_node_positions(sp_node_seq, mask_params, True),
         ll_sapi.NodesViewStruct.to_np_data,
@@ -4558,6 +4678,8 @@ def view_node_positions(
 
 
 def _check_conn_index(conn_index: int) -> None:
+    """Check the type and width of a connection index; the library rejects
+    unknown indexes"""
     ll_sapi.validate_param(
         "conn_index", conn_index, partial(ll_sapi.is_integer, ctype=ctypes.c_size_t)
     )
@@ -4590,6 +4712,13 @@ def get_spatial_connections(
         ],
     ],
 ]:
+    """The connections of conn_index (from compute_spatial_connections) that
+    involve the local rank, as copies (lists). Returns (incoming, outgoing), each a
+    dict keyed by the source rank for incoming and the target rank for
+    outgoing connections (the local rank's own number holds the connections
+    that stay on the local rank) to a list of partitions; a partition is a tuple
+    (sources, targets, weights, delays) of equally long lists. Raises
+    ValueError for an unknown index and for library errors."""
     _check_conn_index(conn_index)
     return _read_result(
         _nestgpu.view_spatial_connections(ctypes.c_size_t(conn_index)),
@@ -4607,6 +4736,11 @@ def view_spatial_connections(
     typing.Dict[int, typing.List[tuple]],
     typing.Dict[int, typing.List[tuple]],
 ]:
+    """Like get_spatial_connections, but each partition is a tuple of four
+    NumPy arrays that are read-only zero-copy views. The data is the
+    library's connection storage of conn_index: it stays valid until
+    clear_spatial_connections(conn_index) or a reset of the library, and is
+    not released by free_view_gc. Raises RuntimeError without NumPy."""
     _check_conn_index(conn_index)
     return _read_result(
         _nestgpu.view_spatial_connections(ctypes.c_size_t(conn_index)),
@@ -4624,6 +4758,10 @@ def get_connection_counts(
     typing.Tuple[typing.List[int], typing.List[int]],
     typing.Tuple[typing.List[int], typing.List[int]],
 ]:
+    """The number of connections of conn_index the local rank receives, per
+    source rank, and sends, per target rank (the local rank included), as copies
+    (lists). Returns ((source_ranks, counts), (target_ranks, counts)). Raises
+    ValueError for an unknown index and for library errors."""
     _check_conn_index(conn_index)
     return _read_result(
         _nestgpu.view_connection_counts(ctypes.c_size_t(conn_index), False),
@@ -4638,6 +4776,9 @@ def view_connection_counts(
     tuple,
     tuple,
 ]:
+    """Like get_connection_counts, but the four arrays are NumPy arrays
+    that are read-only zero-copy views of library memory, valid until
+    free_view_gc(). Raises RuntimeError without NumPy."""
     _check_conn_index(conn_index)
     return _read_result(
         _nestgpu.view_connection_counts(ctypes.c_size_t(conn_index), True),
@@ -4651,6 +4792,11 @@ def get_grid_vertices() -> typing.Tuple[
     typing.List[typing.List[typing.List[float]]],
     typing.List[typing.List[typing.List[typing.List[float]]]],
 ]:
+    """The vertices of the grid's tiles and leaves, as copies (nested lists).
+    Returns (tile_indexes, tile_vertices, leaf_vertices): tile_vertices is
+    indexed [tile][vertex][dimension] and leaf_vertices
+    [tile][leaf][vertex][dimension]. Empty lists when there are none. Raises
+    ValueError for library errors, e.g. before generate_tile_grid."""
     return _read_result(
         _nestgpu.view_grid_vertices(False), ll_sapi.GridViewStruct.to_tuple
     )
@@ -4658,6 +4804,10 @@ def get_grid_vertices() -> typing.Tuple[
 
 @_spatial_call
 def view_grid_vertices() -> tuple:
+    """Like get_grid_vertices, but returns NumPy arrays (tile_indexes,
+    tile_vertices, leaf_vertices) that are read-only zero-copy views of
+    library memory, valid until free_view_gc(). Raises RuntimeError without
+    NumPy."""
     return _read_result(
         _nestgpu.view_grid_vertices(True), ll_sapi.GridViewStruct.to_np_data
     )
@@ -4667,6 +4817,8 @@ def view_grid_vertices() -> tuple:
 def get_distributed_node_sequences(
     sp_node_seq: ll_sapi.SpatialNodeSeq,
 ) -> typing.Dict[int, typing.Dict[int, typing.Tuple[int, int]]]:
+    """The node sequences of a population by rank and tile: {rank: {tile
+    index: (first node index, number of nodes)}}"""
     return _read_result(
         _nestgpu.get_distributed_node_sequences(
             ctypes.c_size_t(sp_node_seq.spatial_index)
@@ -4677,6 +4829,8 @@ def get_distributed_node_sequences(
 
 @_spatial_call
 def get_timer_data() -> typing.Dict[str, float | typing.List[float]]:
+    """The recorded times by timer name: a float for the timers of the local rank
+    and a list with one entry per thread for the per-thread timers"""
     return _read_result(
         _nestgpu.get_timer_data(),
         lambda pair: (
@@ -4688,6 +4842,10 @@ def get_timer_data() -> typing.Dict[str, float | typing.List[float]]:
 
 @_spatial_call
 def clear_spatial_connections(conn_index: int) -> None:
+    """Release the library's connection storage of conn_index, which
+    invalidates the views of view_spatial_connections(conn_index). The
+    connections already created in the simulator remain. Raises ValueError
+    for an unknown index."""
     _check_conn_index(conn_index)
     ret = _nestgpu.clear_spatial_connections(ctypes.c_size_t(conn_index))
     _check_error()
