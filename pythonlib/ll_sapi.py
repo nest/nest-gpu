@@ -1559,15 +1559,15 @@ def tiled_node_sequence_pair_array_to_dict(
     ],
 ]:
     """{rank: {tile index: (first node, number of nodes)}} from a
-    TiledNodeSequencePairArray"""
+    TiledNodeSequencePairArray; a rank with an empty tile map maps to {}"""
     res = dict()
     if 0 < tnspa.size_:
         check_ptr(tnspa.array_)
         for r in range(tnspa.size_):
             rank_tns_parr = tnspa.array_[r]
+            rank_dict = res[rank_tns_parr.first_] = dict()
             if 0 < rank_tns_parr.second_.size_:
                 check_ptr(rank_tns_parr.second_.array_)
-                rank_dict = res[rank_tns_parr.first_] = dict()
                 for t in range(rank_tns_parr.second_.size_):
                     tix_ns_pair = rank_tns_parr.second_.array_[t]
                     rank_dict[tix_ns_pair.first_] = (

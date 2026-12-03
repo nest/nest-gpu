@@ -191,6 +191,17 @@ def test_dtns():
     )
 
 
+def test_dtns_empty_rank():
+    # The container allows a rank without tiles: it round-trips as {}
+    d = {0: {}, 1: {2: (3, 4)}, 2: {}}
+    assert (
+        ll_sapi.tiled_node_sequence_pair_array_to_dict(
+            ll_sapi.dict_to_tiled_node_sequence_pair_array(d)
+        )
+        == d
+    )
+
+
 def test_rcis():
     gen_partition = lambda x: (
         [x, x + 4],
