@@ -11,7 +11,10 @@ Authors: JoseJVS.
 """
 
 import ctypes
+import itertools
+import math
 import sys
+import warnings
 from functools import reduce
 from traceback import print_exc
 
@@ -295,12 +298,315 @@ def test_factorization():
             assert reduce(lambda x, y: x * y, factors, 1) == product
 
 
+def descending_factorizations(n: int, m: int, largest: int | None = None):
+    """Every way to write n as m factors, each at most the one before"""
+    largest = n if largest is None else largest
+    if m == 1:
+        if n <= largest:
+            yield [n]
+        return
+    for first in range(min(n, largest), 0, -1):
+        if n % first == 0:
+            for rest in descending_factorizations(n // first, m - 1, first):
+                yield [first, *rest]
+
+
+def test_balanced_factors():
+    assert ll_sapi.balanced_factors(60, 3) == [5, 4, 3]
+    assert ll_sapi.balanced_factors(7, 2) == [7, 1]
+    assert ll_sapi.balanced_factors(1, 3) == [1, 1, 1]
+    # The smallest largest factor, then the smallest second, and so on: the
+    # lexicographically smallest descending factorization
+    for n in range(1, 130):
+        for m in (1, 2, 3):
+            expected = min(descending_factorizations(n, m))
+            assert ll_sapi.balanced_factors(n, m) == expected, (n, m)
+
+
 def test_positions_view():
     gen_t = lambda x: [x, x + 1]
     pos = [gen_t(p) for p in range(10)]
     c_pos = ll_sapi.PositionViewStruct()
     c_pos.from_tuple(pos)
     assert c_pos.to_tuple() == pos
+
+
+def expect_error(error: type[Exception], call, *args, match: str = "", **kwargs):
+    """Run call and require it to raise error with match in its message"""
+    try:
+        call(*args, **kwargs)
+    except error as e:
+        assert match in str(e), f"{match!r} not in {e!r}"
+        return
+    raise AssertionError(f"{call.__name__} did not raise {error.__name__} ({match})")
+
+
+def test_non_ascii_strings():
+    # size_ counts UTF-8 bytes plus the NUL, not characters
+    for string in ("\u00e9\u00e9", "\u03c3\u2208\U0001d53c", "ascii"):
+        carr = ll_sapi.str_to_carr(string)
+        assert carr.size_ == len(string.encode("utf-8")) + 1, carr.size_
+        assert ll_sapi.carr_to_str(carr) == string
+    str_seq = ["\u00e9", "", "na\u00efve"]
+    nested = ll_sapi.str_seq_to_nested_carr(str_seq)
+    assert ll_sapi.nested_carr_to_str_seq(nested) == str_seq
+    expect_error(ValueError, ll_sapi.str_to_carr, "a\0b", match="NUL")
+
+
+def grid_params(**changes):
+    d = {
+        "grid_origin": [0.0, 0.0],
+        "grid_dimensions": [2, 3],
+        "tile_type": "rectangle",
+        "tile_side_lengths": [1.0],
+        "tile_angular_offsets": [],
+        "compute_splits": False,
+        "num_splits": 0,
+        "expected_total_nodes": 0,
+        "expected_nodes_per_leaf": 1,
+    }
+    return d | changes
+
+
+def test_integer_widths():
+    # The signed 32-bit fields reject values that ctypes would wrap negative,
+    # and non-integers, bools included
+    for name, value in (
+        ("grid_dimensions", [2**31 + 5, 3]),
+        ("grid_dimensions", [0.5, 3]),
+        ("grid_dimensions", [True, 3]),
+        ("expected_total_nodes", 2**31),
+        ("expected_nodes_per_leaf", 2**31),
+        ("expected_total_nodes", 0.5),
+        ("num_splits", -1),
+    ):
+        expect_error(
+            ValueError,
+            ll_sapi.GPStruct().from_dict,
+            grid_params(**{name: value}),
+            PARAMS,
+            match=name,
+        )
+    cps = {"rule": "fixed_indegree", "connection_counts": 2**31}
+    expect_error(
+        ValueError,
+        ll_sapi.CPStruct().from_dict,
+        cps,
+        PARAMS,
+        match="connection_counts",
+    )
+    # The largest values that fit are accepted and read back unchanged
+    gps = ll_sapi.GPStruct()
+    gps.from_dict(grid_params(expected_total_nodes=2**31 - 1), PARAMS)
+    assert gps.to_dict()["expected_total_nodes"] == 2**31 - 1
+    # int_range follows each alias' width and signedness
+    for ctype in (ll_sapi.vp_t, ll_sapi.nix_t, ll_sapi.tix_t, ll_sapi.count_t):
+        bits = 8 * ctypes.sizeof(ctype)
+        assert ll_sapi.int_range(ctype) == range(-(1 << (bits - 1)), 1 << (bits - 1))
+    for ctype in (ll_sapi.conn_index_t, ll_sapi.rng_seed_t, ctypes.c_size_t):
+        assert ll_sapi.int_range(ctype) == range(1 << (8 * ctypes.sizeof(ctype)))
+
+
+def test_bool_fields():
+    for value in (0.5, "x", 1, None):
+        expect_error(
+            ValueError,
+            ll_sapi.CPStruct().from_dict,
+            {"rule": "fixed_indegree", "edge_wrap": value},
+            PARAMS,
+            match="edge_wrap",
+        )
+
+
+def test_parameter_messages():
+    # A value of the wrong type names its parameter instead of leaking a
+    # TypeError, and an unknown name lists the valid ones
+    expect_error(
+        ValueError,
+        ll_sapi.MPStruct().from_dict,
+        {"mask_blueprint_name": "circular", "mask_blueprint_params": 1.0},
+        PARAMS,
+        match="mask_blueprint_params",
+    )
+    expect_error(
+        ValueError,
+        ll_sapi.MPStruct().from_dict,
+        {"mask_blueprint_name": "no_such_mask"},
+        PARAMS,
+        match=PARAMS["mask_shapes"][0],
+    )
+    expect_error(
+        ValueError,
+        ll_sapi.CPStruct().from_dict,
+        {"rule": "fixed_indegree", "weight_ufs_names": "inverse"},
+        PARAMS,
+        match="weight_ufs_names",
+    )
+
+
+def test_wrapper_arguments():
+    # Rejected before the wrapper's own library call (the first spatial call
+    # still runs the ABI check), so no state changes
+    for call, args, name in (
+        (nestgpu.set_num_threads, (2**31,), "num_threads"),
+        (nestgpu.set_num_threads, (0,), "num_threads"),
+        (nestgpu.set_rng_seed, (2**32,), "seed"),
+        (nestgpu.set_rng_seed, (-1,), "seed"),
+        (nestgpu.get_spatial_connections, (-1,), "conn_index"),
+        (nestgpu.get_connection_counts, (1.5,), "conn_index"),
+        (nestgpu.clear_spatial_connections, (2**64,), "conn_index"),
+    ):
+        expect_error(ValueError, call, *args, match=name)
+    expect_error(
+        ValueError, nestgpu.insert_positions_in_grid, "iaf_psc_exp", None, match="empty"
+    )
+
+
+def test_spatial_node_seq():
+    seq = ll_sapi.SpatialNodeSeq(1, 10, 0, 5)
+    expect_error(AttributeError, setattr, seq, "total_length", 3)
+    assert seq == ll_sapi.SpatialNodeSeq(1, 10, 0, 5) and "total_length=10" in repr(seq)
+
+
+def test_empty_views():
+    # Empty views keep their dtypes and shapes, so callers need no special case.
+    # The library sends an empty node view with dimension 0 and an empty
+    # position view with the grid's dimension.
+    nodes = ll_sapi.NodesViewStruct()
+    assert nodes.to_tuple() == ([], [])
+    indexes, coordinates = nodes.to_np_data()
+    assert indexes.shape == (0,) and indexes.dtype == ll_sapi.NP.dtype(ll_sapi.nix_t)
+    assert coordinates.shape == (0, 0)
+    assert coordinates.dtype == ll_sapi.NP.dtype(ll_sapi.space_t)
+
+    positions = ll_sapi.PositionViewStruct()
+    positions.dimensions_ = 3
+    assert positions.to_tuple() == []
+    array = positions.to_np_data()
+    assert array.shape == (0, 3) and array.dtype == ll_sapi.NP.dtype(ll_sapi.space_t)
+
+    counts = ll_sapi.ConnectionCountsViewStruct()
+    assert counts.to_tuple() == (([], []), ([], []))
+    for direction in counts.to_np_data():
+        ranks, rank_counts = direction
+        assert ranks.shape == rank_counts.shape == (0,)
+        assert ranks.dtype == ll_sapi.NP.dtype(ll_sapi.vp_t)
+
+    rank_view = ll_sapi.ConnectionViewPairArray()
+    assert ll_sapi.connection_view_pair_array_to_dict(rank_view) == {}
+
+
+def test_views_read_only():
+    nodes = ll_sapi.NodesViewStruct()
+    nodes.from_tuple(([1, 2], [[0.0, 1.0], [2.0, 3.0]]))
+    positions = ll_sapi.PositionViewStruct()
+    positions.from_tuple([[0.0, 1.0], [2.0, 3.0]])
+    for array in (*nodes.to_np_data(), positions.to_np_data()):
+        assert not array.flags.writeable
+        expect_error(ValueError, array.fill, 0)
+
+
+def test_position_view_reuse():
+    positions = ll_sapi.PositionViewStruct()
+    positions.from_tuple([[0.0, 1.0, 2.0]] * 4)
+    assert positions.coord_count_ == 12
+    # Refilling with nothing or with bad input leaves the struct empty
+    positions.from_tuple([])
+    assert positions.coord_count_ == 0 and not positions.coordinates_
+    positions.from_tuple([[0.0, 1.0]] * 2)
+    expect_error(ValueError, positions.from_tuple, [[0.0, 1.0], [2.0]])
+    assert positions.coord_count_ == 0 and not positions.coordinates_
+    positions.from_tuple([[0.0, 1.0]] * 2)
+    expect_error(TypeError, positions.from_tuple, [[0.0, 1.0], [2.0, "x"]])
+    assert positions.coord_count_ == 0 and not positions.coordinates_
+    # Only the mirrored fields exist: no attributes of other structs
+    assert not hasattr(positions, "node_count_") and not hasattr(positions, "indexes_")
+    # Point-major in, point-major out, in the flat order the library reads
+    points = [[float(p), p + 0.5, p + 0.25] for p in range(5)]
+    positions.from_tuple(points)
+    assert positions.coordinates_[:15] == list(itertools.chain.from_iterable(points))
+    assert positions.to_np_data().tolist() == points
+
+
+def test_abi_layout():
+    # Library side: the table the first spatial call checks
+    table = nestgpu.nestgpu_api._nestgpu.get_abi_layout()
+    try:
+        alpa = ll_sapi.safe_ptr_deref(table)
+        ll_sapi.check_abi_layout(alpa)
+        # Every alias and struct of ll_sapi is in the table, with the same
+        # sizes as its ctypes mirror
+        layouts = ll_sapi.abi_layout_pair_array_to_dict(alpa)
+        for name, ctype in ll_sapi._ABI_MIRRORS.items():
+            assert layouts[name][1] == ctypes.sizeof(ctype), name
+
+        class Swapped(ctypes.Structure):
+            _fields_ = [
+                ("coord_count_", ctypes.c_size_t),
+                ("dimensions_", ll_sapi.dim_t),
+                ("coordinates_", ctypes.POINTER(ll_sapi.space_t)),
+            ]
+
+        # A changed alias width or field order on one side is reported by name
+        for name, mirror in (
+            ("vp_t", ctypes.c_int64),
+            ("space_t", ctypes.c_float),
+            ("PositionViewStruct", Swapped),
+        ):
+            original = ll_sapi._ABI_MIRRORS[name]
+            ll_sapi._ABI_MIRRORS[name] = mirror
+            try:
+                expect_error(RuntimeError, ll_sapi.check_abi_layout, alpa, match=name)
+            finally:
+                ll_sapi._ABI_MIRRORS[name] = original
+    finally:
+        nestgpu.free_gc()
+
+
+def test_centered_grid_params():
+    # Factors multiply back to the tile count, largest first; the tiles cover
+    # the extent; the origin (center of tile 0) is the grid's center moved back
+    # by half the grid's span, whatever the rotation
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for dimensions, angles in ((2, ()), (2, (37.5,)), (3, ()), (3, (30, -10, 20))):
+            for num_tiles in (1, 2, 6, 7, 12, 60, 64):
+                extent = 3.0 * num_tiles
+                params = nestgpu.centered_grid_params(
+                    num_tiles, dimensions, extent, angles
+                )
+                factors = params["grid_dimensions"]
+                assert math.prod(factors) == num_tiles
+                assert factors == sorted(factors, reverse=True)
+                assert factors == ll_sapi.balanced_factors(num_tiles, dimensions)
+                sides = params["tile_side_lengths"]
+                assert len(sides) == dimensions
+                assert math.isclose(math.prod(sides) * num_tiles, extent)
+                half_span = [s * (n - 1) / 2 for s, n in zip(sides, factors)]
+                origin = params["grid_origin"]
+                assert len(origin) == dimensions
+                assert math.isclose(
+                    math.hypot(*origin), math.hypot(*half_span), abs_tol=1e-12
+                ), (origin, half_span)
+                if not angles:
+                    for o, h in zip(origin, half_span):
+                        assert math.isclose(o, -h, abs_tol=1e-12), (origin, half_span)
+    # Clockwise rotation, exact at 90 degrees: the offset (-h0, -h1) turns
+    # into (-h1, h0)
+    params = nestgpu.centered_grid_params(6, 2, 6.0, (90.0,))
+    h0, h1 = (s * (n - 1) / 2 for s, n in zip(params["tile_side_lengths"], [3, 2]))
+    assert params["grid_dimensions"] == [3, 2]
+    assert params["grid_origin"] == [-h1, h0], (params["grid_origin"], h0, h1)
+    # A prime count elongates the tiles, which warns
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        nestgpu.centered_grid_params(7, 2, 1.0)
+    assert any("elongated" in str(w.message) for w in caught)
+    for args in ((0, 2, 1.0), (4, 4, 1.0), (4, 2, 0.0), (4, 2, float("inf"))):
+        expect_error(ValueError, nestgpu.centered_grid_params, *args)
+    expect_error(
+        ValueError, nestgpu.centered_grid_params, 4, 2, 1.0, tile_type="hexagon"
+    )
 
 
 def main() -> int:

@@ -18,6 +18,11 @@ import nestgpu
 
 parser = ArgumentParser()
 parser.add_argument("--no_space", action="store_true")
+parser.add_argument(
+    "--centered",
+    action="store_true",
+    help="check a grid from centered_grid_params instead (one grid per run)",
+)
 parser.add_argument("--dims", type=int, choices=(2, 3), default=2)
 parser.add_argument("--rng_seed", type=int, default=12345)
 parser.add_argument("--verbosity", type=int, default=20)
@@ -187,6 +192,107 @@ def check_insertion(dims: int, center: typing.List[float]) -> None:
         raise AssertionError("positions of another dimension were accepted")
 
 
+def as_lists(data: typing.Any) -> typing.Any:
+    """data with every NumPy array, tuple and list as nested lists, so views
+    and copies compare equal"""
+    if isinstance(data, np.ndarray):
+        return data.tolist()
+    if isinstance(data, dict):
+        return {key: as_lists(value) for key, value in data.items()}
+    if isinstance(data, (list, tuple)):
+        return [as_lists(value) for value in data]
+    return data
+
+
+def read_only_arrays(data: typing.Any) -> typing.Iterator[np.ndarray]:
+    if isinstance(data, np.ndarray):
+        yield data
+    elif isinstance(data, dict):
+        for value in data.values():
+            yield from read_only_arrays(value)
+    elif isinstance(data, (list, tuple)):
+        for value in data:
+            yield from read_only_arrays(value)
+
+
+def check_views(sp_ns, conn_index: int) -> None:
+    """Each view_* call returns the data of its get_* call as read-only
+    arrays, which stay valid across later get_* calls until free_view_gc"""
+    views = {
+        "nodes": nestgpu.view_node_positions(sp_ns),
+        "grid": nestgpu.view_grid_vertices(),
+        "connections": nestgpu.view_spatial_connections(conn_index),
+        "counts": nestgpu.view_connection_counts(conn_index),
+    }
+    expected = {
+        "nodes": nestgpu.get_node_positions(sp_ns),
+        "grid": nestgpu.get_grid_vertices(),
+        "connections": nestgpu.get_spatial_connections(conn_index),
+        "counts": nestgpu.get_connection_counts(conn_index),
+    }
+    for name, view in views.items():
+        assert as_lists(view) == as_lists(expected[name]), name
+        for array in read_only_arrays(view):
+            assert not array.flags.writeable, name
+    # View data builds up until freed, which invalidates every view at once
+    nestgpu.free_view_gc()
+
+
+def check_errors(sp_ns, center: typing.List[float], ball_name: str) -> None:
+    """A library error raises ValueError with the library's message, and
+    leaves no error state behind for the next call"""
+    invalid_mask = {
+        "source_mask_name": ball_name,
+        "source_mask_origin": tuple(center),
+        "source_mask_params": (-1.0,),
+    }
+    expected = nestgpu.get_node_positions(sp_ns)
+    for call in (nestgpu.get_node_positions, nestgpu.view_node_positions):
+        try:
+            call(sp_ns, invalid_mask)
+        except ValueError as e:
+            # The library's message, e.g. "Invalid circular mask param"
+            assert "mask param" in str(e), str(e)
+        else:
+            raise AssertionError(f"{call.__name__} accepted a negative radius")
+        assert nestgpu.GetErrorCode() == 0, call.__name__
+        assert nestgpu.get_node_positions(sp_ns) == expected, call.__name__
+        assert as_lists(nestgpu.view_node_positions(sp_ns)) == as_lists(expected)
+    nestgpu.free_view_gc()
+
+
+def centered_main() -> None:
+    """A grid from centered_grid_params: every tile, rotated or not, around
+    the origin, with the tiles covering the requested extent"""
+    num_processes = nestgpu.HostNum()
+    dims = args.dims
+    num_tiles = (6 if dims == 2 else 12) * num_processes
+    angles = (37.5,) if dims == 2 else (30.0, -10.0, 20.0)
+    extent = 2.0
+    params = nestgpu.centered_grid_params(num_tiles, dims, extent, angles)
+    assert reduce(lambda x, y: x * y, params["grid_dimensions"], 1) == num_tiles
+    nestgpu.generate_tile_grid(params, rank_tile_ownership="shared")
+
+    tile_indexes, tile_vertices, _ = nestgpu.get_grid_vertices()
+    assert sorted(tile_indexes) == list(range(num_tiles)), tile_indexes
+    vertices = [v for tile in tile_vertices for v in tile]
+    assert len(vertices) == num_tiles * (4 if dims == 2 else 8), len(vertices)
+    # Equal tiles: the mean of all vertices is the mean of the tile centers
+    tolerance = 1e-9 * extent ** (1 / dims)
+    for d in range(dims):
+        mean = sum(v[d] for v in vertices) / len(vertices)
+        assert abs(mean) <= tolerance, (d, mean)
+    # The tiles cover the square or cube of the extent: its corners are the
+    # vertices farthest from the origin, at half its diagonal
+    radius = 0.5 * extent ** (1 / dims) * dims**0.5
+    farthest = max(sum(x * x for x in v) ** 0.5 for v in vertices)
+    assert abs(farthest - radius) <= 1e-9 * radius, (farthest, radius)
+
+    view = nestgpu.view_grid_vertices()
+    assert as_lists(view) == as_lists(nestgpu.get_grid_vertices())
+    nestgpu.free_view_gc()
+
+
 def main() -> None:
     nestgpu.set_rng_seed(args.rng_seed)
     nestgpu.SetBoolParam("check_node_maps", True)
@@ -265,6 +371,10 @@ def main() -> None:
             "prob_df_params": [0.2],
         },
     )
+
+    LOG.info("RANK %i: checking views and errors", local_rank)
+    check_views(sp_ns, conn_index)
+    check_errors(sp_ns, center, ball_name)
 
     LOG.info("RANK %i: calibrating network", local_rank)
     nestgpu.Calibrate()
@@ -352,6 +462,8 @@ if __name__ == "__main__":
         nestgpu.ConnectMpiInit()
         if args.no_space:
             no_space_main()
+        elif args.centered:
+            centered_main()
         else:
             main()
         nestgpu.MpiFinalize()
