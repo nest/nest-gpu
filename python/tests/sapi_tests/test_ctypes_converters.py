@@ -641,9 +641,7 @@ def test_centered_grid_params():
     assert any("elongated" in str(w.message) for w in caught)
     for args in ((0, 2, 1.0), (4, 4, 1.0), (4, 2, 0.0), (4, 2, float("inf"))):
         expect_error(ValueError, nestgpu.centered_grid_params, *args)
-    expect_error(
-        ValueError, nestgpu.centered_grid_params, 4, 2, 1.0, tile_type="hexagon"
-    )
+    expect_error(ValueError, nestgpu.centered_grid_params, 4, 2, 1.0, tile_type="box")
 
 
 def main() -> int:

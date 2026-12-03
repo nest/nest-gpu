@@ -23,6 +23,7 @@ import collections.abc
 import ctypes
 import dataclasses
 import enum
+import fractions
 import itertools
 import math
 import numbers
@@ -1724,6 +1725,12 @@ def balanced_factorization(
     raise AssertionError("n itself is always a valid largest factor")
 
 
+# The problem MPI_Dims_create specifies for process grids: "The dimensions
+# are set to be as close to each other as possible", "ordered in
+# nonincreasing order":
+#   MPI Forum, MPI: A Message-Passing Interface Standard, Version 4.1, 2023,
+#   section 9.5.2 "Cartesian Convenience Function: MPI_DIMS_CREATE".
+#   https://www.mpi-forum.org/docs/mpi-4.1/mpi41-report/node225.htm
 def balanced_factors(n: int, m: int) -> typing.List[int]:
     """The m factors of n, descending, as equal as possible: the smallest
     possible largest factor, then the smallest second, and so on (60 in 3:
@@ -1735,6 +1742,158 @@ def balanced_factors(n: int, m: int) -> typing.List[int]:
         raise ValueError(f"Cannot split {n!r} into {m!r} factors")
     n, m = int(n), int(m)
     return balanced_factorization(n, prime_factors(n), m)
+
+
+# Tile shapes of centered grids per dimension, the default first
+CENTERED_TILE_TYPES = {
+    2: ("rectangle", "triangle", "hexagon"),
+    3: ("box", "triangular_prism", "hexagonal_prism"),
+}
+
+
+def max_ratio(ratio: fractions.Fraction) -> fractions.Fraction:
+    """The larger of ratio and its inverse: how far ratio is from 1"""
+    return max(ratio, 1 / ratio)
+
+
+# Offset-row (pointy-top) hexagon lattice: centers sqrt(3) edge_length apart
+# within a row, rows 1.5 edge_length apart, every other row shifted by half
+# a column (sections "Offset coordinates" and, for the spacings, "Hex to
+# pixel"):
+#   A. Patel, Hexagonal Grids, Red Blob Games, 2013 (updated 2026).
+#   https://www.redblobgames.com/grids/hexagons/
+def hexagon_period_aspect2(nx: int, ny: int) -> fractions.Fraction:
+    """The squared longer over shorter side of the edge-wrap period of nx by
+    ny hexagons, exact: the columns are sqrt(3) edge_length apart and the
+    rows 1.5 edge_length, so the squared ratio is
+    (sqrt(3) nx / (1.5 ny))^2 = 4 nx^2 / (3 ny^2)"""
+    return max_ratio(fractions.Fraction(4 * nx * nx, 3 * ny * ny))
+
+
+def hexagon_faces(num_tiles: int) -> typing.Iterator[typing.Tuple[int, int]]:
+    """The (nx, ny) with nx * ny = num_tiles and ny even (hexagon rows
+    alternate), ny ascending"""
+    for ny, _ in divisors_with_factors(prime_factors(num_tiles)):
+        if ny % 2 == 0:
+            yield num_tiles // ny, ny
+
+
+def hexagon_face(num_tiles: int) -> typing.Tuple[int, int]:
+    """The hexagon_faces entry whose edge-wrap period is closest to a square;
+    ties go to the smaller ny. num_tiles is even."""
+    return min(
+        hexagon_faces(num_tiles),
+        key=lambda face: (hexagon_period_aspect2(*face), face[1]),
+    )
+
+
+# Regular hexagon of side edge_length: area 3 sqrt(3) / 2 edge_length^2
+# (equation 8), width across flats twice the inradius sqrt(3) / 2
+# edge_length (equation 2):
+#   E. W. Weisstein, "Regular Hexagon", MathWorld--A Wolfram Resource.
+#   https://mathworld.wolfram.com/RegularHexagon.html
+def hexagon_edge_length(face_area: float, face_tiles: int) -> float:
+    """The edge length of face_tiles regular hexagons covering face_area: a
+    hexagon covers 3 sqrt(3) / 2 edge_length^2"""
+    return math.sqrt(2 * face_area / (3 * math.sqrt(3) * face_tiles))
+
+
+def hexagonal_prism_layout(
+    num_tiles: int, region_side_length: float
+) -> typing.Tuple[typing.List[int], typing.List[float], float]:
+    """(nx, ny, nz), [edge_length, height_length] and the elongation of
+    num_tiles hexagonal prisms (num_tiles even) filling a cube of side
+    region_side_length: each layer of nx * ny hexagons covers the cube's
+    face and height_length = region_side_length / nz.
+
+    The layout has the most isotropic prisms (height_length closest to the
+    hexagon width sqrt(3) edge_length), then the squarest face, then the
+    smaller ny and nz. The comparisons are exact: with
+    edge_length^2 = 2 region_side_length^2 / (3 sqrt(3) nx ny), the squared
+    width over height is (sqrt(3) edge_length / height_length)^2
+    = width_ratio_key / sqrt(3), where width_ratio_key = 2 nz^2 / (nx ny),
+    so the anisotropy to the fourth power is
+    max(width_ratio_key^2 / 3, 3 / width_ratio_key^2), a fraction."""
+    layouts = []
+    for nz, _ in divisors_with_factors(prime_factors(num_tiles)):
+        for nx, ny in hexagon_faces(num_tiles // nz):
+            width_ratio_key = fractions.Fraction(2 * nz * nz, nx * ny)
+            anisotropy4 = max_ratio(width_ratio_key * width_ratio_key / 3)
+            layouts.append((anisotropy4, hexagon_period_aspect2(nx, ny), ny, nz, nx))
+    anisotropy4, aspect2, ny, nz, nx = min(layouts)
+    edge_length = hexagon_edge_length(region_side_length**2, nx * ny)
+    return (
+        [nx, ny, nz],
+        [edge_length, region_side_length / nz],
+        max(float(anisotropy4) ** 0.25, math.sqrt(aspect2)),
+    )
+
+
+def centered_grid_layout(
+    tile_type: str, num_tiles: int, dimensions: int, extent: float
+) -> typing.Tuple[typing.List[int], typing.List[float], float]:
+    """The grid dimensions, the tile side lengths (in the order the tile
+    type takes them) and the elongation (the longest over the shortest
+    length that should match, 1 at best) of a centered grid of num_tiles
+    tiles of tile_type whose tiles have a total area (2D) or volume (3D) of
+    extent, filling a square or cube of side region_side_length as nearly
+    as the factors allow:
+    - rectangles and boxes: the balanced factors of num_tiles; the lengths
+      [x_length, y_length(, height_length)] are region_side_length divided
+      by the factor of their axis;
+    - triangles and triangular prisms: pairs of triangles form the
+      rectangles or boxes of num_tiles / 2 cells, laid out the same way
+      with x doubled; the lengths are those of the cells;
+    - hexagons: the face of hexagon_face, [edge_length] from the area;
+    - hexagonal prisms: hexagonal_prism_layout, [edge_length, height_length].
+    Triangles and hexagons need an even num_tiles (their lattices pair the
+    x positions or alternate the rows) or a single tile, else ValueError; a
+    single tile is as isotropic as its shape allows."""
+    region_side_length = extent ** (1 / dimensions)
+    match tile_type:
+        case "rectangle" | "box":
+            factors = balanced_factors(num_tiles, dimensions)
+            return (
+                factors,
+                [region_side_length / n for n in factors],
+                factors[0] / factors[-1],
+            )
+        case "triangle" | "triangular_prism" | "hexagon" | "hexagonal_prism" if (
+            num_tiles % 2 and num_tiles != 1
+        ):
+            raise ValueError(
+                f"A centered {tile_type} grid needs an even number of tiles or a "
+                f"single one, not {num_tiles}"
+            )
+        case "triangle" | "triangular_prism" if num_tiles == 1:
+            # Half a square (2D) or of a cube's base (3D): legs of equal
+            # length, as long as the prism is high
+            leg_length = (2 * extent) ** (1 / dimensions)
+            return [1] * dimensions, [leg_length] * dimensions, 1.0
+        case "triangle" | "triangular_prism":
+            cells = balanced_factors(num_tiles // 2, dimensions)
+            return (
+                [2 * cells[0], *cells[1:]],
+                [region_side_length / n for n in cells],
+                cells[0] / cells[-1],
+            )
+        case "hexagon":
+            nx, ny = (1, 1) if num_tiles == 1 else hexagon_face(num_tiles)
+            return (
+                [nx, ny],
+                [hexagon_edge_length(extent, num_tiles)],
+                math.sqrt(hexagon_period_aspect2(nx, ny)) if num_tiles > 1 else 1.0,
+            )
+        case "hexagonal_prism" if num_tiles == 1:
+            # height_length = sqrt(3) edge_length, the hexagon width: the
+            # volume 3 sqrt(3) / 2 edge_length^2 height_length is
+            # 9 / 2 edge_length^3
+            edge_length = (2 * extent / 9) ** (1 / 3)
+            return [1, 1, 1], [edge_length, math.sqrt(3) * edge_length], 1.0
+        case "hexagonal_prism":
+            return hexagonal_prism_layout(num_tiles, region_side_length)
+        case _:
+            raise ValueError(f"No centered grid layout for {tile_type!r} tiles")
 
 
 def check_rank_tile_ownership(

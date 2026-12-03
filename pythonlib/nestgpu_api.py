@@ -4333,8 +4333,9 @@ def set_rng_type(rng_type: str) -> None:
     ll_sapi.check_bool(ret)
 
 
-# Tiles elongated beyond this aspect ratio raise a warning (6 tiles, 3 x 2,
-# stay below; 7 tiles, 7 x 1, do not)
+# Grids whose tiles are elongated beyond this ratio (see
+# ll_sapi.centered_grid_layout) raise a warning: 6 rectangles, 3 x 2, stay
+# below; 7, 7 x 1, do not
 _CENTERED_TILE_ASPECT_LIMIT = 2
 
 
@@ -4346,17 +4347,27 @@ def centered_grid_params(
     angles: typing.Sequence[float] | None = None,
     tile_type: str | None = None,
 ) -> dict:
-    """grid_params for generate_tile_grid: num_tiles rectangle (2D) or box
-    (3D) tiles covering a square or cube of area or volume extent, centered on
-    the origin and turned by angles (degrees, clockwise; 3D: about z, y, x).
-    The grid dimensions are the most balanced factors of num_tiles, largest
-    along x; each tile spans the square's or cube's side divided by its axis'
-    factor. Call it before generate_tile_grid and adjust the result if needed,
-    e.g. num_tiles = get_num_processes() for one tile per rank. Warns when the
-    factors are unbalanced (e.g. a prime num_tiles), which elongates tiles.
-    Lengths are in the units of the node positions; tile_type, when given,
-    must be "rectangle" (2D) or "box" (3D), else ValueError. The origin is
-    computed by the library, so the grid is centered exactly."""
+    """grid_params for generate_tile_grid: num_tiles tiles of tile_type with
+    a total area (2D) or volume (3D) of extent, filling a square or cube as
+    nearly as the tile count allows, centered on the origin (the mean of the
+    tile centroids) and turned by angles (degrees, clockwise; 3D: about z, y,
+    x). tile_type is rectangle (default), triangle or hexagon in 2D, box
+    (default), triangular_prism or hexagonal_prism in 3D.
+
+    Rectangles and boxes take the most balanced factors of num_tiles, largest
+    along x, each tile spanning the side divided by its axis' factor; any
+    count works. Triangles pair into rectangles (and triangular prisms into
+    boxes) laid out the same way; hexagon grids take the factors with an
+    even y whose edge-wrap period is closest to a square, and hexagonal
+    prisms those whose prisms are closest to isotropic (height near the
+    hexagon width). Triangles and hexagons need an even num_tiles or a
+    single tile, else ValueError. Warns when the tiles or the period are
+    elongated (e.g. a prime num_tiles).
+
+    Call it before generate_tile_grid and adjust the result if needed, e.g.
+    num_tiles = get_num_processes() for one tile per rank. Lengths are in the
+    units of the node positions. The origin is computed by the library, so
+    the grid is centered exactly."""
     validate = ll_sapi.validate_param
     validate(
         "num_tiles",
@@ -4369,29 +4380,31 @@ def centered_grid_params(
         lambda d: ll_sapi.is_integer(d, ll_sapi.dim_t) and d in (2, 3),
     )
     validate("extent", extent, lambda e: ll_sapi.is_real(e) and 0 < e < float("inf"))
-    supported_type = "rectangle" if dimensions == 2 else "box"
-    if tile_type is not None and tile_type != supported_type:
+    tile_types = ll_sapi.CENTERED_TILE_TYPES[dimensions]
+    if tile_type is None:
+        tile_type = tile_types[0]
+    elif tile_type not in tile_types:
         raise ValueError(
-            f"Invalid value {tile_type!r} for parameter tile_type: centered "
-            "grids support rectangle (2D) and box (3D) tiles"
+            f"Invalid value {tile_type!r} for parameter tile_type: {dimensions}D "
+            "centered grids take " + ", ".join(tile_types)
         )
-    grid_dimensions = ll_sapi.balanced_factors(num_tiles, dimensions)
-    # The tiles' longest over shortest side; elongated tiles have large
-    # enclosing disks for their area, which widens the tile overlap tests
-    aspect = grid_dimensions[0] / grid_dimensions[-1]
+    grid_dimensions, side_lengths, aspect = ll_sapi.centered_grid_layout(
+        tile_type, num_tiles, dimensions, extent
+    )
+    # Elongated tiles have large enclosing disks for their area, which widens
+    # the tile overlap tests
     if _CENTERED_TILE_ASPECT_LIMIT < aspect:
         warnings.warn(
             f"{num_tiles} tiles give a {' x '.join(map(str, grid_dimensions))} "
-            f"grid of elongated tiles (aspect {aspect:g}); a tile count with "
-            "more balanced factors gives more even tiles",
+            f"{tile_type} grid of elongated tiles (aspect {aspect:g}); a tile "
+            "count with more balanced factors gives more even tiles",
             stacklevel=3,
         )
-    side = extent ** (1 / dimensions)
     grid_params = {
         "grid_origin": [0.0] * dimensions,
         "grid_dimensions": grid_dimensions,
-        "tile_type": supported_type,
-        "tile_side_lengths": [side / n for n in grid_dimensions],
+        "tile_type": tile_type,
+        "tile_side_lengths": side_lengths,
         "tile_angular_offsets": list(angles) if angles is not None else [],
     }
     gps = ll_sapi.GPStruct()
