@@ -17,7 +17,6 @@ from mpi4py import MPI
 import nestgpu
 
 parser = ArgumentParser()
-parser.add_argument("--no_space", action="store_true")
 parser.add_argument(
     "--centered",
     nargs="?",
@@ -69,48 +68,6 @@ def update_verbosity():
     stdout = logging.StreamHandler(sys.stdout)
     stdout.setFormatter(logging.Formatter("%(levelname)s:\n%(message)s"))
     logging.basicConfig(level=args.verbosity, handlers=(stdout,))
-
-
-def no_space_main() -> None:
-    nestgpu.SetKernelStatus({"rnd_seed": args.rng_seed, "check_node_maps": True})
-
-    local_rank = nestgpu.HostId()
-    num_processes = nestgpu.HostNum()
-    local_ns = None
-    nodes = []
-
-    if 1 < num_processes:
-        for i in range(num_processes):
-            nodes.append(nestgpu.RemoteCreate(i, "iaf_psc_exp", 100).node_seq)
-        local_ns = nodes[local_rank]
-    else:
-        local_ns = nestgpu.Create("iaf_psc_exp", 100)
-
-    if 1 < num_processes:
-        for i in range(num_processes):
-            for j in range(num_processes):
-                nestgpu.RemoteConnect(
-                    i,
-                    nodes[i],
-                    j,
-                    nodes[j],
-                    {"rule": "fixed_indegree", "indegree": 10},
-                    {"weight": 1, "delay": 1},
-                )
-    else:
-        nestgpu.Connect(
-            local_ns,
-            local_ns,
-            {"rule": "fixed_indegree", "indegree": 10},
-            {"weight": 1, "delay": 1},
-        )
-
-    nestgpu.Calibrate()
-
-    conn_list = nestgpu.GetConnections(local_ns, local_ns)
-    conn_status = nestgpu.GetConnectionStatus(conn_list)
-    print(json.dumps(conn_status, indent=4))
-    print(len(conn_status))
 
 
 def check_grid_vertices(dims: int, vertices_per_tile: int) -> typing.List[float]:
@@ -295,6 +252,7 @@ def tile_size_from_vertices(tile: typing.List[typing.List[float]], dims: int) ->
 def centered_main() -> None:
     """A grid from centered_grid_params of the --centered shape: every tile,
     rotated, around the origin, with the tiles covering the requested extent"""
+    nestgpu.SetBoolParam("check_node_maps", True)
     num_processes = nestgpu.HostNum()
     dims = args.dims
     tile_type, vertices_per_tile = CENTERED_TILES[(args.centered, dims)]
@@ -498,9 +456,7 @@ if __name__ == "__main__":
     update_verbosity()
     try:
         nestgpu.ConnectMpiInit()
-        if args.no_space:
-            no_space_main()
-        elif args.centered:
+        if args.centered:
             centered_main()
         else:
             main()
