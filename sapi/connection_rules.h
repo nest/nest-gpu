@@ -65,6 +65,31 @@ inline count_t draw_connections(AnyRNG &rng, DistributionT &dist,
   }
 }
 
+// Minimal displacement from driver to pool over the image displacements
+// selected by the used_displacements bitmask; first is false if none is in
+// the mask. Shared by the per-pair loops, which must inline it with the node
+// tests: it sits above GCC's default per-callee limit, which sapi_kernel
+// raises (max-inline-insns-single, CMakeLists.txt; 24-50% slower when called)
+template <Coordinate CoordT>
+inline OptDisp<CoordT>
+find_minimal_displacement(const Mask<CoordT> &mask, const CoordT &driver,
+                          const CoordT &pool,
+                          const std::vector<CoordT> &image_displacements,
+                          const count_t used_displacements) {
+  shift_t index = 0;
+  OptDisp<CoordT> min_displacement;
+  for (const auto &disp : image_displacements)
+    if (0 != (used_displacements & 1 << index++)) {
+      const auto displacement = mask.coord_in_mask(driver, pool + disp);
+      if (displacement.first &&
+          (!min_displacement.first ||
+           std::isless(displacement.second.distance2_,
+                       min_displacement.second.distance2_)))
+        min_displacement = displacement;
+    }
+  return min_displacement;
+}
+
 template <Coordinate CoordT, typename DistributionT,
           bool allow_self_connections, bool allow_multiplicity>
 count_t compute_minimal_displacement(
@@ -81,25 +106,9 @@ count_t compute_minimal_displacement(
       return conn_limit;
   }
 
-  // Minimal displacement from driver to pool over the image displacements
-  // selected by the used_displacements bitmask; first is false if none is in
-  // the mask. Written out here and in generate_fixed_number_connections
-  // rather than shared through a helper: the mask node tests are inlined into
-  // this loop, and a helper holding it stays inlined into its caller only
-  // while its size is under GCC's single-function inlining limit, which small
-  // changes to the node tests crossed (about 30% slower when it is not).
-  shift_t index = 0;
-  OptDisp<CoordT> min_displacement;
-  for (const auto &disp : image_displacements)
-    if (0 != (used_displacements & 1 << index++)) {
-      const auto displacement =
-          mask.coord_in_mask(driver_node.second, pool_node.second + disp);
-      if (displacement.first &&
-          (!min_displacement.first ||
-           std::isless(displacement.second.distance2_,
-                       min_displacement.second.distance2_)))
-        min_displacement = displacement;
-    }
+  const auto min_displacement =
+      find_minimal_displacement(mask, driver_node.second, pool_node.second,
+                                image_displacements, used_displacements);
 
   if (!min_displacement.first)
     return conn_limit;
@@ -349,22 +358,9 @@ std::size_t generate_fixed_number_connections(
             continue;
         }
 
-        // Minimal displacement over the selected image displacements, written
-        // out here like in the probabilistic compute_minimal_displacement: a
-        // per-pair helper holding it was not inlined into this loop (about
-        // 50% slower fixed-number rules, measured 2026-11-26)
-        shift_t index = 0;
-        OptDisp<CoordT> min_displacement;
-        for (const auto &disp : image_displacements)
-          if (0 != (combination.second.used_displacements_ & 1 << index++)) {
-            const auto displacement =
-                mask.coord_in_mask(driver_node.second, pool_node.second + disp);
-            if (displacement.first &&
-                (!min_displacement.first ||
-                 std::isless(displacement.second.distance2_,
-                             min_displacement.second.distance2_)))
-              min_displacement = displacement;
-          }
+        const auto min_displacement = find_minimal_displacement(
+            mask, driver_node.second, pool_node.second, image_displacements,
+            combination.second.used_displacements_);
 
         if (!min_displacement.first)
           continue;

@@ -92,16 +92,14 @@ initialize_shell_mask_helpers(Mask<CoordT> &mask,
 }
 
 // Node tests, dispatched per dimension from coord_in_mask (mask_geometry.h) in
-// the per-pair loops of connection_rules.h, which inline them. They are
-// written out without shared helper layers, which pushed the dispatch over
-// GCC's inlining limit when the loop was a separate function (about 30% slower
-// connection generation, measured 2026-11-25); not re-measured since the loops
-// were folded into their callers. The exceptions are single expressions chosen
-// at compile time (placed_displacement, ellipsoid_rotation): the per-pair
-// loops compile to the same code as with the expression written out (checked
-// 2026-11-28 and 2026-11-30). The cell tests check once that the helper
-// vectors hold the edges (InplaceVector's operator[] does not check) and call
-// the overload of their dimension.
+// the per-pair loops of connection_rules.h, which inline them through
+// find_minimal_displacement. That depends on GCC's per-callee and unit-wide
+// inlining limits, which sapi_kernel raises (CMakeLists.txt): without them the
+// helper layers below pushed the dispatch out of line (about 30% slower
+// connection generation, measured 2026-11-25). Check the per-pair functions
+// for calls after changing a node test. The cell tests check once that the
+// helper vectors hold the edges (InplaceVector's operator[] does not check) and
+// call the overload of their dimension.
 
 // The squared distances compare with floor 0 (leq_test<0.>): only relative
 // to the squared mask size, at any length scale. The one-node forms (source
@@ -123,14 +121,23 @@ inline CoordT placed_displacement(const CoordT &a, const CoordT &b,
 
 // Centered shapes (balls, ellipsoids, parallelotopes): the bounding disk is
 // centered on the anchor, so the disk displacement is the anchor displacement.
-// A ball is its bounding disk.
-template <bool placed = true, Coordinate CoordT>
-inline OptDisp<CoordT> coord_in_ball_mask(const CoordT &a, const CoordT &b,
-                                          const Mask<CoordT> &mask) {
+// Returns that displacement of b, flagged whether it lies within the bounding
+// disk (the prefilter of the exact shape test).
+template <bool placed, Coordinate CoordT>
+inline OptDisp<CoordT> anchor_displacement_in_disk(const CoordT &a,
+                                                   const CoordT &b,
+                                                   const Mask<CoordT> &mask) {
   OptDisp<CoordT> od(false, construct_displacement(placed_displacement<placed>(
                                 a, b, mask.anchor_)));
   od.first = leq_test<0.>(od.second.distance2_, mask.bounding_disk_.radius2_);
   return od;
+}
+
+// A ball is its bounding disk
+template <bool placed = true, Coordinate CoordT>
+inline OptDisp<CoordT> coord_in_ball_mask(const CoordT &a, const CoordT &b,
+                                          const Mask<CoordT> &mask) {
+  return anchor_displacement_in_disk<placed>(a, b, mask);
 }
 
 template <Coordinate CoordT>
@@ -186,9 +193,8 @@ inline auto ellipsoid_rotation(const Mask<CoordT> &mask) {
 template <bool placed = true, Coordinate CoordT>
 inline OptDisp<CoordT> coord_in_ellipsoid_mask(const CoordT &a, const CoordT &b,
                                                const Mask<CoordT> &mask) {
-  OptDisp<CoordT> od(false, construct_displacement(placed_displacement<placed>(
-                                a, b, mask.anchor_)));
-  if (leq_test<0.>(od.second.distance2_, mask.bounding_disk_.radius2_)) {
+  auto od = anchor_displacement_in_disk<placed>(a, b, mask);
+  if (od.first) {
     assert(0 < mask.helper_vectors_.size());
     od.first = displacement_in_ellipsoid(
         1 < mask.helper_vectors_.size()
@@ -213,9 +219,8 @@ template <bool placed = true, Coordinate CoordT>
 inline OptDisp<CoordT> coord_in_parallelotope_mask(const CoordT &a,
                                                    const CoordT &b,
                                                    const Mask<CoordT> &mask) {
-  OptDisp<CoordT> od(false, construct_displacement(placed_displacement<placed>(
-                                a, b, mask.anchor_)));
-  if (leq_test<0.>(od.second.distance2_, mask.bounding_disk_.radius2_)) {
+  auto od = anchor_displacement_in_disk<placed>(a, b, mask);
+  if (od.first) {
     assert(CoordT::D < mask.helper_vectors_.size());
     assert(1 < mask.helper_scalars_.size());
     if constexpr (CoordT::D == 2)
