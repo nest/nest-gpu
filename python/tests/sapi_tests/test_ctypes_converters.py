@@ -11,6 +11,7 @@ Authors: JoseJVS.
 """
 
 import ctypes
+import gc
 import itertools
 import math
 import sys
@@ -178,6 +179,31 @@ def test_grid_tile_vertices_map():
     assert t_test[0] == n_test[0].tolist()
     assert t_test[1] == n_test[1].tolist()
     assert t_test[2] == n_test[2].tolist()
+
+
+def test_grid_view_extra_values():
+    # More coordinates per vertex than the dimension: the values are counted
+    # before anything is written, so nothing lands past the arrays
+    num_tiles = 2000
+    vertices = [[[0.0, 0.0, 0.0]] * 4] * num_tiles
+    leaves = [[[[0.0, 0.0, 0.0]] * 4]] * num_tiles
+    gvs = ll_sapi.GridViewStruct()
+    expect_error(
+        ValueError,
+        gvs.from_tuple,
+        2,
+        num_tiles,
+        1,
+        4,
+        4,
+        (list(range(num_tiles)), vertices, leaves),
+        match="tile vertices",
+    )
+    assert gvs.num_tiles_ == 0 and not gvs.tile_vertices_
+    # Heap corruption from an overflow would surface in later allocations
+    junk = [bytearray(64) for _ in range(100_000)]
+    gc.collect()
+    assert len(junk) == 100_000
 
 
 def test_dtns():

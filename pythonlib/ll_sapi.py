@@ -115,6 +115,34 @@ def check_count_ptrs(count: int, ptrs: typing.Sequence[typing.Any], what: str) -
         raise ValueError(f"Corrupted {what}")
 
 
+def filled_array(
+    ctype: type[CData], values: typing.Iterable[typing.Any]
+) -> ctypes.Array:
+    """A ctypes array of ctype holding values, filled by one slice assignment
+    (faster than the array constructor or an element loop) that converts each
+    value as an item assignment would: integers wrap, and a value ctype
+    cannot hold raises TypeError. Values that are not an indexable sequence
+    (sets, generators) are collected into a tuple first."""
+    if not isinstance(values, (list, tuple, range)) and not (
+        NP is not None and isinstance(values, NP.ndarray)
+    ):
+        values = tuple(values)
+    array = (ctype * len(values))()
+    array[:] = values
+    return array
+
+
+def filled_array_of(
+    ctype: type[CData], values: typing.Iterable[typing.Any], count: int, what: str
+) -> ctypes.Array:
+    """filled_array, but ValueError naming what unless there are exactly
+    count values"""
+    array = filled_array(ctype, values)
+    if len(array) != count:
+        raise ValueError(f"Invalid {what}: {len(array)} values, expected {count}")
+    return array
+
+
 class NodesViewStruct(ctypes.Structure):
     """Mirror of the library's nodes view: node indexes with their
     coordinates. coordinates_ holds dimensions_ * node_count_ values stored
@@ -165,25 +193,13 @@ class NodesViewStruct(ctypes.Structure):
         try:
             self.dimensions_ = dimensions_length
             self.node_count_ = indexes_length
-            self.indexes_ = (nix_t * indexes_length)()
-            self.coordinates_ = (space_t * (indexes_length * dimensions_length))()
-
-            c_count = 0
-            fill_once = True
-            for d in range(dimensions_length):
-                if fill_once:
-                    fill_once = False
-                    for i in range(indexes_length):
-                        self.indexes_[i] = t[0][i]
-                        self.coordinates_[c_count] = t[1][d][i]
-                        c_count += 1
-                else:
-                    for i in range(indexes_length):
-                        self.coordinates_[c_count] = t[1][d][i]
-                        c_count += 1
-
-            if c_count != dimensions_length * indexes_length:
-                raise ValueError("Error converting nodes coords from tuple")
+            self.indexes_ = filled_array_of(nix_t, t[0], indexes_length, "node indexes")
+            self.coordinates_ = filled_array_of(
+                space_t,
+                itertools.chain.from_iterable(t[1]),
+                indexes_length * dimensions_length,
+                "node coordinates",
+            )
 
         except Exception as e:
             self.dimensions_ = 0
@@ -376,24 +392,11 @@ class ConnectionViewStruct(ctypes.Structure):
                     raise ValueError("Invalid connection partition sequence")
 
                 self.partition_sizes_[i] = partition_size
-                self.sources_[i] = (conn_index_t * partition_size)()
-                self.targets_[i] = (conn_index_t * partition_size)()
-                self.weights_[i] = (conn_param_t * partition_size)()
-                self.delays_[i] = (conn_param_t * partition_size)()
-
-                c_sources, c_targets, c_weights, c_delays = (
-                    self.sources_[i],
-                    self.targets_[i],
-                    self.weights_[i],
-                    self.delays_[i],
-                )
                 p_sources, p_targets, p_weights, p_delays = partition
-
-                for p in range(partition_size):
-                    c_sources[p] = p_sources[p]
-                    c_targets[p] = p_targets[p]
-                    c_weights[p] = p_weights[p]
-                    c_delays[p] = p_delays[p]
+                self.sources_[i] = filled_array(conn_index_t, p_sources)
+                self.targets_[i] = filled_array(conn_index_t, p_targets)
+                self.weights_[i] = filled_array(conn_param_t, p_weights)
+                self.delays_[i] = filled_array(conn_param_t, p_delays)
 
         except Exception as e:
             self.num_partitions_ = 0
@@ -504,11 +507,8 @@ class ConnectionCountsViewStruct(ctypes.Structure):
         if 0 < incoming_ranks:
             try:
                 self.incoming_ranks_ = incoming_ranks
-                self.source_ranks_ = (vp_t * incoming_ranks)()
-                self.incoming_counts_ = (ctypes.c_size_t * incoming_ranks)()
-                for i, rank in enumerate(t[0][0]):
-                    self.source_ranks_[i] = rank
-                    self.incoming_counts_[i] = t[0][1][i]
+                self.source_ranks_ = filled_array(vp_t, t[0][0])
+                self.incoming_counts_ = filled_array(ctypes.c_size_t, t[0][1])
 
             except Exception as e:
                 self.incoming_ranks_ = 0
@@ -523,11 +523,8 @@ class ConnectionCountsViewStruct(ctypes.Structure):
         if 0 < outgoing_ranks:
             try:
                 self.outgoing_ranks_ = outgoing_ranks
-                self.target_ranks_ = (vp_t * outgoing_ranks)()
-                self.outgoing_counts_ = (ctypes.c_size_t * outgoing_ranks)()
-                for i, rank in enumerate(t[1][0]):
-                    self.target_ranks_[i] = rank
-                    self.outgoing_counts_[i] = t[1][1][i]
+                self.target_ranks_ = filled_array(vp_t, t[1][0])
+                self.outgoing_counts_ = filled_array(ctypes.c_size_t, t[1][1])
 
             except Exception as e:
                 self.outgoing_ranks_ = 0
@@ -667,26 +664,17 @@ class GridViewStruct(ctypes.Structure):
             self.leaves_per_tile_ = leaves_per_tile
             self.vertices_per_tile_ = vertices_per_tile
             self.vertices_per_leaf_ = vertices_per_leaf
-            self.tile_indexes_ = (tix_t * num_tiles)()
-            self.tile_vertices_ = (space_t * total_tile_size)()
-            self.leaf_vertices_ = (space_t * total_leaf_size)()
-
-            tv_count = 0
-            lv_count = 0
-            for i, tile_index in enumerate(t[0]):
-                self.tile_indexes_[i] = tile_index
-                for t_vertices in t[1][i]:
-                    for coord in t_vertices:
-                        self.tile_vertices_[tv_count] = coord
-                        tv_count += 1
-                for leaves in t[2][i]:
-                    for l_vertices in leaves:
-                        for coord in l_vertices:
-                            self.leaf_vertices_[lv_count] = coord
-                            lv_count += 1
-
-            if tv_count != total_tile_size or lv_count != total_leaf_size:
-                raise ValueError("Error during grid vertex conversion")
+            flatten = itertools.chain.from_iterable
+            self.tile_indexes_ = filled_array_of(tix_t, t[0], num_tiles, "tile indexes")
+            self.tile_vertices_ = filled_array_of(
+                space_t, flatten(flatten(t[1])), total_tile_size, "tile vertices"
+            )
+            self.leaf_vertices_ = filled_array_of(
+                space_t,
+                flatten(flatten(flatten(t[2]))),
+                total_leaf_size,
+                "leaf vertices",
+            )
 
         except Exception as e:
             self.dimensions_ = 0
@@ -937,9 +925,9 @@ def num_seq_to_num_arr(
     """A num_arr_type array (e.g. SpaceTArray) of the values, in order. The
     elements are converted by ctypes, which wraps out-of-range integers."""
     arr = num_arr_type()
-    arr.resize(len(num_seq))
-    for i, v in enumerate(num_seq):
-        arr.array_[i] = v
+    if 0 < len(num_seq):
+        arr.array_ = filled_array(num_arr_type.array_type, num_seq)
+        arr.size_ = len(num_seq)
     return arr
 
 
@@ -950,7 +938,7 @@ def num_arr_to_num_seq(
     l = []
     if 0 < num_arr.size_:
         check_ptr(num_arr.array_)
-        l = [num_arr.array_[i] for i in range(num_arr.size_)]
+        l = num_arr.array_[: num_arr.size_]
     elif bool(num_arr.array_):
         raise ValueError("Corrupted numerical array")
     return l
