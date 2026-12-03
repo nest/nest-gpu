@@ -20,8 +20,11 @@ parser = ArgumentParser()
 parser.add_argument("--no_space", action="store_true")
 parser.add_argument(
     "--centered",
-    action="store_true",
-    help="check a grid from centered_grid_params instead (one grid per run)",
+    nargs="?",
+    const="rectangle",
+    choices=("rectangle", "triangle", "hexagon"),
+    help="check a grid from centered_grid_params instead (one grid per run) of "
+    "this tile shape (default rectangle); 3D runs use its prism or box",
 )
 parser.add_argument("--dims", type=int, choices=(2, 3), default=2)
 parser.add_argument("--rng_seed", type=int, default=12345)
@@ -261,32 +264,67 @@ def check_errors(sp_ns, center: typing.List[float], ball_name: str) -> None:
     nestgpu.free_view_gc()
 
 
+# The tile type and vertex count per tile of each --centered shape and
+# dimension
+CENTERED_TILES = {
+    ("rectangle", 2): ("rectangle", 4),
+    ("rectangle", 3): ("box", 8),
+    ("triangle", 2): ("triangle", 3),
+    ("triangle", 3): ("triangular_prism", 6),
+    ("hexagon", 2): ("hexagon", 6),
+    ("hexagon", 3): ("hexagonal_prism", 12),
+}
+
+
+def tile_size_from_vertices(tile: typing.List[typing.List[float]], dims: int) -> float:
+    """The area (2D) or volume (3D) of a tile the library built, measured from
+    its vertices, so it checks the grid itself, independently of how the side
+    lengths are read (test_ctypes_converters.py checks the lengths' formulas).
+    The vertices are in perimeter order (2D), or a prism's bottom face then
+    its top face, each in perimeter order (3D): the face's vector area
+    (shoelace), times the edge from the bottom to the top face along it in
+    3D"""
+    face = np.array(tile[: len(tile) // 2] if dims == 3 else tile)
+    if dims == 2:
+        x, y = face[:, 0], face[:, 1]
+        return 0.5 * abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))
+    vector_area = 0.5 * np.cross(face, np.roll(face, -1, axis=0)).sum(axis=0)
+    return abs(np.dot(vector_area, np.array(tile[len(tile) // 2]) - face[0]))
+
+
 def centered_main() -> None:
-    """A grid from centered_grid_params: every tile, rotated or not, around
-    the origin, with the tiles covering the requested extent"""
+    """A grid from centered_grid_params of the --centered shape: every tile,
+    rotated, around the origin, with the tiles covering the requested extent"""
     num_processes = nestgpu.HostNum()
     dims = args.dims
+    tile_type, vertices_per_tile = CENTERED_TILES[(args.centered, dims)]
+    # Even counts, which every shape takes
     num_tiles = (6 if dims == 2 else 12) * num_processes
     angles = (37.5,) if dims == 2 else (30.0, -10.0, 20.0)
     extent = 2.0
-    params = nestgpu.centered_grid_params(num_tiles, dims, extent, angles)
+    params = nestgpu.centered_grid_params(num_tiles, dims, extent, angles, tile_type)
     assert reduce(lambda x, y: x * y, params["grid_dimensions"], 1) == num_tiles
     nestgpu.generate_tile_grid(params, rank_tile_ownership="shared")
 
     tile_indexes, tile_vertices, _ = nestgpu.get_grid_vertices()
     assert sorted(tile_indexes) == list(range(num_tiles)), tile_indexes
+    assert all(len(t) == vertices_per_tile for t in tile_vertices)
     vertices = [v for tile in tile_vertices for v in tile]
-    assert len(vertices) == num_tiles * (4 if dims == 2 else 8), len(vertices)
-    # Equal tiles: the mean of all vertices is the mean of the tile centers
+    # Equal tiles with as many vertices each: the mean of all vertices is the
+    # mean of the tile centroids
     tolerance = 1e-9 * extent ** (1 / dims)
     for d in range(dims):
         mean = sum(v[d] for v in vertices) / len(vertices)
-        assert abs(mean) <= tolerance, (d, mean)
-    # The tiles cover the square or cube of the extent: its corners are the
-    # vertices farthest from the origin, at half its diagonal
-    radius = 0.5 * extent ** (1 / dims) * dims**0.5
-    farthest = max(sum(x * x for x in v) ** 0.5 for v in vertices)
-    assert abs(farthest - radius) <= 1e-9 * radius, (farthest, radius)
+        assert abs(mean) <= tolerance, (tile_type, d, mean)
+    # The tiles cover the extent
+    total = sum(tile_size_from_vertices(tile, dims) for tile in tile_vertices)
+    assert abs(total - extent) <= 1e-9 * extent, (tile_type, total, extent)
+    if tile_type in ("rectangle", "box"):
+        # And fill its square or cube: the corners are the vertices farthest
+        # from the origin, at half its diagonal
+        radius = 0.5 * extent ** (1 / dims) * dims**0.5
+        farthest = max(sum(x * x for x in v) ** 0.5 for v in vertices)
+        assert abs(farthest - radius) <= 1e-9 * radius, (farthest, radius)
 
     view = nestgpu.view_grid_vertices()
     assert as_lists(view) == as_lists(nestgpu.get_grid_vertices())

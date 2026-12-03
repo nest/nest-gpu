@@ -644,6 +644,201 @@ def test_centered_grid_params():
     expect_error(ValueError, nestgpu.centered_grid_params, 4, 2, 1.0, tile_type="box")
 
 
+# Tile shapes of centered grids that need an even axis, per dimension
+EVEN_AXIS_SHAPES = {
+    2: ("triangle", "hexagon"),
+    3: ("triangular_prism", "hexagonal_prism"),
+}
+
+
+def tile_size_from_lengths(tile_type: str, lengths: list) -> float:
+    """The area (2D) or volume (3D) of one tile from the side lengths
+    centered_grid_params returns, by the shape's formula: checks the layout's
+    arithmetic without building a grid (sapi_test.py measures built tiles)"""
+    if tile_type in ("triangle", "triangular_prism"):
+        triangle_area = lengths[0] * lengths[1] / 2
+        return triangle_area * (lengths[2] if tile_type == "triangular_prism" else 1)
+    assert tile_type in ("hexagon", "hexagonal_prism"), tile_type
+    hexagon_area = 1.5 * math.sqrt(3) * lengths[0] ** 2
+    return hexagon_area * (lengths[1] if tile_type == "hexagonal_prism" else 1)
+
+
+def lattice_centroid(tile_type: str, lengths: list, position: tuple) -> list:
+    """The centroid of the tile at a grid position of a grid at origin 0, not
+    turned, from the lattice geometry: triangles pair into rectangles
+    centered on their shared origin, the even one's centroid a sixth of the
+    rectangle toward (-x, +y); odd hexagon rows are offset by half a column
+    of sqrt(3) edge_length, rows are 1.5 edge_length apart; prisms stack
+    along z"""
+    x, y = position[:2]
+    if tile_type in ("triangle", "triangular_prism"):
+        x_length, y_length = lengths[:2]
+        sign = -1 if x % 2 == 0 else 1
+        face = [
+            x_length * (x // 2) + sign * x_length / 6,
+            y_length * y - sign * y_length / 6,
+        ]
+    else:
+        column = math.sqrt(3) * lengths[0]
+        face = [column * x + column / 2 * (y % 2), 1.5 * lengths[0] * y]
+    return face + [lengths[-1] * position[2]] if len(position) == 3 else face
+
+
+def test_centered_grid_shapes():
+    # Triangles, hexagons and their prisms: an even axis, tiles covering the
+    # extent, the origin minus the mean of the lattice's tile centroids, and
+    # the layouts the rules choose
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for dimensions, shapes in EVEN_AXIS_SHAPES.items():
+            for tile_type in shapes:
+                for num_tiles in (1, 2, 6, 12, 48, 64):
+                    extent = 2.5 * num_tiles
+                    params = nestgpu.centered_grid_params(
+                        num_tiles, dimensions, extent, None, tile_type
+                    )
+                    grid = params["grid_dimensions"]
+                    lengths = params["tile_side_lengths"]
+                    assert params["tile_type"] == tile_type
+                    assert math.prod(grid) == num_tiles, grid
+                    even_axis = (
+                        0 if tile_type in ("triangle", "triangular_prism") else 1
+                    )
+                    assert num_tiles == 1 or grid[even_axis] % 2 == 0, grid
+                    assert math.isclose(
+                        num_tiles * tile_size_from_lengths(tile_type, lengths), extent
+                    ), (tile_type, num_tiles, lengths)
+                    positions = itertools.product(*(range(n) for n in grid))
+                    centroids = [
+                        lattice_centroid(tile_type, lengths, p) for p in positions
+                    ]
+                    mean = [
+                        sum(c[d] for c in centroids) / num_tiles
+                        for d in range(dimensions)
+                    ]
+                    scale = extent ** (1 / dimensions)
+                    for o, m in zip(params["grid_origin"], mean):
+                        assert math.isclose(o, -m, abs_tol=1e-12 * scale), (
+                            tile_type,
+                            num_tiles,
+                            params["grid_origin"],
+                            mean,
+                        )
+                    # Turning the grid turns the origin about 0
+                    angles = (37.5,) if dimensions == 2 else (30.0, -10.0, 20.0)
+                    turned = nestgpu.centered_grid_params(
+                        num_tiles, dimensions, extent, angles, tile_type
+                    )
+                    assert math.isclose(
+                        math.hypot(*turned["grid_origin"]),
+                        math.hypot(*params["grid_origin"]),
+                        abs_tol=1e-12 * scale,
+                    )
+    # Clockwise rotation, exact at 90 degrees: (o0, o1) turns into (o1, -o0)
+    for tile_type in EVEN_AXIS_SHAPES[2]:
+        straight = nestgpu.centered_grid_params(12, 2, 3.0, None, tile_type)
+        turned = nestgpu.centered_grid_params(12, 2, 3.0, (90.0,), tile_type)
+        o0, o1 = straight["grid_origin"]
+        assert turned["grid_origin"] == [o1, -o0], (tile_type, turned, straight)
+    # Single tiles are as isotropic as the shape allows
+    leg_lengths = nestgpu.centered_grid_params(1, 2, 4.5, None, "triangle")
+    assert leg_lengths["tile_side_lengths"] == [3.0, 3.0]
+    edge_length, height_length = nestgpu.centered_grid_params(
+        1, 3, 4.5, None, "hexagonal_prism"
+    )["tile_side_lengths"]
+    assert math.isclose(height_length, math.sqrt(3) * edge_length)
+    # Odd counts above 1 do not fit an even axis; rectangles and boxes take
+    # any count (an elongated grid only warns)
+    for dimensions, shapes in EVEN_AXIS_SHAPES.items():
+        for tile_type in shapes:
+            for num_tiles in (3, 5, 7):
+                expect_error(
+                    ValueError,
+                    nestgpu.centered_grid_params,
+                    num_tiles,
+                    dimensions,
+                    1.0,
+                    None,
+                    tile_type,
+                    match="even",
+                )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        assert nestgpu.centered_grid_params(7, 3, 1.0)["grid_dimensions"] == [7, 1, 1]
+    assert any("elongated" in str(w.message) for w in caught)
+    expect_error(
+        ValueError,
+        nestgpu.centered_grid_params,
+        4,
+        3,
+        1.0,
+        None,
+        "hexagon",
+        match="centered grids take",
+    )
+
+
+def test_hexagon_layouts():
+    # Brute force over every factorization: the 2D face has the squarest
+    # edge-wrap period, the prisms are the most isotropic, then have the
+    # squarest face
+    def period_aspect(nx, ny):
+        ratio = math.sqrt(3) * nx / (1.5 * ny)
+        return max(ratio, 1 / ratio)
+
+    def hexagon_faces(face_tiles):
+        """Every (nx, ny) with nx * ny = face_tiles and an even ny"""
+        return [
+            (face_tiles // ny, ny)
+            for ny in range(2, face_tiles + 1, 2)
+            if face_tiles % ny == 0
+        ]
+
+    # Rounded keys: layouts equal up to rounding tie, and the tie rules
+    # (smaller ny, then smaller nz) decide
+    def rounded(value):
+        return round(value, 9)
+
+    side = 1.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for num_tiles in range(2, 130, 2):
+            expected_face = min(
+                hexagon_faces(num_tiles),
+                key=lambda face: (rounded(period_aspect(*face)), face[1]),
+            )
+            grid = nestgpu.centered_grid_params(num_tiles, 2, 1.0, None, "hexagon")[
+                "grid_dimensions"
+            ]
+            assert grid == list(expected_face), (num_tiles, grid, expected_face)
+
+            layouts = []
+            for nz in range(1, num_tiles + 1):
+                if num_tiles % nz:
+                    continue
+                for nx, ny in hexagon_faces(num_tiles // nz):
+                    edge_length = side * math.sqrt(2 / (3 * math.sqrt(3) * nx * ny))
+                    ratio = (side / nz) / (math.sqrt(3) * edge_length)
+                    layouts.append(
+                        (
+                            rounded(max(ratio, 1 / ratio)),
+                            rounded(period_aspect(nx, ny)),
+                            ny,
+                            nz,
+                            nx,
+                        )
+                    )
+            *_, ny, nz, nx = min(layouts)
+            params = nestgpu.centered_grid_params(
+                num_tiles, 3, side**3, None, "hexagonal_prism"
+            )
+            assert params["grid_dimensions"] == [nx, ny, nz], (num_tiles, params)
+    # Exact ties go to the squarer face, then the smaller y and z counts
+    assert nestgpu.centered_grid_params(48, 3, 1.0, None, "hexagonal_prism")[
+        "grid_dimensions"
+    ] == [4, 4, 3]
+
+
 def main() -> int:
     tests = [
         (name, test)
