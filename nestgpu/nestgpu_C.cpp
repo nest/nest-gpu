@@ -20,7 +20,6 @@
  *
  */
 
-#include <array>
 #include <config.h>
 #include <cstdlib>
 #include <cstring>
@@ -84,8 +83,6 @@ void create_spatial_connections(const int source_rank, const int target_rank,
 
 extern "C" {
 static sapi::CAPI capi;
-static std::unordered_map<std::size_t, sapi::RankNodeSequenceMap>
-    spatial_node_sequence_map;
 static NESTGPU *NESTGPU_instance = nullptr;
 ConnSpec ConnSpec_instance;
 SynSpec SynSpec_instance;
@@ -1897,7 +1894,7 @@ sapi::PairT<bool, sapi::SpatialNodeSequence> generate_nodes_in_grid(
     const auto nodes_per_rank = capi.generate_nodes_in_grid(
         num_nodes, target_tiles, grid_distribution_mode);
 
-    auto rank_map =
+    const auto rank_map =
         update_node_counts_per_rank(nodes_per_rank, model_name, num_ports);
 
     if (const auto search = rank_map.find(capi.get_rank());
@@ -1911,11 +1908,6 @@ sapi::PairT<bool, sapi::SpatialNodeSequence> generate_nodes_in_grid(
 
     pair.second_.first_ =
         capi.generate_nodes_in_tiles(rank_map, tile_distribution_mode);
-
-    const auto emplace_res = spatial_node_sequence_map.emplace(
-        pair.second_.first_, std::move(rank_map));
-    if (!emplace_res.second)
-      throw std::runtime_error("Corrupted spatial node sequence map");
 
     pair.first_ = true;
     return pair;
@@ -1942,7 +1934,7 @@ insert_positions_in_grid(const sapi::CharArray &model_name,
       throw std::runtime_error("Failed to insert any provided node position");
     }
 
-    auto rank_map =
+    const auto rank_map =
         update_node_counts_per_rank(nodes_per_rank, model_name, num_ports);
 
     if (const auto search = rank_map.find(capi.get_rank());
@@ -1955,11 +1947,6 @@ insert_positions_in_grid(const sapi::CharArray &model_name,
     }
 
     triplet.second_.first_ = capi.insert_positions_in_tiles(rank_map);
-
-    const auto emplace_res = spatial_node_sequence_map.emplace(
-        triplet.second_.first_, std::move(rank_map));
-    if (!emplace_res.second)
-      throw std::runtime_error("Corrupted spatial node sequence map");
 
     triplet.first_ = true;
     triplet.third_ = leftovers;
@@ -1981,74 +1968,6 @@ compute_spatial_connections(std::size_t source_index, std::size_t target_index,
         source_index, target_index, mask_parameters, connection_parameters);
 
     try {
-      if (NESTGPU_instance->GetBoolParam("check_node_maps")) {
-        const std::array<std::unordered_map<
-                             std::size_t, sapi::RankNodeSequenceMap>::iterator,
-                         2>
-            dtns_it_array = {spatial_node_sequence_map.find(source_index),
-                             spatial_node_sequence_map.find(target_index)};
-        if (std::any_of(dtns_it_array.cbegin(), dtns_it_array.cend(),
-                        [&](const auto &it) {
-                          return it == spatial_node_sequence_map.end();
-                        }))
-          throw std::runtime_error("Corrupted spatial node sequence map");
-
-        uint8_t idx = 0;
-        const auto host_str = "KERNEL RANK " + std::to_string(capi.get_rank());
-        const auto check_str =
-            host_str + std::string(": checking spatial node sequence maps on ");
-        for (const auto dtns_it : dtns_it_array) {
-          const auto check_incoming = idx == 0;
-          if (const auto local_ns = dtns_it->second.find(capi.get_rank());
-              local_ns != dtns_it->second.end()) {
-            std::cout << check_str +
-                             std::string(check_incoming
-                                             ? "incoming connections\n"
-                                             : "outgoing connections\n");
-            const auto first_local = local_ns->second.first;
-            const auto one_after_last_local =
-                first_local + local_ns->second.second;
-            for (const auto &[rank, conn_map] :
-                 check_incoming ? conn_map_ptr->incoming_connections_
-                                : conn_map_ptr->outgoing_connections_) {
-              const auto rank_ns =
-                  &dtns_it_array[(idx + 1) % 2]->second.at(rank);
-              const auto first_remote = rank_ns->first;
-              const auto one_after_last_remote = first_remote + rank_ns->second;
-              for (const auto &conn_vec : conn_map.partitioned_connections_) {
-                for (std::size_t idx = 0; idx < conn_vec.sizes_; ++idx) {
-                  const auto source = static_cast<sapi::nodeidx_t>(
-                      conn_vec.connection_sources_[idx]);
-                  const auto target = static_cast<sapi::nodeidx_t>(
-                      conn_vec.connection_targets_[idx]);
-
-                  if (check_incoming) {
-                    if (target < first_local || one_after_last_local <= target)
-                      throw std::runtime_error(
-                          "Corrupted incoming connection map local side");
-                    if (source < first_remote ||
-                        one_after_last_remote <= source)
-                      throw std::runtime_error(
-                          "Corrupted incoming connection map remote side");
-                  } else {
-                    if (source < first_local || one_after_last_local <= source)
-                      throw std::runtime_error("Corrupted inverted outgoing "
-                                               "connection map local side");
-                    if (target < first_remote ||
-                        one_after_last_remote <= target)
-                      throw std::runtime_error("Corrupted inverted outgoing "
-                                               "connection map remote side");
-                  }
-                }
-              }
-            }
-          }
-          ++idx;
-        }
-
-        std::cout << host_str + " finished check successfully\n";
-      }
-
       const auto local_rank = static_cast<int>(capi.get_rank());
 
       SynSpec syn_spec = SynSpec_instance;
