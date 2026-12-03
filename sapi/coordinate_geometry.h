@@ -72,18 +72,17 @@ inline Coord3D vector_cross(const Coord3D &coordA, const Coord3D &coordB) {
           .sum());
 }
 
-// Scalar 2D cross product (z component of the 3D cross product),
-// uncompensated: it rounds by a few ulps of the products, not of the result,
-// which the tests using it cover (cell_tolerance in the cell tests, the edge
-// order of the Minkowski difference in tiles_within_range_2D). Kahan's
-// compensated form keeps the relative error within 2u (Jeannerod, Louvet,
-// Muller, Further analysis of Kahan's algorithm for the accurate computation of
-// 2x2 determinants, Math. Comp. 82(284):2245-2264, 2013,
-// https://doi.org/10.1090/S0025-5718-2013-02679-8), but it changed no
-// connection and made triangular masks 2-3% slower, and rotated ellipses too
-// through rotate_displacement (measured 2026-11-27).
+// Scalar 2D cross product (z component of the 3D cross product), Kahan's
+// compensated 2x2 determinant: the FMA recovers the rounding error of one
+// product, so the relative error stays within 2u (Jeannerod, Louvet, Muller,
+// Further analysis of Kahan's algorithm for the accurate computation of 2x2
+// determinants, Math. Comp. 82(284):2245-2264, 2013,
+// https://doi.org/10.1090/S0025-5718-2013-02679-8). Uncompensated, it
+// rounded by a few ulps of the products instead of the result.
 inline space_t cross_2D(const Coord2D &coordA, const Coord2D &coordB) {
-  return vector_cross(coordA, coordB).sum();
+  const space_t product = coordA.y_ * coordB.x_;
+  const space_t error = std::fma(-coordA.y_, coordB.x_, product);
+  return std::fma(coordA.x_, coordB.y_, -product) + error;
 }
 
 // Twice the signed area of the triangle p, q, r: positive if counterclockwise
