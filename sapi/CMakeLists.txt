@@ -118,6 +118,21 @@ set_target_properties( sapi_kernel PROPERTIES POSITION_INDEPENDENT_CODE ON )
 # measured otherwise)
 target_compile_options( sapi_kernel PRIVATE -falign-functions=64 )
 
+# GCC's inlining limits (GCC-only parameters): the per-pair connection loops
+# rely on inlining their helpers and mask tests (24-50% slower when a helper
+# is called). The per-callee limit (max-inline-insns-single, default 200)
+# outlined find_minimal_displacement, and the unit-wide budget
+# (inline-unit-growth, default 40%, a share of each translation unit's size)
+# outlined almost_equal and tile-level mask tests as units changed. Both are
+# set to 4x GCC 15.2's defaults: 120/600 already kept every per-pair helper
+# inlined (checked 2026-12-03), the rest is slack for future growth. Other GCC
+# versions estimate sizes differently: after a compiler change, recheck the
+# per-pair functions for calls (objdump -dr).
+if ( CMAKE_CXX_COMPILER_ID STREQUAL "GNU" )
+  target_compile_options( sapi_kernel PRIVATE --param=inline-unit-growth=160
+    --param=max-inline-insns-single=800 )
+endif ()
+
 if ( with-static-libc )
     target_link_options( sapi_kernel PUBLIC -static-libstdc++ -static-libgcc )
 endif()
