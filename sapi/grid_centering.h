@@ -30,10 +30,10 @@
 #include "spatial_containers.h"
 
 namespace sapi {
-// The grid origin that centers a rectangle or box grid on 0 (the origin of
-// grid_parameters is ignored); throws std::invalid_argument for invalid grid
-// parameters or other tile shapes. Built with registries of its own: it runs
-// before any grid exists.
+// The grid origin that centers a grid of any tile shape on 0, the mean of
+// its tile centroids (see centered_origin; the origin of grid_parameters is
+// ignored); throws std::invalid_argument for invalid grid parameters. Built
+// with registries of its own: it runs before any grid exists.
 template <Coordinate CoordT>
 std::vector<space_t>
 centered_grid_origin(const GridParameters &grid_parameters) {

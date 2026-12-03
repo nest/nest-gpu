@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <numeric>
 #include <stdexcept>
 #include <utility>
 
@@ -103,30 +104,55 @@ inline WrapGeometry<CoordT> GFCollection<CoordT>::wrap_geometry() const {
   return soc_.wrap_geometry(grid_dimensions_);
 }
 
-// The grid origin (the center of tile 0) that centers the grid on 0, from a
-// collection built with its origin at 0. Rectangle and box tile centers are
-// linear in the grid position, so the grid's center lies halfway to the center
-// of the far corner tile (with the grid's rotation); halving is exact. Other
-// shapes stagger their rows or pair their tiles, so their center differs.
+// The grid origin (the origin of tile 0) that centers the grid on 0, from a
+// collection built with its origin at 0: minus the mean of the tile
+// centroids, with the grid's rotation. Halfway to the far corner's origin
+// (an exact halving) is that mean for every shape of a grid that passed
+// check_dimensions:
+// - rectangle, box, hexagon and hexagonal prism tiles are centered on their
+//   origins, which are linear in the grid position, except that odd hexagon
+//   rows are offset by half a column; with an even number of rows the far row
+//   is offset, and half of its offset is the mean offset of the rows;
+// - triangles (and triangular prisms) pair up, positions 2 i and 2 i + 1, into
+//   rectangles centered on their shared origin; an even x completes every
+//   pair, and the far corner shares its pair's origin.
+// A triangle face of a single tile (x and y dimension 1; prisms may stack it
+// along z) has no partner: its centroid is its vertex mean, off its origin.
 template <Coordinate CoordT>
 CoordT centered_origin(const GFCollection<CoordT> &gfc) {
   assert(gfc.grid_origin_ == CoordT{});
-  switch (gfc.soc_.shape_) {
-  case TILE_SHAPE::RECTANGLE:
-  case TILE_SHAPE::BOX:
-    break;
-
-  default:
-    throw std::invalid_argument(
-        "Centered grids are available for rectangle and box tiles only");
-  }
-
   GridPosition<CoordT> far_corner{};
   std::ranges::transform(gfc.grid_dimensions_, far_corner.begin(),
                          [](const tileidx_t d) { return d - 1; });
   GridPositionParity<CoordT> parity{};
   std::ranges::transform(far_corner, parity.begin(), evenTix);
-  return gfc.shift_origin(far_corner, parity) * space_t(-0.5);
+  CoordT center = gfc.shift_origin(far_corner, parity) * space_t(0.5);
+
+  switch (gfc.soc_.shape_) {
+  case TILE_SHAPE::RECTANGLE:
+  case TILE_SHAPE::BOX:
+  case TILE_SHAPE::HEXAGON:
+  case TILE_SHAPE::HEXAGONAL_PRISM:
+    break;
+
+  case TILE_SHAPE::TRIANGLE:
+  case TILE_SHAPE::TRIANGULAR_PRISM:
+    if (far_corner[0] == 0) {
+      GridPositionParity<CoordT> even{};
+      even.fill(true);
+      const auto tile = gfc.create_tile(CoordT{}, even);
+      center = center + std::accumulate(tile.vertices_.begin(),
+                                        tile.vertices_.end(), CoordT{}) /
+                            space_t(tile.vertices_.size());
+    }
+    break;
+
+  default:
+    // The tile creators of the collection were built from a registered shape
+    assert(false && "Invalid tile shape");
+    break;
+  }
+  return center * space_t(-1);
 }
 
 template <Coordinate CoordT>
