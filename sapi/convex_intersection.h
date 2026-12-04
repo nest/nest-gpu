@@ -23,6 +23,47 @@
 #ifndef CONVEX_INTERSECTION_H
 #define CONVEX_INTERSECTION_H
 
+/**
+ * @file convex_intersection.h
+ * @brief GJK test of whether two convex sets come within a margin of each
+ * other.
+ *
+ * Holds the `SupportFunction` concept, `difference_support` and
+ * `convex_sets_intersect`. A convex set is given only by its support
+ * function, which maps a direction to a farthest point of the set along it: a
+ * tile's support is its farthest vertex (`Tile::support`) and a mask's support
+ * is its anchor plus the shape's farthest point. The mask-versus-tile filters
+ * (2D and 3D) use the query for the shapes without a closed-form test
+ * (ellipse/ellipsoid, parallelogram/parallelepiped, triangle/tetrahedron) and
+ * for blueprint tile pairs; the 3D tile-range test uses it too. Balls and
+ * shells never reach it. It builds on the simplex primitives of
+ * `coordinate_geometry.h`; simplices and polytopes are defined in
+ * `coordinates.h` (see `Simplex`).
+ *
+ * Terms used by the query and its helpers:
+ * - The GJK query (Gilbert, Johnson and Keerthi) decides whether A and B
+ *   intersect by looking for the origin in the Minkowski difference
+ *   `A - B = {a - b : a in A, b in B}`, which holds the origin iff A and B
+ *   share a point. It builds simplices from support points of `A - B`; each
+ *   step keeps the smallest sub-simplex (vertex, edge or face) holding the
+ *   point of the simplex closest to the origin and adds the support point
+ *   along the direction towards the origin, until the simplex holds the origin
+ *   or comes within the margin of it, a support point proves a gap, or the
+ *   query cannot decide (no progress, or the iteration limit), which it
+ *   reports as an intersection.
+ * - A simplex holds the origin when the origin lies in its convex hull, in the
+ *   interior or on the boundary.
+ * - A simplex is degenerate when its vertices are not affinely independent
+ *   (duplicate points, three collinear points, four coplanar points): its
+ *   hull is flat, a set of lower dimension whose closest point and
+ *   containment cannot be decided by the regions of a full simplex. The
+ *   primitives never divide by zero on such a simplex: a flat triangle or
+ *   tetrahedron counts as holding the origin, and a segment with duplicate
+ *   vertices is reduced to one vertex.
+ *
+ * @ingroup geometry
+ */
+
 #include <cassert>
 #include <concepts>
 #include <type_traits>
@@ -31,18 +72,45 @@
 #include "sapi_forward_declarations.h"
 
 namespace sapi {
-// Support function of a convex set: maps a direction to a farthest point of
-// the set along it
+/**
+ * @brief Support function of a convex set: maps a direction to a farthest
+ * point of the set along it.
+ *
+ * A type satisfies the concept if `CoordT` satisfies `Coordinate`, a `const`
+ * object of the type is invocable with a `CoordT` direction and the result
+ * converts to `CoordT`.
+ *
+ * @tparam SupportT type of the support function
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @see convex_sets_intersect
+ * @ingroup geometry
+ */
 template <typename SupportT, typename CoordT>
 concept SupportFunction =
     Coordinate<CoordT> && std::regular_invocable<const SupportT &, CoordT> &&
     std::convertible_to<std::invoke_result_t<const SupportT &, CoordT>, CoordT>;
 
-// Support point of the Minkowski difference A - B = {a - b : a in A, b in B}:
-// s_A(u) - s_B(-u). A and B intersect iff A - B holds the origin:
-//   G. van den Bergen, A Fast and Robust GJK Implementation for Collision
-//   Detection of Convex Objects, Journal of Graphics Tools 4(2):7-25, 1999.
-//   https://doi.org/10.1080/10867651.1999.10487502
+/**
+ * @brief Support point of the Minkowski difference
+ * `A - B = {a - b : a in A, b in B}` along a direction, `s_A(u) - s_B(-u)`.
+ *
+ * A and B intersect iff A - B holds the origin.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @tparam SupportA type of the support function of A
+ * @tparam SupportB type of the support function of B
+ * @param support_a support function of A
+ * @param support_b support function of B
+ * @param direction direction `u` of the query
+ * @return a point of A - B farthest along `direction`
+ *
+ * @par References
+ * G. van den Bergen, A Fast and Robust GJK Implementation for Collision
+ * Detection of Convex Objects, Journal of Graphics Tools 4(2):7-25, 1999.
+ * https://doi.org/10.1080/10867651.1999.10487502
+ * @see convex_sets_intersect
+ * @ingroup geometry
+ */
 template <Coordinate CoordT, SupportFunction<CoordT> SupportA,
           SupportFunction<CoordT> SupportB>
 inline CoordT difference_support(const SupportA &support_a,
@@ -51,25 +119,47 @@ inline CoordT difference_support(const SupportA &support_a,
   return support_a(direction) - support_b(direction.negative());
 }
 
-// GJK (Gilbert-Johnson-Keerthi) query:
-//   E. G. Gilbert, D. W. Johnson, S. S. Keerthi, A fast procedure for
-//   computing the distance between complex objects in three-dimensional
-//   space, IEEE Journal on Robotics and Automation 4(2):193-203, 1988.
-//   https://doi.org/10.1109/56.2083
-// and its boolean form (van den Bergen 1999, above).
-// Whether the convex sets A and B, given by their support functions, come
-// within distance margin of each other: a boolean GJK query on S = A - B,
-// which comes within margin of the origin iff they do. A margin is the same
-// as growing A by a ball of that radius.
-//
-// direction points from B towards A, e.g. the difference of interior points
-// of A and B: the first simplex vertex is the support point of A - B along
-// -direction. margin must not be negative. The hull of the simplex lies in
-// S, so its closest point v bounds the distance from above; the support point
-// w along -v bounds it from below by (v . w) / |v|. The query returns false
-// only on that lower bound exceeding margin, so every uncertain path reports
-// an intersection: a zero direction, NaN, no progress (duplicate or
-// degenerate simplex) and max_iterations without a decision.
+/**
+ * @brief Tests whether the convex sets A and B come within `margin` of each
+ * other, using the boolean form of GJK.
+ *
+ * The sets are given by their support functions. The query is a boolean GJK
+ * query on `S = A - B`, which comes within `margin` of the origin iff the sets
+ * come within `margin` of each other; a margin is the same as growing A by a
+ * ball of that radius.
+ *
+ * The hull of the simplex lies in S, so its closest point `v` to the origin
+ * bounds the distance from above; the support point `w` of S along `-v`
+ * bounds it from below by `(v . w) / |v|`. The query returns false only when
+ * that lower bound exceeds `margin`, so every uncertain path reports an
+ * intersection (a zero direction, NaN, no progress, `max_iterations` without
+ * a decision). A simplex of `D + 1` vertices, which holds the origin up to
+ * degeneracy, and an upper bound within `margin` are certain intersections.
+ * It is therefore a one-sided filter: "separated" is certain up to
+ * rounding, "intersect" may be conservative.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @tparam SupportA type of the support function of A
+ * @tparam SupportB type of the support function of B
+ * @param support_a support function of A
+ * @param support_b support function of B
+ * @param direction starting direction, from B towards A, e.g. the difference
+ * of interior points of A and B; the first simplex vertex is the support
+ * point of S along `-direction`
+ * @param margin distance within which the sets count as intersecting
+ * @param max_iterations iteration limit, `GJK_MAX_ITERATIONS` by default
+ * @return false if the sets are certainly farther apart than `margin`, true
+ * otherwise
+ * @pre `0 <= margin` (asserted, after the zero-direction check)
+ *
+ * @par References
+ * E. G. Gilbert, D. W. Johnson, S. S. Keerthi, A fast procedure for computing
+ * the distance between complex objects in three-dimensional space, IEEE
+ * Journal on Robotics and Automation 4(2):193-203, 1988.
+ * https://doi.org/10.1109/56.2083, and its boolean form (van den Bergen 1999,
+ * see `difference_support`).
+ * @ingroup geometry
+ */
 template <Coordinate CoordT, SupportFunction<CoordT> SupportA,
           SupportFunction<CoordT> SupportB>
 bool convex_sets_intersect(const SupportA &support_a, const SupportB &support_b,

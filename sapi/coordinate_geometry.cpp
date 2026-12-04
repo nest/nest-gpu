@@ -26,6 +26,18 @@
 
 #include "coordinate_geometry.h"
 
+/**
+ * @file coordinate_geometry.cpp
+ *
+ * Out-of-line definitions of `coordinate_geometry.h`.
+ *
+ * It holds the closest point to the origin of a tetrahedron (the 3D case of
+ * the GJK simplex reduction), which is not a template and so leaves the
+ * header. Its contract is documented on the declaration.
+ *
+ * @ingroup geometry
+ */
+
 namespace sapi {
 Coord3D closest_point_on_tetrahedron_to_origin(Simplex<Coord3D> &simplex) {
   // The simplex is only replaced at the end, after its last use

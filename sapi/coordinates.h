@@ -23,6 +23,42 @@
 #ifndef COORDINATES_H
 #define COORDINATES_H
 
+/**
+ * @file coordinates.h
+ *
+ * Coordinate types and convex geometry primitives shared by 2D and 3D.
+ *
+ * Holds the point and vector types `Coord2D` and `Coord3D` (the two models of
+ * the `Coordinate` concept, which is defined in `sapi_forward_declarations.h`
+ * and static-asserted here), the iterator concepts of their `*_vec` members,
+ * and the small value types built on them: `Simplex` (vertices of a GJK
+ * simplex), `Displacement` and `CircumscribedRadius` (a disk or ball around
+ * an origin). The geometric functions on these types are in
+ * `coordinate_geometry.h`, the tolerant comparisons in `numerics.h`.
+ *
+ * A k-simplex is the convex hull of k + 1 affinely independent points: a
+ * point, a segment, a triangle and, in 3D, a tetrahedron. A (convex)
+ * polytope is the convex hull of finitely many points: a convex polygon in
+ * 2D, a convex polyhedron in 3D, such as a tile. `Simplex` holds the vertices
+ * of the simplices built by the GJK query, which `convex_intersection.h`
+ * defines.
+ *
+ * This file and `coordinate_geometry.h` hold 2D and 3D implementations side by
+ * side by design. Dimension-agnostic code depends on them only through the
+ * `Coordinate` requirement (`CoordT`, `CoordT::D`, the generic operators and
+ * helpers); only the dimension-specific layer calls a 2D- or 3D-specific
+ * primitive.
+ *
+ * @ingroup geometry
+ */
+
+/**
+ * @defgroup geometry Geometry primitives
+ * Coordinate types, the `Coordinate` concept, numeric helpers and the convex
+ * geometry primitives (projections, GJK building blocks, rotations) shared by
+ * 2D and 3D.
+ */
+
 #include <array>
 #include <bit>
 #include <cassert>
@@ -35,38 +71,85 @@
 #include "sapi_forward_declarations.h"
 
 namespace sapi {
-// Iterators accepted by the Coord*::*_vec members. The concepts are applied
-// to the decayed type, since the members take the iterator by forwarding
-// reference and advance it in place. Readers are input iterators, writers
-// must allow assignment through them, which rules out const iterators.
+/**
+ * @brief Input iterator that yields values convertible to `space_t`.
+ *
+ * Reader requirement of the `Coord*::copy_from_vec` members. The concepts of
+ * this header are applied to the decayed iterator type, since the members take
+ * the iterator by forwarding reference and advance it in place.
+ *
+ * @tparam It iterator type
+ */
 template <typename It>
 concept SpaceReadIterator =
     std::input_iterator<It> &&
     std::convertible_to<std::iter_reference_t<It>, space_t>;
 
+/**
+ * @brief Output iterator that accepts `space_t` values.
+ *
+ * Writer requirement of the `Coord*::copy_to_vec` members: it must allow
+ * assignment through it, which rules out const iterators.
+ *
+ * @tparam It iterator type
+ */
 template <typename It>
 concept SpaceWriteIterator = std::output_iterator<It, space_t>;
 
-// Bitwise variants: values are std::bit_cast to and from space_t, so the
-// iterated type must have the same size and be trivially copyable.
+/**
+ * @brief Input iterator over trivially copyable values of the size of
+ * `space_t`.
+ *
+ * Reader requirement of the `Coord*::bit_copy_from_vec` members: the values
+ * are `std::bit_cast` to `space_t`, so the iterated type must have the same
+ * size and be trivially copyable.
+ *
+ * @tparam It iterator type
+ */
 template <typename It>
 concept BitReadIterator = std::input_iterator<It> &&
                           std::is_trivially_copyable_v<std::iter_value_t<It>> &&
                           sizeof(std::iter_value_t<It>) == sizeof(space_t);
 
+/**
+ * @brief Output iterator over trivially copyable values of the size of
+ * `space_t`.
+ *
+ * Writer requirement of the `Coord*::bit_copy_to_vec` members: `space_t`
+ * values are `std::bit_cast` to the iterated type, so it must have the same
+ * size and be trivially copyable.
+ *
+ * @tparam It iterator type
+ */
 template <typename It>
 concept BitWriteIterator =
     std::output_iterator<It, std::iter_value_t<It>> &&
     std::is_trivially_copyable_v<std::iter_value_t<It>> &&
     sizeof(std::iter_value_t<It>) == sizeof(space_t);
 
+/**
+ * @brief Point or vector in 2D space.
+ *
+ * Models the `Coordinate` concept. The arithmetic operators act component by
+ * component; a `space_t` operand is applied to every component. Value
+ * semantics, trivially copyable, default-initialized to the origin.
+ */
 struct Coord2D {
-  constexpr static const dim_t D = 2;
-  space_t x_ = 0.;
-  space_t y_ = 0.;
+  constexpr static const dim_t D = 2; /**< Number of dimensions (2). */
+  space_t x_ = 0.;                    /**< Coordinate along the x axis. */
+  space_t y_ = 0.;                    /**< Coordinate along the y axis. */
 
-  // Component along axis 0 (x) or 1 (y), for dimension-agnostic code that
-  // loops over D or picks an axis; inlines to the member access
+  /**
+   * @brief Component along one axis.
+   *
+   * For dimension-agnostic code that loops over `D` or picks an axis; inlines
+   * to the member access.
+   *
+   * @param axis 0 (x) or 1 (y)
+   * @return the component of the given axis
+   * @pre `axis` is below `D`; checked only by `assert`, the release build then
+   * returns 0.
+   */
   constexpr space_t component(const dim_t axis) const {
     switch (axis) {
     case 0:
@@ -79,51 +162,180 @@ struct Coord2D {
     }
   }
 
+  /**
+   * @brief Component-wise sum.
+   *
+   * @param coord addend
+   * @return the sum of the two coordinates
+   */
   Coord2D operator+(const Coord2D &coord) const;
 
+  /**
+   * @brief Adds a scalar to every component.
+   *
+   * @param scalar value added to each component
+   * @return the shifted coordinate
+   */
   Coord2D operator+(const space_t scalar) const;
 
+  /**
+   * @brief Component-wise difference.
+   *
+   * @param coord subtrahend
+   * @return `*this - coord`, component by component
+   */
   Coord2D operator-(const Coord2D &coord) const;
 
+  /**
+   * @brief Subtracts a scalar from every component.
+   *
+   * @param scalar value subtracted from each component
+   * @return the shifted coordinate
+   */
   Coord2D operator-(const space_t scalar) const;
 
+  /**
+   * @brief Component-wise (Hadamard) product.
+   *
+   * @param coord factor
+   * @return the component-wise product
+   */
   Coord2D operator*(const Coord2D &coord) const;
 
+  /**
+   * @brief Scales every component.
+   *
+   * @param scalar factor applied to each component
+   * @return the scaled coordinate
+   */
   Coord2D operator*(const space_t scalar) const;
 
+  /**
+   * @brief Component-wise quotient.
+   *
+   * @param coord divisor; a zero component gives an infinite or NaN result
+   * @return `*this / coord`, component by component
+   */
   Coord2D operator/(const Coord2D &coord) const;
 
+  /**
+   * @brief Divides every component by a scalar.
+   *
+   * @param scalar divisor; zero gives infinite or NaN components
+   * @return the scaled coordinate
+   */
   Coord2D operator/(const space_t scalar) const;
 
+  /**
+   * @brief Tolerant equality.
+   *
+   * Compares each component with `almost_equal` (default tolerances), so
+   * coordinates that differ by rounding compare equal.
+   *
+   * @param coord coordinate to compare with
+   * @return whether all components are almost equal
+   */
   bool operator==(const Coord2D &coord) const;
 
+  /**
+   * @brief Whether the coordinate is the origin up to tolerance.
+   *
+   * @return whether every component is `almost_zero`
+   */
   bool is_null() const;
 
+  /**
+   * @brief Negated coordinate.
+   *
+   * @return the coordinate with every component negated
+   */
   Coord2D negative() const;
 
+  /**
+   * @brief Sum of the components.
+   *
+   * @return the sum of the components
+   */
   space_t sum() const;
 
+  /**
+   * @brief Product of the components.
+   *
+   * @return the product of the components
+   */
   space_t product() const;
 
+  /**
+   * @brief Text form, for messages and diagnostics.
+   *
+   * @return the components as `{ x: ... , y: ... }` (with `z` in 3D), formatted
+   * by `std::to_string`
+   */
   std::string to_string() const;
 
+  /**
+   * @brief Writes the components consecutively.
+   *
+   * Writes `D` values (x, y, then z in 3D) and advances the caller's iterator
+   * by `D`.
+   *
+   * @tparam ForwardIteratorT iterator type, satisfies `SpaceWriteIterator`
+   * @param[in,out] write_it output position, advanced by `D`
+   */
   template <typename ForwardIteratorT>
     requires SpaceWriteIterator<std::remove_cvref_t<ForwardIteratorT>>
   void copy_to_vec(ForwardIteratorT &&write_it) const;
 
+  /**
+   * @brief Reads a coordinate from consecutive values.
+   *
+   * Reads `D` values (x, y, then z in 3D) and advances the caller's iterator
+   * by `D`.
+   *
+   * @tparam ForwardIteratorT iterator type, satisfies `SpaceReadIterator`
+   * @param[in,out] read_it input position, advanced by `D`
+   * @return the coordinate read
+   */
   template <typename ForwardIteratorT>
     requires SpaceReadIterator<std::remove_cvref_t<ForwardIteratorT>>
   static Coord2D copy_from_vec(ForwardIteratorT &&read_it);
 
+  /**
+   * @brief Writes the components consecutively as their bit patterns.
+   *
+   * Each component is `std::bit_cast` to the iterated value type, which is
+   * lossless and lets the values travel in integer buffers (for example MPI
+   * payloads). Advances the caller's iterator by `D`.
+   *
+   * @tparam ForwardIteratorT iterator type, satisfies `BitWriteIterator`
+   * @param[in,out] write_it output position, advanced by `D`
+   */
   template <typename ForwardIteratorT>
     requires BitWriteIterator<std::remove_cvref_t<ForwardIteratorT>>
   void bit_copy_to_vec(ForwardIteratorT &&write_it) const;
 
+  /**
+   * @brief Reads a coordinate from consecutive bit patterns.
+   *
+   * Each value is `std::bit_cast` to `space_t`, the inverse of
+   * `bit_copy_to_vec`. Advances the caller's iterator by `D`.
+   *
+   * @tparam ForwardIteratorT iterator type, satisfies `BitReadIterator`
+   * @param[in,out] read_it input position, advanced by `D`
+   * @return the coordinate read
+   */
   template <typename ForwardIteratorT>
     requires BitReadIterator<std::remove_cvref_t<ForwardIteratorT>>
   static Coord2D bit_copy_from_vec(ForwardIteratorT &&read_it);
 };
 
+/**
+ * @brief Builds a 2D coordinate from its components.
+ *
+ * @param x x component
+ * @param y y component
+ * @return the coordinate `{x, y}`
+ */
 inline Coord2D construct_coord_2D(const space_t x, const space_t y) {
   return {.x_ = x, .y_ = y};
 }
@@ -213,14 +425,30 @@ inline Coord2D Coord2D::bit_copy_from_vec(ForwardIteratorT &&read_it) {
   return coord;
 }
 
+/**
+ * @brief Point or vector in 3D space.
+ *
+ * Models the `Coordinate` concept. The arithmetic operators act component by
+ * component; a `space_t` operand is applied to every component. Value
+ * semantics, trivially copyable, default-initialized to the origin.
+ */
 struct Coord3D {
-  constexpr static const dim_t D = 3;
-  space_t x_ = 0.;
-  space_t y_ = 0.;
-  space_t z_ = 0.;
+  constexpr static const dim_t D = 3; /**< Number of dimensions (3). */
+  space_t x_ = 0.;                    /**< Coordinate along the x axis. */
+  space_t y_ = 0.;                    /**< Coordinate along the y axis. */
+  space_t z_ = 0.;                    /**< Coordinate along the z axis. */
 
-  // Component along axis 0 (x), 1 (y) or 2 (z), for dimension-agnostic code
-  // that loops over D or picks an axis; inlines to the member access
+  /**
+   * @brief Component along one axis.
+   *
+   * For dimension-agnostic code that loops over `D` or picks an axis; inlines
+   * to the member access.
+   *
+   * @param axis 0 (x), 1 (y) or 2 (z)
+   * @return the component of the given axis
+   * @pre `axis` is below `D`; checked only by `assert`, the release build then
+   * returns 0.
+   */
   constexpr space_t component(const dim_t axis) const {
     switch (axis) {
     case 0:
@@ -235,51 +463,181 @@ struct Coord3D {
     }
   }
 
+  /**
+   * @brief Component-wise sum.
+   *
+   * @param coord addend
+   * @return the sum of the two coordinates
+   */
   Coord3D operator+(const Coord3D &coord) const;
 
+  /**
+   * @brief Adds a scalar to every component.
+   *
+   * @param scalar value added to each component
+   * @return the shifted coordinate
+   */
   Coord3D operator+(const space_t scalar) const;
 
+  /**
+   * @brief Component-wise difference.
+   *
+   * @param coord subtrahend
+   * @return `*this - coord`, component by component
+   */
   Coord3D operator-(const Coord3D &coord) const;
 
+  /**
+   * @brief Subtracts a scalar from every component.
+   *
+   * @param scalar value subtracted from each component
+   * @return the shifted coordinate
+   */
   Coord3D operator-(const space_t scalar) const;
 
+  /**
+   * @brief Component-wise (Hadamard) product.
+   *
+   * @param coord factor
+   * @return the component-wise product
+   */
   Coord3D operator*(const Coord3D &coord) const;
 
+  /**
+   * @brief Scales every component.
+   *
+   * @param scalar factor applied to each component
+   * @return the scaled coordinate
+   */
   Coord3D operator*(const space_t scalar) const;
 
+  /**
+   * @brief Component-wise quotient.
+   *
+   * @param coord divisor; a zero component gives an infinite or NaN result
+   * @return `*this / coord`, component by component
+   */
   Coord3D operator/(const Coord3D &coord) const;
 
+  /**
+   * @brief Divides every component by a scalar.
+   *
+   * @param scalar divisor; zero gives infinite or NaN components
+   * @return the scaled coordinate
+   */
   Coord3D operator/(const space_t scalar) const;
 
+  /**
+   * @brief Tolerant equality.
+   *
+   * Compares each component with `almost_equal` (default tolerances), so
+   * coordinates that differ by rounding compare equal.
+   *
+   * @param coord coordinate to compare with
+   * @return whether all components are almost equal
+   */
   bool operator==(const Coord3D &coord) const;
 
+  /**
+   * @brief Whether the coordinate is the origin up to tolerance.
+   *
+   * @return whether every component is `almost_zero`
+   */
   bool is_null() const;
 
+  /**
+   * @brief Negated coordinate.
+   *
+   * @return the coordinate with every component negated
+   */
   Coord3D negative() const;
 
+  /**
+   * @brief Sum of the components.
+   *
+   * @return the sum of the components
+   */
   space_t sum() const;
 
+  /**
+   * @brief Product of the components.
+   *
+   * @return the product of the components
+   */
   space_t product() const;
 
+  /**
+   * @brief Text form, for messages and diagnostics.
+   *
+   * @return the components as `{ x: ... , y: ... }` (with `z` in 3D), formatted
+   * by `std::to_string`
+   */
   std::string to_string() const;
 
+  /**
+   * @brief Writes the components consecutively.
+   *
+   * Writes `D` values (x, y, then z in 3D) and advances the caller's iterator
+   * by `D`.
+   *
+   * @tparam ForwardIteratorT iterator type, satisfies `SpaceWriteIterator`
+   * @param[in,out] write_it output position, advanced by `D`
+   */
   template <typename ForwardIteratorT>
     requires SpaceWriteIterator<std::remove_cvref_t<ForwardIteratorT>>
   void copy_to_vec(ForwardIteratorT &&write_it) const;
 
+  /**
+   * @brief Reads a coordinate from consecutive values.
+   *
+   * Reads `D` values (x, y, then z in 3D) and advances the caller's iterator
+   * by `D`.
+   *
+   * @tparam ForwardIteratorT iterator type, satisfies `SpaceReadIterator`
+   * @param[in,out] read_it input position, advanced by `D`
+   * @return the coordinate read
+   */
   template <typename ForwardIteratorT>
     requires SpaceReadIterator<std::remove_cvref_t<ForwardIteratorT>>
   static Coord3D copy_from_vec(ForwardIteratorT &&read_it);
 
+  /**
+   * @brief Writes the components consecutively as their bit patterns.
+   *
+   * Each component is `std::bit_cast` to the iterated value type, which is
+   * lossless and lets the values travel in integer buffers (for example MPI
+   * payloads). Advances the caller's iterator by `D`.
+   *
+   * @tparam ForwardIteratorT iterator type, satisfies `BitWriteIterator`
+   * @param[in,out] write_it output position, advanced by `D`
+   */
   template <typename ForwardIteratorT>
     requires BitWriteIterator<std::remove_cvref_t<ForwardIteratorT>>
   void bit_copy_to_vec(ForwardIteratorT &&write_it) const;
 
+  /**
+   * @brief Reads a coordinate from consecutive bit patterns.
+   *
+   * Each value is `std::bit_cast` to `space_t`, the inverse of
+   * `bit_copy_to_vec`. Advances the caller's iterator by `D`.
+   *
+   * @tparam ForwardIteratorT iterator type, satisfies `BitReadIterator`
+   * @param[in,out] read_it input position, advanced by `D`
+   * @return the coordinate read
+   */
   template <typename ForwardIteratorT>
     requires BitReadIterator<std::remove_cvref_t<ForwardIteratorT>>
   static Coord3D bit_copy_from_vec(ForwardIteratorT &&read_it);
 };
 
+/**
+ * @brief Builds a 3D coordinate from its components.
+ *
+ * @param x x component
+ * @param y y component
+ * @param z z component
+ * @return the coordinate `{x, y, z}`
+ */
 inline Coord3D construct_coord_3D(const space_t x, const space_t y,
                                   const space_t z) {
   return {.x_ = x, .y_ = y, .z_ = z};
@@ -378,22 +736,43 @@ inline Coord3D Coord3D::bit_copy_from_vec(ForwardIteratorT &&read_it) {
 
 static_assert(Coordinate<Coord2D> && Coordinate<Coord3D>);
 
-// Vertices of a GJK simplex: a point, a segment, a triangle and, in 3D, a
-// tetrahedron (at most D + 1 points). A k-simplex is the convex hull of k + 1
-// affinely independent points:
-//   B. Grünbaum, Convex Polytopes, 2nd ed., Graduate Texts in Mathematics,
-//   Springer, New York, 2003. https://doi.org/10.1007/978-1-4613-0019-9
+/**
+ * @brief Vertices of a GJK simplex.
+ *
+ * A point, a segment, a triangle and, in 3D, a tetrahedron (at most `D + 1`
+ * points). A k-simplex is the convex hull of k + 1 affinely independent
+ * points (B. Grünbaum, Convex Polytopes, 2nd ed., Graduate Texts in
+ * Mathematics, Springer, New York, 2003.
+ * https://doi.org/10.1007/978-1-4613-0019-9).
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @see convex_sets_intersect
+ */
 template <Coordinate CoordT> struct Simplex {
+  /** Vertices; the first `size_` are valid. */
   std::array<CoordT, CoordT::D + 1> points_{};
-  dim_t size_ = 0;
+  dim_t size_ = 0; /**< Number of valid vertices. */
 
+  /**
+   * @brief Appends a vertex.
+   *
+   * @param point vertex to append
+   * @pre The simplex holds fewer than `D + 1` vertices; checked by `assert`.
+   */
   void push(const CoordT &point) {
     assert(size_ < points_.size());
     points_[size_++] = point;
   }
 
-  // Replaces the vertices (the arguments may alias them: they are copied
-  // before the assignment)
+  /**
+   * @brief Replaces all vertices.
+   *
+   * The arguments may alias the current vertices: they are copied before the
+   * assignment.
+   *
+   * @tparam Points coordinate types, all `CoordT`
+   * @param points the new vertices, at most `D + 1`
+   */
   template <std::same_as<CoordT>... Points>
   void assign(const Points &...points) {
     points_ = {points...};
@@ -401,12 +780,33 @@ template <Coordinate CoordT> struct Simplex {
   }
 };
 
+/**
+ * @brief Displacement vector with its squared length.
+ *
+ * Stores the squared length next to the vector so that range tests compare
+ * squared distances without taking a square root.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ */
 template <Coordinate CoordT> struct Displacement {
-  space_t distance2_ = 0.;
-  CoordT displacement_;
+  space_t distance2_ = 0.; /**< Squared length of `displacement_`. */
+  CoordT displacement_;    /**< The displacement vector. */
 
+  /**
+   * @brief Length of the displacement.
+   *
+   * @return the square root of `distance2_`
+   */
   space_t get_distance() const;
 
+  /**
+   * @brief Equality of the displacement vectors.
+   *
+   * Compares only `displacement_` (tolerantly); `distance2_` follows from it.
+   *
+   * @param d displacement to compare with
+   * @return whether the vectors are almost equal
+   */
   bool operator==(const Displacement &) const;
 };
 
@@ -421,49 +821,163 @@ Displacement<CoordT>::operator==(const Displacement<CoordT> &d) const {
   return displacement_ == d.displacement_;
 }
 
+/**
+ * @brief Result of a range test: the verdict and the displacement computed.
+ *
+ * `first` is the verdict and `second` the displacement the test computed, so a
+ * caller that needs the displacement does not recompute it.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ */
 template <Coordinate CoordT>
 using OptDisp = std::pair<bool, Displacement<CoordT>>;
 
-// radius_ is sqrt(radius2_), stored because the filters add radii to
-// distances in every tile pair test: a nonzero radius is set through
-// set_radius2 or construct_circumscribed_radius, which keep both. A tile's
-// disk is computed over its rounded vertices (max_distance2), so each vertex
-// passes the radius test of coord_in_tile
+/**
+ * @brief Disk (2D) or ball (3D) around an origin that covers a shape.
+ *
+ * Used as the circumscribed disk of tiles and the bounding disk of masks, for
+ * cheap reject and accept tests before the exact ones.
+ * `radius_` is `sqrt(radius2_)`, stored because the filters add radii to
+ * distances in every tile pair test. A nonzero radius is set through
+ * `set_radius2` or `construct_circumscribed_radius`, which keep both.
+ *
+ * @note A tile's disk is computed over the tile's stored, rounded vertices
+ * (`max_distance2`), never derived from a parent tile, a side length or a
+ * single vertex, so each vertex passes the radius test of `coord_in_tile`: the
+ * halved radius of an exact parent can fall a few ulps short of a rounded
+ * vertex, and root tiles have no fallback. `radius_` is derived from the
+ * stored `radius2_`, not from the geometry.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ */
 template <Coordinate CoordT> struct CircumscribedRadius {
-  space_t radius2_ = 0.;
-  space_t radius_ = 0.;
-  CoordT origin_;
+  space_t radius2_ = 0.; /**< Squared radius. */
+  space_t radius_ = 0.;  /**< Radius, `sqrt(radius2_)`. */
+  CoordT origin_;        /**< Center of the disk or ball. */
 
+  /**
+   * @brief Sets the squared radius and the radius derived from it.
+   *
+   * @param radius2 new squared radius
+   */
   void set_radius2(const space_t radius2);
 
+  /**
+   * @brief Whether a displacement from the origin lies within the radius.
+   *
+   * The comparison is the tolerant `leq_test` of the squared distance against
+   * `radius2_`, so a point on the circle passes despite rounding.
+   *
+   * @param disp displacement from `origin_`
+   * @return whether `disp.distance2_` is at most `radius2_` up to tolerance
+   */
   bool disp_in_radius(const Displacement<CoordT> &disp) const;
 
+  /**
+   * @brief Whether a displacement lies within the radius widened by an offset.
+   *
+   * Overload of `disp_in_radius` that tests against `(radius_ + offset)^2`.
+   *
+   * @param disp displacement from `origin_`
+   * @param offset widening of the radius (a negative offset shrinks it, down to
+   * `offset = -radius_`; a more negative offset is squared and so widens the
+   * test again)
+   * @return whether `disp.distance2_` is at most `(radius_ + offset)^2` up to
+   * tolerance
+   */
   bool disp_in_radius(const Displacement<CoordT> &disp, space_t offset) const;
 
+  /**
+   * @brief Tests a point against the disk and returns its displacement.
+   *
+   * @param coord point to test
+   * @return the verdict of `disp_in_radius` and the displacement `coord -
+   * origin_`
+   */
   OptDisp<CoordT> coord_in_radius(const CoordT &coord) const;
 
+  /**
+   * @brief Tests a point against the disk widened by an offset.
+   *
+   * Overload of `coord_in_radius` with the widened radius of `disp_in_radius`.
+   *
+   * @param coord point to test
+   * @param offset widening of the radius
+   * @return the verdict and the displacement `coord - origin_`
+   */
   OptDisp<CoordT> coord_in_radius(const CoordT &coord, space_t offset) const;
 
+  /**
+   * @brief Whether the disks meet, with the reach widened by a margin.
+   *
+   * Tests the origin of the other disk against this disk widened by the other
+   * radius and `margin`. The filters that call it pass `exact_filter_margin`,
+   * so the test only admits false positives (which the per-node test then
+   * rejects) and never rejects a pair whose shapes touch: the tile filters are
+   * one-sided prefilters and the node test defines the connections.
+   *
+   * @param cr the other disk
+   * @param margin absolute widening of the reach
+   * @return the verdict and the displacement from this origin to the other
+   * origin
+   */
   OptDisp<CoordT> overlapping_radi(const CircumscribedRadius &,
                                    space_t margin) const;
 
+  /**
+   * @brief Text form, for messages and diagnostics.
+   *
+   * @return the center and the radius as `{ center: ... , radius: ... }`
+   */
   std::string to_string() const;
 
+  /**
+   * @brief Tolerant equality.
+   *
+   * @param cr disk to compare with
+   * @return whether the origins are almost equal and the squared radii are
+   * `almost_equal`
+   */
   bool operator==(const CircumscribedRadius &) const;
 };
 
-// Defined here rather than in coordinate_geometry.h because the member
-// functions of Displacement and CircumscribedRadius need it and
-// coordinate_geometry.h includes this header.
+/**
+ * @brief Squared Euclidean norm of a vector.
+ *
+ * Defined here rather than in `coordinate_geometry.h` because the member
+ * functions of `Displacement` and `CircumscribedRadius` need it and
+ * `coordinate_geometry.h` includes this header.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param vector the vector
+ * @return the sum of the squared components
+ */
 template <Coordinate CoordT> inline space_t vector_norm2(const CoordT &vector) {
   return (vector * vector).sum();
 }
 
+/**
+ * @brief Builds a displacement from a vector, computing its squared length.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D` (deduced, may be a
+ * reference type)
+ * @param vector the displacement vector
+ * @return the displacement with `distance2_` set
+ */
 template <Coordinate CoordT>
 inline Displacement<CoordT> construct_displacement(CoordT &&vector) {
   return {.distance2_ = vector_norm2(vector), .displacement_ = vector};
 }
 
+/**
+ * @brief Builds a disk from its origin and squared radius, setting both radii.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D` (deduced, may be a
+ * reference type)
+ * @param origin center of the disk
+ * @param radius2 squared radius
+ * @return the disk with `radius_ = sqrt(radius2)`
+ */
 template <Coordinate CoordT>
 inline CircumscribedRadius<CoordT>
 construct_circumscribed_radius(CoordT &&origin, const space_t radius2) {
@@ -514,7 +1028,6 @@ CircumscribedRadius<CoordT>::coord_in_radius(const CoordT &coord,
   return od;
 }
 
-// Whether the disks meet, with the reach widened by margin
 template <Coordinate CoordT>
 inline OptDisp<CoordT>
 CircumscribedRadius<CoordT>::overlapping_radi(const CircumscribedRadius &cr,
