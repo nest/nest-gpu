@@ -127,9 +127,8 @@ inline space_t vector_dot(const CoordT &coordA, const CoordT &coordB) {
  * Terms of the scalar 2D cross product, as a vector.
  *
  * The result is `(a.x * b.y, -(a.y * b.x))`, so its sum is the scalar cross
- * product `a.x * b.y - a.y * b.x`. The 3D overload uses the sums as 2x2
- * determinants. Use `cross_2D` for the scalar value: it is compensated, this
- * is not.
+ * product `a.x * b.y - a.y * b.x`, which `cross_2D` returns; the 3D overload
+ * builds its components with `cross_2D`.
  *
  * @param coordA first vector
  * @param coordB second vector
@@ -141,46 +140,67 @@ inline Coord2D vector_cross(const Coord2D &coordA, const Coord2D &coordB) {
 }
 
 /**
+ * Scalar 2D cross product (z component of the 3D cross product).
+ *
+ * @param coordA first vector
+ * @param coordB second vector
+ * @return `a.x * b.y - a.y * b.x`
+ * @note Uncompensated on purpose. The difference of the two products rounds
+ * by a few ulps of the products rather than of the result, so its relative
+ * error grows when they nearly cancel (nearly parallel vectors), but no
+ * caller depends on that accuracy:
+ * - the cell tests (`algebraic_projection_comparison`, from the determinant
+ *   of `cell_determinant`) compare against `cell_tolerance`, which is sized
+ *   from the input magnitudes (`edge_product_tolerance`), and `flat_cell`
+ *   compares the determinant against `EDGE_PRODUCT_REL_TOL` times the product
+ *   of the edge lengths, so both cover this error;
+ * - `rotate_displacement` uses the value as a component, with an error
+ *   relative to the length of the displacement;
+ * - the sign tests decide between outcomes that agree where the sign is
+ *   uncertain. `point_in_convex_polygon` (the polygon's orientation is the
+ *   sign of a non-degenerate polygon's area) misjudges only points on the
+ *   boundary, and each caller then gets the same result from the perimeter:
+ *   `tiles_within_range_2D` and `prism_distance2` a perimeter distance of
+ *   about zero, `project_point_to_prism_surface` the wall at the same height.
+ *   On nearly parallel edges, a wrong turn sign in `minkowski_difference_2D`
+ *   only moves a vertex by the rounding of the products;
+ * - the orientation checks of triangle masks and split triangles are
+ *   assertions (debug builds only): the mask checks allow slack for flat
+ *   input, and split triangles are halves of non-degenerate tiles.
+ * A compensated (Kahan) form, measured twice, changed no connection (the
+ * fingerprint stayed identical), so the plain form is kept.
+ */
+inline space_t cross_2D(const Coord2D &coordA, const Coord2D &coordB) {
+  return vector_cross(coordA, coordB).sum();
+}
+
+/**
  * 3D overload of `vector_cross`: the cross product `a x b`.
+ *
+ * Each component is the `cross_2D` of two coordinate pairs.
  *
  * @param coordA first vector
  * @param coordB second vector
  * @return the vector orthogonal to both, `(a.y b.z - a.z b.y, a.z b.x - a.x
  *         b.z, a.x b.y - a.y b.x)`
+ * @note Uncompensated, as `cross_2D`, for the same reasons. Its users compare
+ * within tolerances sized from the input magnitudes (`triple_product` in the
+ * 3D cell tests), build vectors whose error is relative to their length (the
+ * prism frame, `projection_coord`, the GJK triangle normal), are one-sided
+ * (the GJK sign tests, which treat flat input as holding the origin), or are
+ * guarded by a finite-radius check (`circumscribed_center`, whose coplanar
+ * input gives a huge or non-finite center that `smallest_enclosing_ball`
+ * rejects).
+ * @see cross_2D
  * @see vector_cross(const Coord2D &, const Coord2D &)
  */
 inline Coord3D vector_cross(const Coord3D &coordA, const Coord3D &coordB) {
-  return construct_coord_3D(
-      vector_cross(construct_coord_2D(coordA.y_, coordB.y_),
-                   construct_coord_2D(coordA.z_, coordB.z_))
-          .sum(),
-      -vector_cross(construct_coord_2D(coordA.x_, coordB.x_),
-                    construct_coord_2D(coordA.z_, coordB.z_))
-           .sum(),
-      vector_cross(construct_coord_2D(coordA.x_, coordB.x_),
-                   construct_coord_2D(coordA.y_, coordB.y_))
-          .sum());
-}
-
-/**
- * Scalar 2D cross product (z component of the 3D cross product).
- *
- * Kahan's compensated 2x2 determinant: the FMA recovers the rounding error of
- * one product, so the relative error stays within 2 ulps. Uncompensated, it
- * rounded by a few ulps of the products instead of the result.
- *
- * @param coordA first vector
- * @param coordB second vector
- * @return `a.x * b.y - a.y * b.x`
- * @par References
- * Jeannerod, Louvet, Muller, Further analysis of Kahan's algorithm for the
- * accurate computation of 2x2 determinants, Math. Comp. 82(284):2245-2264,
- * 2013, https://doi.org/10.1090/S0025-5718-2013-02679-8
- */
-inline space_t cross_2D(const Coord2D &coordA, const Coord2D &coordB) {
-  const space_t product = coordA.y_ * coordB.x_;
-  const space_t error = std::fma(-coordA.y_, coordB.x_, product);
-  return std::fma(coordA.x_, coordB.y_, -product) + error;
+  return construct_coord_3D(cross_2D(construct_coord_2D(coordA.y_, coordB.y_),
+                                     construct_coord_2D(coordA.z_, coordB.z_)),
+                            -cross_2D(construct_coord_2D(coordA.x_, coordB.x_),
+                                      construct_coord_2D(coordA.z_, coordB.z_)),
+                            cross_2D(construct_coord_2D(coordA.x_, coordB.x_),
+                                     construct_coord_2D(coordA.y_, coordB.y_)));
 }
 
 /**
