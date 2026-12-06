@@ -20,6 +20,19 @@
  *
  */
 
+/**
+ * @file tile3d_geometry.cpp
+ * @brief Definitions of the 3D tile geometry declared in tile3d_geometry.h,
+ * and the file-local helpers for the prism frame and the sub-prism builds.
+ *
+ * The file-local helpers build the face frame of a prism (see
+ * tile3d_geometry.h for the terms face, face frame, height edge, sub-tile and
+ * partition) and the sub-prisms of a split from the face points of three
+ * levels (bottom, middle, top).
+ *
+ * @ingroup tiles
+ */
+
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -44,34 +57,57 @@ namespace sapi {
 // The inline tile storage holds the largest 3D shape: the hexagonal prism,
 // with 12 vertices and 7 helper vectors (the face edges of 3 cells and their
 // shared height edge); every 3D shape has 2 helper scalars (cell determinant
-// and tolerance)
+// and tolerance). The capacities change only with the shape set.
 static_assert(12 <= MAX_TILE_VERTICES<3> && 7 <= MAX_TILE_HELPER_VECTORS<3> &&
               2 <= MAX_TILE_HELPER_SCALARS<3>);
 
 namespace {
 
-// Face of a 3D tile in a frame built from its vertices: bottom vertex 0 is the
-// origin, u points to bottom vertex 1, v = axis x u with the axis along the
-// height edge, so the face is counterclockwise in (u, v). The frame follows
-// the vertices, so the face coordinates do not depend on how the tile is
-// turned (up to rounding), and every sub-tile gets its own frame.
+/**
+ * @brief The face of a 3D tile in a frame built from its vertices.
+ *
+ * Bottom vertex 0 is the origin, `u` points to bottom vertex 1, `v = axis x u`
+ * with the axis along the height edge, so the face is counterclockwise in
+ * `(u, v)`. The frame follows the vertices, so the face coordinates do not
+ * depend on how the tile is turned (up to rounding), and every sub-tile gets
+ * its own frame. It is built per call by prism_frame and never stored.
+ *
+ * @ingroup tiles
+ */
 struct PrismFrame {
-  Coord3D base;
-  Coord3D u;
-  Coord3D v;
-  Coord3D height_edge;
-  TileVertices<Coord2D> face;
+  Coord3D base;        /**< Origin of the frame, bottom vertex 0. */
+  Coord3D u;           /**< Unit vector from bottom vertex 0 toward vertex 1. */
+  Coord3D v;           /**< Unit vector `axis x u` in the bottom face plane. */
+  Coord3D height_edge; /**< Vector from bottom vertex 0 to top vertex `n`. */
+  TileVertices<Coord2D> face; /**< Bottom face vertices in `(u, v)`. */
 };
 
-// Half width and half depth of the rectangle or triangle face, the depth
-// defaulting to the width
+/**
+ * @brief Half width and half depth of the rectangle or triangle face.
+ *
+ * The depth defaults to the width when only one face length is given.
+ *
+ * @param dims dimensions of a box or triangular prism
+ * @return the half width and the half depth
+ *
+ * @ingroup tiles
+ */
 std::pair<space_t, space_t> half_face_extents(const PrismDimensions &dims) {
   const space_t half_width = dims.face_lengths[0] / 2;
   return {half_width,
           1 < dims.face_lengths.size() ? dims.face_lengths[1] / 2 : half_width};
 }
 
-// Squared distance from the center of a prism to its vertices
+/**
+ * @brief Squared distance from the center of a prism to its vertices.
+ *
+ * @param shape validated 3D tile shape
+ * @param dims dimensions of the prism
+ * @return the squared distance, computed from the side lengths (used only to
+ * validate the tile radius; the stored sphere is computed from the vertices)
+ *
+ * @ingroup tiles
+ */
 space_t prism_radius2(const TILE_SHAPE shape, const PrismDimensions &dims) {
   const space_t half_height = dims.height / 2;
   if (shape == TILE_SHAPE::HEXAGONAL_PRISM)
@@ -83,9 +119,21 @@ space_t prism_radius2(const TILE_SHAPE shape, const PrismDimensions &dims) {
          half_height * half_height;
 }
 
-// Face vertices around the face center, before the tile is turned: the 2D
-// rectangle and triangle corners (+w, +d), (-w, +d), (-w, -d), (+w, -d) and
-// the hexagon vertices at 60 k degrees, counterclockwise
+/**
+ * @brief Face vertices around the face center, before the tile is turned.
+ *
+ * The rectangle and triangle corners are `(+half_width, +half_depth)`,
+ * `(-half_width, +half_depth)`, `(-half_width, -half_depth)` and
+ * `(+half_width, -half_depth)` (the first three for the triangle, whose right
+ * angle is at the second); the hexagon vertices are at `60 k` degrees times
+ * the side length, counterclockwise.
+ *
+ * @param shape validated 3D tile shape
+ * @param dims dimensions of the prism
+ * @return the face vertices
+ *
+ * @ingroup tiles
+ */
 TileVertices<Coord2D> local_face(const TILE_SHAPE shape,
                                  const PrismDimensions &dims) {
   TileVertices<Coord2D> face;
@@ -107,10 +155,21 @@ TileVertices<Coord2D> local_face(const TILE_SHAPE shape,
   return face;
 }
 
-// The face points of a split at the bottom, middle and top levels: the middle
-// level is the midpoints of the bottom and top points. Points shared by two
-// sub-prisms (and by the sub-prisms of a neighboring tile, whose shared
-// vertices are the same) are computed once, so their faces coincide exactly.
+/**
+ * @brief The face points of a split at the bottom, middle and top levels.
+ *
+ * The middle level is the midpoints of the bottom and top points. Points
+ * shared by two sub-prisms (and by the sub-prisms of a neighboring tile, whose
+ * shared vertices are the same) are computed once, so their faces coincide
+ * bit for bit.
+ *
+ * @tparam P number of face points per level
+ * @param bottom face points of the bottom level
+ * @param top face points of the top level, in the same order
+ * @return the bottom, middle and top levels
+ *
+ * @ingroup tiles
+ */
 template <std::size_t P>
 std::array<std::array<Coord3D, P>, 3>
 split_levels(const std::array<Coord3D, P> &bottom,
@@ -121,8 +180,21 @@ split_levels(const std::array<Coord3D, P> &bottom,
   return levels;
 }
 
-// Sphere around a sub-prism: a box's center is the midpoint of a diagonal, a
-// triangular prism's lies midway between the smallest disks of its two faces
+/**
+ * @brief Sphere around a sub-prism.
+ *
+ * A box's center is the midpoint of a diagonal (vertex 0 and the top vertex
+ * above vertex 2); a triangular prism's lies midway between the centers of
+ * the smallest enclosing disks of its two faces. The squared radius is the
+ * largest squared distance to the stored, rounded vertices, never derived from
+ * the parent.
+ *
+ * @param shape `BOX` or `TRIANGULAR_PRISM`
+ * @param vertices vertices of the sub-prism
+ * @return the sphere
+ *
+ * @ingroup tiles
+ */
 CircumscribedRadius<Coord3D>
 sub_prism_sphere(const TILE_SHAPE shape,
                  const TileVertices<Coord3D> &vertices) {
@@ -145,9 +217,27 @@ sub_prism_sphere(const TILE_SHAPE shape,
   return sphere;
 }
 
-// Sub-prisms of the face parts (indices into the face points of a level, in
-// the parent's face order), each as its lower then its upper half: partition
-// 2 f + z for face part f and half z
+/**
+ * @brief Appends the `2 F` sub-prisms of a split to `sub_tiles`, face part by
+ * face part, and for each part its lower half before its upper half.
+ *
+ * The order is by face part, not by height level: part 0 lower, part 0 upper,
+ * part 1 lower, and so on. Since `sub_tiles` is empty on entry (the split
+ * functions assert it), the sub-prism of face part `f` and height half `z` (0
+ * the lower, 1 the upper) lands at index `2 f + z`: its partition number, the
+ * digit it adds to the leaf index. Each part lists indices into the face
+ * points of a level, in the parent's face order.
+ *
+ * @tparam P number of face points per level
+ * @tparam N number of face points of one part
+ * @tparam F number of face parts
+ * @param[in,out] sub_tiles receives the sub-tiles
+ * @param shape shape of the sub-prisms
+ * @param levels bottom, middle and top levels, from split_levels
+ * @param face_parts the face parts
+ *
+ * @ingroup tiles
+ */
 template <std::size_t P, std::size_t N, std::size_t F>
 void emplace_sub_prisms(
     std::vector<Tile<Coord3D>> &sub_tiles, const TILE_SHAPE shape,
@@ -164,7 +254,15 @@ void emplace_sub_prisms(
     }
 }
 
-// Index of a bottom vertex (the sorted triangle returns coordinates)
+/**
+ * @brief Index of a bottom vertex (the sorted triangle returns coordinates).
+ *
+ * @param vertices bottom face vertices
+ * @param coord one of the vertices
+ * @return the index of `coord` in `vertices`
+ *
+ * @ingroup tiles
+ */
 std::size_t vertex_index(const std::span<const Coord3D, 3> vertices,
                          const Coord3D &coord) {
   std::size_t vert = 0;
@@ -175,6 +273,14 @@ std::size_t vertex_index(const std::span<const Coord3D, 3> vertices,
   return vert;
 }
 
+/**
+ * @brief Builds the face frame of a prism from its vertices.
+ *
+ * @param vertices vertices of the prism
+ * @return the frame, see PrismFrame
+ *
+ * @ingroup tiles
+ */
 PrismFrame prism_frame(const TileVertices<Coord3D> &vertices) {
   const std::size_t face_count = vertices.size() / 2;
   assert(1 < vertices.size() && face_count < vertices.size());
@@ -281,10 +387,6 @@ TILE_SHAPE face_shape_3D(const TILE_SHAPE shape) {
   }
 }
 
-// The face turned with R = Rz(alpha) Ry(beta) Rx(gamma) about the tile center
-// (clockwise like the 2D tiles for alpha alone, see rotate_displacement), the
-// bottom face at -height / 2 along the turned z axis and the top face at
-// +height / 2
 void initialize_tile_vertices_3D(TileVertices<Coord3D> &vertices,
                                  CircumscribedRadius<Coord3D> &c_radius,
                                  const std::vector<space_t> &side_lengths,
@@ -320,8 +422,6 @@ void initialize_tile_helpers_3D(TileHelperVectors<Coord3D> &helper_vectors,
   switch (shape) {
   case TILE_SHAPE::BOX:
   case TILE_SHAPE::TRIANGULAR_PRISM: {
-    // The cell (box) or prism spanned from bottom vertex 1 by the edges to
-    // bottom vertices 0 and 2 and by the height edge
     assert(face_count == 4 || face_count == 3);
     assert(face_count + 1 < vertices.size());
     helper_vectors = {vertices[0] - vertices[1], vertices[2] - vertices[1],
@@ -333,10 +433,6 @@ void initialize_tile_helpers_3D(TileHelperVectors<Coord3D> &helper_vectors,
   }
 
   case TILE_SHAPE::HEXAGONAL_PRISM: {
-    // Three rhombic prism cells, cornered at bottom vertices 0, 1 and 2 with
-    // the face edges of the 2D hexagon cells, sharing the height edge (the last
-    // helper vector). The cells are congruent, so they share the determinant
-    // and the tolerance of the first.
     assert(face_count == 6);
     assert(6 < vertices.size());
     for (std::size_t vert = 0; vert < 3; ++vert) {
@@ -359,8 +455,6 @@ void initialize_tile_helpers_3D(TileHelperVectors<Coord3D> &helper_vectors,
   assert(helper_scalars.empty() || helper_scalars[0] != 0);
 }
 
-// Leaf indices are the mixed-radix number of the partitions taken from the
-// root, as in 2D (see get_possible_sub_tile_branches_3D)
 void split_box(std::vector<Tile<Coord3D>> &sub_tiles,
                std::vector<const Tile<Coord3D> *> &leaf_tiles,
                const TileVertices<Coord3D> &vertices, const tileidx_t prefix,
@@ -420,9 +514,6 @@ void split_triangular_prism(std::vector<Tile<Coord3D>> &sub_tiles,
   sub_tiles.reserve(branches);
   const split_t rem_splits = splits - 1;
 
-  // The face is cut as the 2D triangle's (sort_triangular_vertices: AB the
-  // split edge, D its midpoint, halves C, A, D and C, D, B keeping the
-  // orientation); the top face follows the bottom vertices it lies over
   const std::span<const Coord3D, 3> face(vertices.data(), 3);
   const auto sorted = sort_triangular_vertices(face);
   std::array<Coord3D, 4> bottom, top;
@@ -539,9 +630,6 @@ bool coord_in_tile_3D(const Coord3D &coord,
   }
 }
 
-// The 2D sampler of the face shape draws the face points of every node (in the
-// face frame, see PrismFrame), then one uniform height fraction per node
-// follows, in node order
 std::vector<std::pair<nodeidx_t, Coord3D>> generate_coords_in_tile_3D(
     const nodeidx_t first_index, const nodeidx_t coord_count, AnyRNG &rng,
     const TileVertices<Coord3D> &vertices,
@@ -577,10 +665,6 @@ std::vector<std::pair<nodeidx_t, Coord3D>> generate_coords_in_tile_3D(
   return coords;
 }
 
-// Closest point of the prism's surface, in the face frame: outside the solid
-// prism it is the closest point of the solid (the face point, or its closest
-// perimeter point, with the height clamped to the caps); inside, the nearest of
-// the side wall and the two caps
 Coord3D project_point_to_prism_surface(const Coord3D &coord,
                                        const TileVertices<Coord3D> &vertices) {
   const PrismFrame frame = prism_frame(vertices);
@@ -692,9 +776,6 @@ split_t compute_minimal_splits_3D(const double expected_total_nodes,
   }
 }
 
-// A GJK query of the point offset against the displacements B - A, whose
-// support is b.support(u) - a.support(-u), with the radius as the margin
-// (exact up to rounding; the 2D test measures the polygon distance instead)
 bool tiles_within_range_3D(const Tile<Coord3D> &a, const Tile<Coord3D> &b,
                            const Coord3D &offset, const space_t radius2) {
   return convex_sets_intersect(

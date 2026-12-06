@@ -34,8 +34,26 @@
 #include "tile2d_geometry.h"
 #include "type_erasure_helpers.h"
 
+/**
+ * @file tile2d_geometry.cpp
+ * @brief Definitions of the 2D tile geometry declared in `tile2d_geometry.h`
+ * (documented there), and the file-local helpers of the tile-to-tile distance
+ * test.
+ *
+ * The circumscribed disk of every tile is computed over its rounded vertices,
+ * as described in `tile2d_geometry.h`.
+ *
+ * @ingroup tiles
+ */
+
 namespace sapi {
-// Vertices of the Minkowski difference of two 2D tiles
+/**
+ * @brief Vertices of the Minkowski difference of two 2D tiles.
+ *
+ * Its capacity holds the sum of the vertex counts of the largest 2D shapes.
+ *
+ * @ingroup tiles
+ */
 using MinkowskiVertices2D = InplaceVector<Coord2D, 2 * MAX_TILE_VERTICES<2>>;
 
 // The inline tile storage holds the largest 2D shape: the hexagon, with 6
@@ -121,8 +139,6 @@ void initialize_vertices_2D(TileVertices<Coord2D> &vertices,
             rotation));
   }
 
-  // Over every rounded vertex, so each lies in the disk (and passes the
-  // radius test of coord_in_tile), as for every tile
   c_radius.set_radius2(max_distance2(vertices, c_radius.origin_));
   assert(0 < c_radius.radius2_);
 }
@@ -135,24 +151,15 @@ void initialize_hexagon_vertices(TileVertices<Coord2D> &vertices,
   // Checked in validate_tile_parameters_2D
   assert(!std::signbit(side_length) && !almost_zero(side_length * side_length));
 
-  // Vertex k at 60 k degrees, turned clockwise by angular_offset like the
-  // other tiles and the grids (rotate_displacement)
   vertices.reserve(6);
   for (int angle_ix = 0; angle_ix < 6; ++angle_ix)
     vertices.emplace_back(
         c_radius.origin_ +
         (create_angular_offset(angle_ix * 60 - angular_offset) * side_length));
 
-  // Over the rounded vertices rather than the side length, so each lies in
-  // the disk (the rounding can put one beyond side_length)
   c_radius.set_radius2(max_distance2(vertices, c_radius.origin_));
 }
 
-// Triangles and rectangles are tested as the cell spanned at vertex 1 by the
-// edges to vertices 0 and 2. A rectangle's vertex 3 is implied (vertex 0 +
-// vertex 2 - vertex 1): the point test never reads it, and the stored vertex
-// 3, which support() and the projections use, differs from it only by
-// rounding, far below the filter margins.
 void initialize_helpers_2D(TileHelperVectors<Coord2D> &helper_vectors,
                            TileHelperScalars<Coord2D> &helper_scalars,
                            const TileVertices<Coord2D> &vertices) {
@@ -176,11 +183,6 @@ void initialize_hexagon_helpers(TileHelperVectors<Coord2D> &helper_vectors,
   assert(vertices.size() == 6 && helper_vectors.empty() &&
          helper_scalars.empty());
 
-  // Hexagon tiles are regular (built from one side length): the hexagon is
-  // tested as three cells spanned by opposite edges, which share their
-  // determinant and tolerance, the tile radius is the side, and the sector
-  // disks of split_hexagon have radius^2 = side^2 / 3. An irregular hexagon
-  // would need its own cells and disks.
   helper_vectors.reserve(6);
   for (vertidx_t vix = 0; vix < 3; ++vix) {
     helper_vectors.emplace_back(vertices[static_cast<std::size_t>(vix + 1)] -
@@ -189,8 +191,6 @@ void initialize_hexagon_helpers(TileHelperVectors<Coord2D> &helper_vectors,
         vertices[static_cast<std::size_t>((vix + 4) % 6)] - vertices[vix]);
   }
 
-  // The three cells share the determinant and, up to their corner's offset
-  // (covered by the edge length), the tolerance
   const CellEdges<Coord2D> edges(helper_vectors.data(), 2);
   helper_scalars = {cell_determinant<Coord2D>(edges),
                     cell_tolerance<Coord2D>(edges, vertices[0])};
@@ -198,9 +198,6 @@ void initialize_hexagon_helpers(TileHelperVectors<Coord2D> &helper_vectors,
   assert(helper_scalars[0] != 0);
 }
 
-// Leaf indices are the mixed-radix number of the partitions taken from the
-// root, most significant first, with each split's fan-out as its radix (see
-// get_possible_sub_tile_branches). prefix carries the digits above this split.
 void split_rectangle(std::vector<Tile<Coord2D>> &sub_tiles,
                      std::vector<const Tile<Coord2D> *> &leaf_tiles,
                      const TileVertices<Coord2D> &vertices,
@@ -220,9 +217,6 @@ void split_rectangle(std::vector<Tile<Coord2D>> &sub_tiles,
     midpoints[vix] = midpoint(
         vertices[vix], vertices[static_cast<std::size_t>((vix + 1) % 4)]);
 
-  // Each quarter's disk over its rounded vertices: a quarter of the parent's
-  // squared radius can miss a vertex by a few ulps, which the tolerant radius
-  // test of coord_in_tile does not cover for tiles far from the origin
   for (split_t partition = 0; partition < branches; ++partition) {
     const TileVertices<Coord2D> quarter{vertices[partition],
                                         midpoints[partition], c_radius.origin_,
@@ -265,27 +259,11 @@ void split_triangle(std::vector<Tile<Coord2D>> &sub_tiles,
   sub_tiles.reserve(branches);
   const split_t rem_splits = splits - 1;
 
-  // AB is the split edge: the hypotenuse of a right triangle, the base of an
-  // isosceles one (shorter than the legs when the apex angle is below 60
-  // degrees), any edge of an equilateral one. The tile trees stay in a closed
-  // family: the right triangle of angle alpha from a rectangle and its two
-  // isosceles halves, and the equilateral, 30-60-90 and 120-degree isosceles
-  // triangles of hexagon trees.
   const auto sorted_coords =
       sort_triangular_vertices(std::span<const Coord2D, 3>(vertices.data(), 3));
 
-  // D, the midpoint of AB, is a vertex of both halves, which have equal
-  // areas. ABC is a cyclic rotation of the tile's vertices, so it keeps their
-  // orientation, and so do its halves A, D, C and D, B, C. Both are listed
-  // from C, as C, A, D and C, D, B: every half keeps its parent's orientation,
-  // and since root triangles and hexagon sectors are counterclockwise, every
-  // triangle tile is counterclockwise. (Listing both as C, D, A and C, D, B
-  // would alternate the orientation at every split.)
   const Coord2D coordD(midpoint(sorted_coords[0], sorted_coords[1]));
 
-  // Each half gets its smallest enclosing disk, whose center lies on the
-  // half (halves of non-square rectangles and of hexagon sectors are obtuse
-  // at every other level, and their circumcenters lie outside them)
   const TileVertices<Coord2D> left = {sorted_coords[2], sorted_coords[0],
                                       coordD};
   sub_tiles.emplace_back(TILE_SHAPE::TRIANGLE,
@@ -335,7 +313,6 @@ void split_hexagon(std::vector<Tile<Coord2D>> &sub_tiles,
   for (split_t partition = 0; partition < branches; ++partition) {
     const split_t next_partition = static_cast<split_t>((partition + 1) % 6);
 
-    // The sector's disk over its rounded vertices, like every tile's
     const TileVertices<Coord2D> sector{c_radius.origin_, vertices[partition],
                                        vertices[next_partition]};
     CircumscribedRadius<Coord2D> disk{
@@ -514,8 +491,6 @@ void initialize_tile_vertices_2D(TileVertices<Coord2D> &vertices,
                                  const std::vector<space_t> &side_lengths,
                                  const std::vector<space_t> &angular_offsets,
                                  const TILE_SHAPE shape) {
-  // Runs per tile inside grid generation tasks: the parameters were checked
-  // once by initialize_ctc (validate_tile_parameters_2D) before the region
   assert(angular_offsets.size() < 2);
   const space_t angular_offset =
       angular_offsets.empty() ? space_t(0) : angular_offsets[0];
@@ -626,8 +601,18 @@ split_t compute_minimal_splits_2D(const double expected_total_nodes,
 }
 
 namespace {
-// Index of the lowest vertex, the leftmost on ties: the start of a convex
-// polygon's edges in counterclockwise angle order from 0
+/**
+ * @brief Index of the lowest vertex of a convex polygon, the leftmost on
+ * ties.
+ *
+ * It is the start of the polygon's edges in counterclockwise angle order from
+ * 0.
+ *
+ * @param vertices vertices of the polygon
+ * @return the index of the lowest vertex
+ *
+ * @ingroup tiles
+ */
 std::size_t lowest_vertex(const TileVertices<Coord2D> &vertices) {
   std::size_t lowest = 0;
   for (std::size_t v = 1; v < vertices.size(); ++v)
@@ -638,15 +623,26 @@ std::size_t lowest_vertex(const TileVertices<Coord2D> &vertices) {
   return lowest;
 }
 
-// Vertices of the Minkowski difference B - A = B + (-A) of two counterclockwise
-// convex polygons (tiles are counterclockwise, and so is -A). Each polygon is
-// walked from its lowest vertex, whose sum is the lowest vertex of the result,
-// and their edges are merged in angle order: the next edge of B comes first
-// when the next edge of -A turns left from it, both on parallel edges. Every
-// pending edge lies within a half turn of the last merged one, so the sign of
-// the cross product orders them; on nearly parallel edges a wrong sign only
-// moves a vertex by the rounding of the products. -A advances whenever B does
-// not, also on a NaN cross product, so the loop always ends
+/**
+ * @brief Vertices of the Minkowski difference `B - A = B + (-A)` of two
+ * counterclockwise convex polygons.
+ *
+ * Tiles are counterclockwise, and so is `-A`. Each polygon is walked from its
+ * lowest vertex, whose sum is the lowest vertex of the result, and their edges
+ * are merged in angle order: the next edge of `B` comes first when the next
+ * edge of `-A` turns left from it, both on parallel edges. Every pending edge
+ * lies within a half turn of the last merged one, so the sign of the cross
+ * product orders them; on nearly parallel edges a wrong sign only moves a
+ * vertex by the rounding of the products. `-A` advances whenever `B` does not,
+ * also on a NaN cross product, so the loop always ends.
+ *
+ * @param a vertices of the polygon `A`
+ * @param b vertices of the polygon `B`
+ * @return the vertices of `B - A` in counterclockwise order
+ * @pre Both polygons have at least one vertex (asserted).
+ *
+ * @ingroup tiles
+ */
 MinkowskiVertices2D minkowski_difference_2D(const TileVertices<Coord2D> &a,
                                             const TileVertices<Coord2D> &b) {
   TileVertices<Coord2D> negated_a;
@@ -683,10 +679,6 @@ MinkowskiVertices2D minkowski_difference_2D(const TileVertices<Coord2D> &a,
 }
 } // namespace
 
-// Stage after the circumscribed-circle check of Mask::tiles_within_mask_range:
-// A' = A + offset and B are within the radius of each other iff the offset
-// lies in B - A (they overlap) or within the radius of its perimeter, exact for
-// every pair of convex polygons
 bool tiles_within_range_2D(const Tile<Coord2D> &a, const Tile<Coord2D> &b,
                            const Coord2D &offset, const space_t radius2) {
   const auto difference = minkowski_difference_2D(a.vertices_, b.vertices_);
