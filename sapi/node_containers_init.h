@@ -25,11 +25,11 @@
 
 #include <cassert>
 #include <cstddef>
-#include <cstdint>
 #include <set>
 #include <utility>
 #include <vector>
 
+#include "enum_store.h"
 #include "node_containers.h"
 #include "sapi_forward_declarations.h"
 #include "tile.h"
@@ -58,14 +58,12 @@ void split_tiles_in_grid(TileGrid<CoordT> &tile_grid,
   static_assert(std::is_unsigned_v<split_t>);
   assert(!tile_grid.positions_.empty() && !tile_grid.has_split_);
 
-  // A non-owned tile can neighbor several owned tiles, so mark every position
-  // once before spawning tasks: each tile must be split by exactly one task.
-  enum class SplitRole : uint8_t { NONE, NEIGHBOR, OWNED };
-  std::vector<SplitRole> split_roles(tile_grid.positions_.size(),
-                                     SplitRole::NONE);
+  // Assign every position its role before spawning tasks (see SPLIT_ROLE).
+  std::vector<SPLIT_ROLE> split_roles(tile_grid.positions_.size(),
+                                      SPLIT_ROLE::NONE);
   for (const auto &owned_tile : locally_owned_tiles) {
     assert(0 <= owned_tile);
-    split_roles.at(static_cast<std::size_t>(owned_tile)) = SplitRole::OWNED;
+    split_roles.at(static_cast<std::size_t>(owned_tile)) = SPLIT_ROLE::OWNED;
   }
   for (const auto &owned_tile : locally_owned_tiles)
     for (const auto &neighbor_index :
@@ -73,8 +71,8 @@ void split_tiles_in_grid(TileGrid<CoordT> &tile_grid,
              .wrapped_tile_neighborhood_) {
       assert(0 <= neighbor_index);
       auto &role = split_roles.at(static_cast<std::size_t>(neighbor_index));
-      if (role == SplitRole::NONE)
-        role = SplitRole::NEIGHBOR;
+      if (role == SPLIT_ROLE::NONE)
+        role = SPLIT_ROLE::NEIGHBOR;
     }
 
 #pragma omp parallel default(none) shared(tile_grid, split_roles)              \
@@ -82,9 +80,9 @@ void split_tiles_in_grid(TileGrid<CoordT> &tile_grid,
 #pragma omp master
 #pragma omp taskgroup
   for (std::size_t index = 0; index < split_roles.size(); ++index)
-    if (split_roles[index] != SplitRole::NONE)
+    if (split_roles[index] != SPLIT_ROLE::NONE)
       wrapped_split_position(tile_grid.positions_[index], num_splits,
-                             split_roles[index] == SplitRole::OWNED);
+                             split_roles[index] == SPLIT_ROLE::OWNED);
 
   tile_grid.has_split_ = true;
   tile_grid.splits_ = num_splits;

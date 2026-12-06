@@ -235,23 +235,6 @@ typedef uint32_t rng_seed_t;
 typedef uint64_t combined_idx_t;
 
 /**
- * @brief Multiplier of the machine epsilon that gives `SP_EPSILON`.
- *
- * @see SP_EPSILON
- * @ingroup configuration
- */
-constexpr static const uint8_t TOLERANCE = 2;
-
-/**
- * @brief Exponent of the factor of `SP_EPSILON` that gives
- * `SP_RELATIVE_TOLERANCE`.
- *
- * @see SP_RELATIVE_TOLERANCE
- * @ingroup configuration
- */
-constexpr static const uint8_t RELATIVE_TOLERANCE = 8;
-
-/**
  * @brief The factor pi / 180 that converts degrees to radians.
  *
  * Used by the degree conversion in `numerics.h`.
@@ -270,11 +253,11 @@ inline constexpr space_t SP_PI_180 = std::numbers::pi_v<space_t> / space_t(180);
  * @ingroup configuration
  */
 inline constexpr space_t SP_EPSILON =
-    std::numeric_limits<space_t>::epsilon() * TOLERANCE;
+    std::numeric_limits<space_t>::epsilon() * 2;
 
 /**
- * @brief Relative tolerance of tolerant comparisons: 512 machine epsilons,
- * exactly 2^-43.
+ * @brief Relative tolerance of tolerant comparisons: 512 machine epsilons
+ * (256 times `SP_EPSILON`), exactly 2^-43.
  *
  * Applied to the operands `|a| + |b|` by `almost_equal` and the related
  * comparisons of `numerics.h`, with the floor `SP_EPSILON` near zero. It
@@ -282,8 +265,7 @@ inline constexpr space_t SP_EPSILON =
  *
  * @ingroup configuration
  */
-inline constexpr space_t SP_RELATIVE_TOLERANCE =
-    SP_EPSILON * (1UL << RELATIVE_TOLERANCE);
+inline constexpr space_t SP_RELATIVE_TOLERANCE = SP_EPSILON * 256;
 
 /**
  * @brief Relative margin of the conservative filters: 2^-30, about 4.2e6

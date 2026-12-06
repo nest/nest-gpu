@@ -29,8 +29,7 @@
  * and its name table.
  *
  * Any header or source file can include it without pulling in other
- * dependencies. Only the class-local `SplitRole` (in `node_containers_init.h`)
- * is defined elsewhere. An enumeration with a registry or Python name has a
+ * dependencies. An enumeration with a registry or Python name has a
  * `*_NAMES` array indexed by the enumerator value; the names are the strings
  * used from Python and in the creator registries. Enumerators that mean
  * something per dimension say so in their documentation, and only the
@@ -99,6 +98,26 @@ enum class TILE_SPLITS : uint8_t {
   TRIANGULAR_PRISM_SPLITS = 4, /**< Triangular prism: 4 prisms per level. */
   HEXAGONAL_PRISM_SPLITS = 12  /**< Hexagonal prism: 12 triangular prisms at
                                   the first level. */
+};
+
+/**
+ * @brief Role of a grid tile in the local rank's split, which decides whether
+ * and how `split_tiles_in_grid` splits it.
+ *
+ * A tile that neighbors several owned tiles would be reached once per owned
+ * tile, so every position gets its role before any split task is spawned:
+ * each tile is then split by exactly one task. An owned tile keeps its role
+ * even when it also neighbors another owned tile.
+ *
+ * @ingroup configuration
+ */
+enum class SPLIT_ROLE : uint8_t {
+  NONE,     /**< Neither owned nor a neighbor of an owned tile: not split. */
+  NEIGHBOR, /**< In the wrapped neighborhood of an owned tile but not owned:
+               split into its sub-tile tree, without the flat list of
+               leaves. */
+  OWNED     /**< Owned by the local rank: split with the flat list of leaves,
+               which holds its nodes. */
 };
 
 /**
