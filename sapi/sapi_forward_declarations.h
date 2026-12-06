@@ -23,6 +23,22 @@
 #ifndef SAPI_FORWARD_DECLARATIONS_H
 #define SAPI_FORWARD_DECLARATIONS_H
 
+/**
+ * @file sapi_forward_declarations.h
+ *
+ * The `Coordinate` concept, the inline-storage aliases and the forward
+ * declarations that let the headers of the spatial API refer to each other's
+ * templates.
+ *
+ * Holds the `Coordinate` requirement on `CoordT`, the `InplaceVector` aliases
+ * of tile and mask storage (their capacities are in `sapi_config.h`), the
+ * `RNGResult` requirement of the type-erased random engine and its alias
+ * `AnyRNG`. The classes only declared here are documented at their
+ * definitions.
+ *
+ * @ingroup configuration
+ */
+
 #include <concepts>
 #include <cstdint>
 #include <string>
@@ -33,9 +49,22 @@
 #include "sapi_config.h"
 
 namespace sapi {
-// Interface shared by Coord2D and Coord3D, required from every CoordT.
-// The *_vec members read or write D consecutive values and advance the
-// caller's iterator by D, which a concept cannot express.
+/**
+ * @brief Interface shared by `Coord2D` and `Coord3D`, required from every
+ * `CoordT`.
+ *
+ * Dimension-agnostic code depends on the coordinate types only through this
+ * concept (`CoordT`, `CoordT::D`, the generic operators and helpers); only the
+ * dimension-specific layer calls a 2D- or 3D-specific primitive. The types are
+ * in `coordinates.h`, which static-asserts the concept for both. The `*_vec`
+ * members read or write `D` consecutive values and advance the caller's
+ * iterator by `D`, which a concept cannot express.
+ *
+ * @tparam C candidate coordinate type
+ * @see Coord2D
+ * @see Coord3D
+ * @ingroup geometry
+ */
 template <typename C>
 concept Coordinate =
     std::default_initializable<C> && std::is_trivially_copyable_v<C> &&
@@ -66,63 +95,116 @@ concept Coordinate =
       { C::bit_copy_from_vec(read_uint_it) } -> std::same_as<C>;
     };
 
-// Inline storage of a tile's vertices and helpers (capacities in
-// sapi_config.h)
+/**
+ * @brief Inline storage of the vertices of a tile.
+ *
+ * Capacity `MAX_TILE_VERTICES` of the dimension, so a tile of any shape needs
+ * no allocation.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @ingroup configuration
+ */
 template <Coordinate CoordT>
 using TileVertices = InplaceVector<CoordT, MAX_TILE_VERTICES<CoordT::D>>;
+/**
+ * @brief Inline storage of the helper vectors of a tile (edges and cell
+ * edges).
+ *
+ * Capacity `MAX_TILE_HELPER_VECTORS` of the dimension.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @ingroup configuration
+ */
 template <Coordinate CoordT>
 using TileHelperVectors =
     InplaceVector<CoordT, MAX_TILE_HELPER_VECTORS<CoordT::D>>;
+/**
+ * @brief Inline storage of the helper scalars of a tile.
+ *
+ * Capacity `MAX_TILE_HELPER_SCALARS` of the dimension.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @ingroup configuration
+ */
 template <Coordinate CoordT>
 using TileHelperScalars =
     InplaceVector<space_t, MAX_TILE_HELPER_SCALARS<CoordT::D>>;
 
-// Inline storage of a mask's helpers (capacities in sapi_config.h)
+/**
+ * @brief Inline storage of the helper vectors of a mask.
+ *
+ * Capacity `MAX_MASK_HELPER_VECTORS` of the dimension.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @ingroup configuration
+ */
 template <Coordinate CoordT>
 using MaskHelperVectors =
     InplaceVector<CoordT, MAX_MASK_HELPER_VECTORS<CoordT::D>>;
+/**
+ * @brief Inline storage of the helper scalars of a mask.
+ *
+ * Capacity `MAX_MASK_HELPER_SCALARS` of the dimension.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @ingroup configuration
+ */
 template <Coordinate CoordT>
 using MaskHelperScalars =
     InplaceVector<space_t, MAX_MASK_HELPER_SCALARS<CoordT::D>>;
 
-// Random engine result types supported by AnyRNG_T
+/**
+ * @brief Result types of the random engines that `AnyRNG_T` supports:
+ * `uint32_t` and `uint64_t`.
+ *
+ * @tparam RT candidate result type
+ * @ingroup configuration
+ */
 template <typename RT>
 concept RNGResult = std::same_as<RT, uint32_t> || std::same_as<RT, uint64_t>;
 
-// Forward definition to tile.h
+// Forward declaration, defined in tile.h
 template <Coordinate CoordT> struct Tile;
 
-// Forward definition to bounding_box.h
+// Forward declaration, defined in bounding_box.h
 template <Coordinate CoordT> struct BoundingBox;
 
-// Forward definitions to mask.h and mask_collection.h
+// Forward declarations, defined in mask.h and mask_collection.h
 template <Coordinate CoordT> struct Mask;
 template <Coordinate CoordT> struct MaskCollection;
 
-// Forward definitions to coordinates.h
+// Forward declarations, defined in coordinates.h
 template <Coordinate CoordT> struct Displacement;
 template <Coordinate CoordT> struct CircumscribedRadius;
 
-// Forward definitions to grid_functors.h
+// Forward declarations, defined in grid_functors.h
 template <Coordinate CoordT> struct GridTargetPositionShifts;
 template <Coordinate CoordT> struct ShiftedOriginCreator;
 template <Coordinate CoordT> struct CachedTileCreator;
 
-// Forward definitions to type_erasure_helpers.h and creator_registry.h
+// Forward declarations, defined in type_erasure_helpers.h and
+// creator_registry.h
 template <typename RT> struct StateLessCreator;
 template <typename RT> class CreatorRegistry;
 
-// Forward definitions to vp_interface.h
+// Forward declarations, defined in vp_interface.h
 template <typename T> struct OmpLock;
 template <typename T> struct OmpLockGuard;
 
-// Forward definition to thread_aligned_array.h
+// Forward declaration, defined in thread_aligned_array.h
 template <typename T>
   requires std::is_copy_constructible_v<T>
 class TAArray;
 
-// Forward definition to type_erasure_helpers.h
+// Forward declaration, defined in type_erasure_helpers.h
 template <RNGResult RT> class AnyRNG_T;
+/**
+ * @brief The type-erased random engine used throughout the spatial API.
+ *
+ * `AnyRNG_T` with the result type `rng_bits_t`.
+ *
+ * @ingroup configuration
+ */
 using AnyRNG = AnyRNG_T<rng_bits_t>;
 } // namespace sapi
 
