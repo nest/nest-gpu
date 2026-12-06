@@ -255,25 +255,6 @@ void emplace_sub_prisms(
 }
 
 /**
- * @brief Index of a bottom vertex (the sorted triangle returns coordinates).
- *
- * @param vertices bottom face vertices
- * @param coord one of the vertices
- * @return the index of `coord` in `vertices`
- *
- * @ingroup tiles
- */
-std::size_t vertex_index(const std::span<const Coord3D, 3> vertices,
-                         const Coord3D &coord) {
-  std::size_t vert = 0;
-  while (!(vertices[vert] == coord) && (vert + 1 < vertices.size())) {
-    ++vert;
-  }
-  assert(vertices[vert] == coord);
-  return vert;
-}
-
-/**
  * @brief Builds the face frame of a prism from its vertices.
  *
  * @param vertices vertices of the prism
@@ -515,11 +496,11 @@ void split_triangular_prism(std::vector<Tile<Coord3D>> &sub_tiles,
   const split_t rem_splits = splits - 1;
 
   const std::span<const Coord3D, 3> face(vertices.data(), 3);
-  const auto sorted = sort_triangular_vertices(face);
+  const auto sorted_indices = sort_triangular_vertices(face);
   std::array<Coord3D, 4> bottom, top;
   for (std::size_t point = 0; point < 3; ++point) {
-    bottom[point] = sorted[point];
-    top[point] = vertices[3 + vertex_index(face, sorted[point])];
+    bottom[point] = vertices[sorted_indices[point]];
+    top[point] = vertices[3 + sorted_indices[point]];
   }
   bottom[3] = midpoint(bottom[0], bottom[1]);
   top[3] = midpoint(top[0], top[1]);

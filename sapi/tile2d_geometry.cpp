@@ -259,18 +259,19 @@ void split_triangle(std::vector<Tile<Coord2D>> &sub_tiles,
   sub_tiles.reserve(branches);
   const split_t rem_splits = splits - 1;
 
-  const auto sorted_coords =
+  const auto sorted_indices =
       sort_triangular_vertices(std::span<const Coord2D, 3>(vertices.data(), 3));
 
-  const Coord2D coordD(midpoint(sorted_coords[0], sorted_coords[1]));
+  const Coord2D coordD(
+      midpoint(vertices[sorted_indices[0]], vertices[sorted_indices[1]]));
 
-  const TileVertices<Coord2D> left = {sorted_coords[2], sorted_coords[0],
-                                      coordD};
+  const TileVertices<Coord2D> left = {vertices[sorted_indices[2]],
+                                      vertices[sorted_indices[0]], coordD};
   sub_tiles.emplace_back(TILE_SHAPE::TRIANGLE,
                          smallest_enclosing_ball<Coord2D>(left), left);
 
-  const TileVertices<Coord2D> right = {sorted_coords[2], coordD,
-                                       sorted_coords[1]};
+  const TileVertices<Coord2D> right = {vertices[sorted_indices[2]], coordD,
+                                       vertices[sorted_indices[1]]};
   sub_tiles.emplace_back(TILE_SHAPE::TRIANGLE,
                          smallest_enclosing_ball<Coord2D>(right), right);
   // Both halves keep the parent's orientation

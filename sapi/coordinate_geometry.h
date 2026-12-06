@@ -78,10 +78,12 @@
 #include <limits>
 #include <span>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "coordinates.h"
 #include "numerics.h"
+#include "sapi_config.h"
 #include "sapi_forward_declarations.h"
 
 namespace sapi {
@@ -732,7 +734,8 @@ inline Coord3D circumscribed_center(const Coord3D &a, const Coord3D &b,
 }
 
 /**
- * Orders the vertices of a triangle as ABC, with AB the base.
+ * Orders the vertices of a triangle as ABC, with AB the base, and returns
+ * their indices.
  *
  * AB is the hypotenuse of a right triangle, the base of an isosceles one, and
  * the largest edge otherwise. Edge lengths count as equal within the rounding
@@ -750,14 +753,14 @@ inline Coord3D circumscribed_center(const Coord3D &a, const Coord3D &b,
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param coord_in the three vertices
- * @return the vertices ordered as A, B, C
+ * @return the indices of A, B, C within `coord_in`, in that order
  * @pre Every edge has a positive squared length (asserted).
  * @note The loops run over the fixed vertex count 3, so the index and the
  *       bound are `vertidx_t`; a modular neighbor index is converted with
  *       `static_cast<vertidx_t>`.
  */
 template <Coordinate CoordT>
-std::array<CoordT, 3>
+std::array<vertidx_t, 3>
 sort_triangular_vertices(const std::span<const CoordT, 3> coord_in) {
   vertidx_t A_vix = 0, B_vix = 0, C_vix = 0, equal_lengths = 0;
   space_t largest_length = 0, prev_length = 0, max_coord2 = 0;
@@ -811,7 +814,7 @@ sort_triangular_vertices(const std::span<const CoordT, 3> coord_in) {
     C_vix = static_cast<vertidx_t>((B_vix + 1) % 3);
   }
 
-  return {coord_in[A_vix], coord_in[B_vix], coord_in[C_vix]};
+  return {A_vix, B_vix, C_vix};
 }
 
 /**
