@@ -24,6 +24,14 @@
 #define SAPI_CONFIG_H
 
 /**
+ * @defgroup configuration Configuration and enumerations
+ * Type aliases and constants, the free-standing enumerations and their name
+ * tables, and the companions of the `Coordinate` concept: the inline-storage
+ * aliases, the forward declarations, and the type-erased random engine and
+ * creator bases.
+ */
+
+/**
  * @file sapi_config.h
  *
  * Type aliases and constants shared by the whole spatial API.
@@ -52,14 +60,6 @@
  * margin's lead over them.
  *
  * @ingroup configuration
- */
-
-/**
- * @defgroup configuration Configuration and enumerations
- * Type aliases and constants, the free-standing enumerations and their name
- * tables, and the companions of the `Coordinate` concept: the inline-storage
- * aliases, the forward declarations, and the type-erased random engine and
- * creator bases.
  */
 
 #include <array>

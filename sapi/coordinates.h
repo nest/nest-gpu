@@ -24,6 +24,13 @@
 #define COORDINATES_H
 
 /**
+ * @defgroup geometry Geometry primitives
+ * Coordinate types, the `Coordinate` concept, numeric helpers and the convex
+ * geometry primitives (projections, GJK building blocks, rotations) shared by
+ * 2D and 3D.
+ */
+
+/**
  * @file coordinates.h
  *
  * Coordinate types and convex geometry primitives shared by 2D and 3D.
@@ -50,13 +57,6 @@
  * primitive.
  *
  * @ingroup geometry
- */
-
-/**
- * @defgroup geometry Geometry primitives
- * Coordinate types, the `Coordinate` concept, numeric helpers and the convex
- * geometry primitives (projections, GJK building blocks, rotations) shared by
- * 2D and 3D.
  */
 
 #include <array>
