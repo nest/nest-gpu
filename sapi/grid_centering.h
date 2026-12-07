@@ -23,6 +23,18 @@
 #ifndef GRID_CENTERING_H
 #define GRID_CENTERING_H
 
+/**
+ * @file grid_centering.h
+ * @brief The grid origin that centers a grid on 0, from the grid parameters.
+ *
+ * Holds `centered_grid_origin`, which builds a grid functor collection of its
+ * own from the grid parameters and asks `centered_origin`
+ * (`gf_collection.h`) for the origin. It is used by the CAPI before any grid
+ * exists.
+ *
+ * @ingroup grids
+ */
+
 #include <vector>
 
 #include "gf_collection.h"
@@ -30,10 +42,22 @@
 #include "spatial_containers.h"
 
 namespace sapi {
-// The grid origin that centers a grid of any tile shape on 0, the mean of
-// its tile centroids (see centered_origin; the origin of grid_parameters is
-// ignored); throws std::invalid_argument for invalid grid parameters. Built
-// with registries of its own: it runs before any grid exists.
+/**
+ * @brief Grid origin that centers a grid of any tile shape on 0.
+ *
+ * The centered grid has the mean of its tile centroids at 0 (see
+ * `centered_origin`). The origin in `grid_parameters` is ignored. The
+ * collection is built with registries of the function's own, since it runs
+ * before any grid exists.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param grid_parameters dimensions, tile shape name, side lengths and angles
+ * of the grid
+ * @return the grid origin, one value per dimension
+ * @throws std::invalid_argument for invalid grid parameters (see
+ * `construct_gf_collection`)
+ * @ingroup grids
+ */
 template <Coordinate CoordT>
 std::vector<space_t>
 centered_grid_origin(const GridParameters &grid_parameters) {

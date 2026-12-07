@@ -25,11 +25,34 @@
 #include "gf_creators.h"
 #include "type_erasure_helpers.h"
 
-// 2D grid functor creators: the neighbor shift tables of each 2D tile shape
-// and the 2D registries
+/**
+ * @file gf2d_creators.cpp
+ * @brief The 2D grid functor creators: the neighbor shift tables of each 2D
+ * tile shape and the 2D registries.
+ *
+ * A neighbor shift table (`GridTargetPositionShifts`) lists the grid shifts
+ * from a tile to the tiles that can be its neighbors. The shifts independent
+ * of the position are always applied; `position_dependent_shifts_` holds, for
+ * each axis, a pair of shift lists: the first is applied when the tile's
+ * index along that axis is even, the second when it is odd. The registries
+ * are filled by shape name (`TILE_SHAPE_NAMES`). The 3D counterparts are in
+ * `gf3d_creators.cpp`.
+ *
+ * @ingroup grids
+ */
+
 namespace sapi {
+/**
+ * @brief Creator of the neighbor shift table of rectangle grids.
+ *
+ * The table holds the 3 by 3 block of shifts around the tile (itself
+ * included) and no position-dependent shifts.
+ *
+ * @ingroup grids
+ */
 struct RectangleGSCreator final
     : public StateLessCreator<GridTargetPositionShifts<Coord2D>> {
+  /** @return The shift table of rectangle grids. */
   GridTargetPositionShifts<Coord2D> create() const override {
     return construct_grid_target_position_shifts<Coord2D>(
         GridShiftVector<Coord2D>{{-1, 1},
@@ -45,8 +68,19 @@ struct RectangleGSCreator final
   }
 };
 
+/**
+ * @brief Creator of the neighbor shift table of triangle grids.
+ *
+ * Position-independent shifts: the 11 shifts listed in the table (itself
+ * included). Position-dependent shifts along x: two more, which differ with
+ * the parity of the tile's x index because the triangles alternate in
+ * orientation.
+ *
+ * @ingroup grids
+ */
 struct TriangleGSCreator final
     : public StateLessCreator<GridTargetPositionShifts<Coord2D>> {
+  /** @return The shift table of triangle grids. */
   GridTargetPositionShifts<Coord2D> create() const override {
     return construct_grid_target_position_shifts<Coord2D>(
         GridShiftVector<Coord2D>{// down, up, left, right
@@ -78,8 +112,19 @@ struct TriangleGSCreator final
   }
 };
 
+/**
+ * @brief Creator of the neighbor shift table of hexagon grids.
+ *
+ * Position-independent shifts: down, up, left, right and itself.
+ * Position-dependent shifts along y: two diagonal neighbors, on the left for
+ * even y and on the right for odd y, because odd rows are offset by half a
+ * column.
+ *
+ * @ingroup grids
+ */
 struct HexagonGSCreator final
     : public StateLessCreator<GridTargetPositionShifts<Coord2D>> {
+  /** @return The shift table of hexagon grids. */
   GridTargetPositionShifts<Coord2D> create() const override {
     return construct_grid_target_position_shifts<Coord2D>(
         GridShiftVector<Coord2D>{// down, up, left, right, self

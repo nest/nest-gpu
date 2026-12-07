@@ -23,6 +23,33 @@
 #ifndef GRID_CONTAINERS_H
 #define GRID_CONTAINERS_H
 
+/**
+ * @file grid_containers.h
+ * @brief Index, shift and edge-wrap types of the tile grid and the helpers
+ * that work on them.
+ *
+ * Terms used by the grid files:
+ * - A *grid position* is the integer index of a tile along each dimension of
+ *   the grid, the first dimension being x (`GridPosition`). Its *parity* is,
+ *   for each dimension, whether that index is even (`GridPositionParity`);
+ *   the triangle and hexagon lattices alternate with it.
+ * - The *tile index* of a position is its index into the array of positions
+ *   of the grid (`position_to_index`), the first dimension varying fastest.
+ * - A *shift* is a relative displacement in grid positions, an integer along
+ *   each dimension (`GridShift`). The *neighbors* of a tile are the tiles
+ *   reached from its position by the shift tables of its shape
+ *   (`GridTargetPositionShifts` in `grid_functors.h`); the tables list the
+ *   zero shift, so a tile is among its own neighbors.
+ * - *Edge wrap* continues a shift that leaves the grid at the opposite edge
+ *   (`edge_wrapped_shift`). An *image* of a tile under edge wrap is the tile
+ *   moved by -1, 0 or +1 periods of the grid along each dimension
+ *   (`IMAGE_SHIFTS`), so a tile has `max_tile_images` images including
+ *   itself; `WrapGeometry` holds the periods and `TilePosition`
+ *   (`tile_grid.h`) the images.
+ *
+ * @ingroup grids
+ */
+
 #include <array>
 #include <cassert>
 #include <cstddef>
@@ -32,38 +59,85 @@
 #include "sapi_forward_declarations.h"
 
 namespace sapi {
-// Relative displacement in a grid in the form of
-// an integer (signed type shift_t) along each dimension of the grid
+/**
+ * @brief Relative displacement in a grid: an integer along each dimension.
+ *
+ * The integers are of the signed type `shift_t`.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @ingroup grids
+ */
 template <Coordinate CoordT> using GridShift = std::array<shift_t, CoordT::D>;
 
-// Collection of relative displacements
+/**
+ * @brief Collection of relative displacements.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @ingroup grids
+ */
 template <Coordinate CoordT>
 using GridShiftVector = std::vector<GridShift<CoordT>>;
 
-// Position dependent pair GridShiftVector
-// first is used of even grid positions
-// second is used for odd grid positions
+/**
+ * @brief Pair of shift collections that depends on the parity of a position.
+ *
+ * `first` is used for even grid positions and `second` for odd ones.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @ingroup grids
+ */
 template <Coordinate CoordT>
 using GridShiftVectorPair =
     std::pair<GridShiftVector<CoordT>, GridShiftVector<CoordT>>;
 
-// Array of position dependent GridShiftFLs
-// one GridShiftVectorPair for each dimension of the grid
+/**
+ * @brief Position-dependent shifts of all dimensions of the grid.
+ *
+ * One `GridShiftVectorPair` for each dimension of the grid; the pair of a
+ * dimension is selected by the parity of the position along that dimension.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @ingroup grids
+ */
 template <Coordinate CoordT>
 using GridDimensionalShifts =
     std::array<GridShiftVectorPair<CoordT>, CoordT::D>;
 
-// Dimensional index decomposition of position in tile grid
+/**
+ * @brief Position of a tile in the grid, as the tile's index along each
+ * dimension.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @ingroup grids
+ */
 template <Coordinate CoordT>
 using GridPosition = std::array<tileidx_t, CoordT::D>;
 
-// For each dimensional index
-// indicates whether the position is even or odd
+/**
+ * @brief Parity of a grid position: for each dimension, whether the index is
+ * even (`true`) or odd (`false`).
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @ingroup grids
+ */
 template <Coordinate CoordT>
 using GridPositionParity = std::array<bool, CoordT::D>;
 
-// Row-major index of a grid position in any number of dimensions:
-// p0 + d0 * (p1 + d1 * (p2 + ...)), evaluated from the last dimension
+/**
+ * @brief Index of a grid position into the array of tiles, in any number of
+ * dimensions.
+ *
+ * Evaluates `p0 + d0 * (p1 + d1 * (p2 + ...))` from the last dimension, with
+ * `p` the position and `d` the grid dimensions, so the first dimension varies
+ * fastest. The position is not range checked.
+ *
+ * @tparam T index type
+ * @tparam N number of dimensions, at least 1
+ * @param grid_position index of the tile along each dimension
+ * @param grid_dimensions number of tiles along each dimension
+ * @return the tile index
+ * @ingroup grids
+ */
 template <typename T, std::size_t N>
 constexpr T position_to_index(const std::array<T, N> &grid_position,
                               const std::array<T, N> &grid_dimensions) {
@@ -74,8 +148,17 @@ constexpr T position_to_index(const std::array<T, N> &grid_position,
   return index;
 }
 
-// Number of images of a tile under edge wrap: the tile shifted by each of the
-// IMAGE_SHIFTS along each dimension
+/**
+ * @brief Number of images of a tile under edge wrap, the tile itself
+ * included.
+ *
+ * The tile shifted by each of the `IMAGE_SHIFTS` along each dimension, so
+ * `IMAGE_SHIFTS.size()` to the power `D`: 9 in 2D and 27 in 3D.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @return the number of images
+ * @ingroup grids
+ */
 template <Coordinate CoordT> constexpr std::size_t max_tile_images() {
   std::size_t images = 1;
   for (dim_t dim = 0; dim < CoordT::D; ++dim)
@@ -83,21 +166,61 @@ template <Coordinate CoordT> constexpr std::size_t max_tile_images() {
   return images;
 }
 
-// Periodicity of a grid under edge wrap, per axis: the period vector (the
-// displacement of the image one period away, turned with the grid) and the
-// stagger, how far the tiles extend beyond one period along it (half a column
-// or row where rows are offset, as in hexagon grids; 0 otherwise). Driver to
-// pool offsets project into (-(P + stagger), P + stagger) along an axis of
-// period length P. wraps_ is false when the images are not translations by
-// the periods: single-tile triangle and hexagon grids, whose one-tile shift
-// along the axis that sets the parity changes it (their tiles tile the plane
-// by a different lattice), so edge wrap cannot be used on them.
+/**
+ * @brief Periodicity of a grid under edge wrap, per axis of the grid.
+ *
+ * The geometry of the images of a tile: an image one period away along an axis
+ * is the tile translated by the period vector of that axis. Driver to pool
+ * offsets project into `(-(P + stagger), P + stagger)` along an axis of period
+ * length `P`.
+ *
+ * 3D grids stack the periods of their face lattice with a z period of the
+ * layer height times the number of layers and no z stagger, because the prisms
+ * fill their layers exactly; all periods are turned with the grid's rotation,
+ * so they stay mutually orthogonal. Built by `GFCollection::wrap_geometry`.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @ingroup grids
+ */
 template <Coordinate CoordT> struct WrapGeometry {
+  /**
+   * Period vector of each axis: the displacement of the image one period away,
+   * turned with the grid.
+   */
   std::array<CoordT, CoordT::D> periods_{};
+
+  /**
+   * Stagger of each axis: how far the tiles extend beyond one period along it.
+   * Half a column along x where the rows of a hexagon grid are offset and half
+   * a side along y where the outer points of the hexagons reach into the
+   * neighboring rows; 0 otherwise.
+   */
   std::array<space_t, CoordT::D> staggers_{};
+
+  /**
+   * Whether the images are translations by the periods. It is `false` for
+   * single-tile triangle and hexagon faces (also as the face of a prism grid,
+   * at any number of layers): their one-tile shift along the axis that sets the
+   * parity changes it, since their tiles tile the plane by a different
+   * lattice, so edge wrap cannot be used on them.
+   */
   bool wraps_ = true;
 };
 
+/**
+ * @brief Shifts a tile index along one dimension, wrapping at the grid edges.
+ *
+ * The shifted index is brought into `[0, upper_edge)` by the modulo of the
+ * dimension, so any shift size wraps correctly.
+ *
+ * @param origin index of the tile along the dimension
+ * @param shift shift along the dimension
+ * @param upper_edge number of tiles along the dimension
+ * @return the wrapped index and whether the shift crossed a grid edge (the
+ * shifted index was outside `[0, upper_edge)`)
+ * @pre `0 <= origin < upper_edge` (asserted).
+ * @ingroup grids
+ */
 constexpr inline std::pair<tileidx_t, bool>
 edge_wrapped_shift(const tileidx_t origin, const tileidx_t shift,
                    const tileidx_t upper_edge) {
