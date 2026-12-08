@@ -23,6 +23,41 @@
 #ifndef MASK_NODE_PROCESSING_H
 #define MASK_NODE_PROCESSING_H
 
+/**
+ * @file mask_node_processing.h
+ * @brief From the filtered nodes of a rank pair to connection tasks, and the
+ * parallel generation of their connections.
+ *
+ * The tile filters (`mask_tile_processing.h`) leave, per rank pair, the leaf
+ * pairs that can hold connected nodes (`TilePairInfo`) and the nodes of those
+ * leaves that belong to the call's node sequence and passed the source and
+ * target masks, all of them if a mask is not set
+ * (`CommunicationInfo::filtered_coords_`, on both sides after the exchange).
+ * This file turns them into `ConnectionTask`s, one per pivot leaf with every
+ * leaf that combines with it, and runs the connection generator over the tasks
+ * in parallel. The fixed degree rules require every leaf that can hold a
+ * connection partner of the pivot leaf's nodes to be in the pivot leaf's one
+ * task: for each node of the pivot leaf they gather the candidates of all
+ * combined leaves and draw the fixed number of connections from them at once
+ * (`generate_fixed_number_connections` in `connection_rules.h`), so a task
+ * split over its combinations would draw the degree once per part and break
+ * the degree accounting. The generator applies the blueprint's node test
+ * (`mask.h`) to every node pair of a task; that verdict decides which pairs are
+ * connection candidates, and the connection rule (probability or degree) then
+ * decides which of them connect.
+ *
+ * A leaf is named in a task by a 64-bit key: the tile index in the high 32 bits
+ * and the leaf index in the low 32 bits (tile and leaf index: see
+ * `tile_geometry.h`). Tasks are keyed by their pivot leaf, so each pivot leaf
+ * is one task however many leaves combine with it, and the combinations of a
+ * task are sorted by their key so that the generated connections are
+ * reproducible. The order of the tasks themselves follows the iteration order
+ * of hash maps and is not reproducible, but the content of each task is, so
+ * only the multiset of connections is.
+ *
+ * @ingroup masks
+ */
+
 #include <algorithm>
 #include <cassert>
 #include <vector>
@@ -38,6 +73,31 @@ namespace sapi {
 // Forward definition to connection_containers.h
 struct RankConnectionInfo;
 
+/**
+ * @brief Adds one combination of a pivot leaf and another leaf to the task of
+ * the pivot leaf, creating the task if the pivot leaf has none yet.
+ *
+ * A new pivot key appends a task to `task_queue` (a deque, so the pointers
+ * stored in `aggregation_map` stay valid). The combination is stored under its
+ * key, which must be new for the task, and its node count is added to the
+ * task's `total_possible_combinations_`.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param[in,out] aggregation_map pivot key to its task in `task_queue`
+ * @param[in,out] task_queue the tasks, in creation order
+ * @param pivot_view filtered nodes of the pivot leaf
+ * @param combination_view filtered nodes of the leaf that combines with the
+ * pivot leaf
+ * @param image_displacements edge-wrap image displacements of the tile pair,
+ * not owned
+ * @param used_displacements bitmask of the images that keep the pair (bit `k`
+ * for the image `k`)
+ * @param pivot_key key of the pivot leaf
+ * @param combination_key key of the combining leaf
+ *
+ * @pre if the pivot key already has a task, that task's pivot view equals
+ * `pivot_view` and has no combination under `combination_key`
+ */
 template <Coordinate CoordT>
 inline void
 add_task(TaskMap<CoordT> &aggregation_map, TaskQueue<CoordT> &task_queue,
@@ -68,6 +128,30 @@ add_task(TaskMap<CoordT> &aggregation_map, TaskQueue<CoordT> &task_queue,
       static_cast<nodeidx_t>(combination_view->second.size());
 }
 
+/**
+ * @brief Builds the connection tasks of a rank pair from its leaf pairs and
+ * its filtered nodes.
+ *
+ * Walks the tile pairings of `rpi`, and for every local leaf and remote leaf of
+ * a kept leaf pair adds a combination to the task of the pivot leaf. Pairs
+ * whose tile or leaf has no node in the filtered coordinates of its side were
+ * filtered out by the masks and are skipped. With `aggregate_by_local` the
+ * pivot is the local leaf and the combinations are the remote leaves, otherwise
+ * the other way round, so one task holds all the combinations of one pivot
+ * leaf.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @tparam aggregate_by_local whether the pivot leaf of a task is the local leaf
+ * (`true`) or the remote leaf (`false`)
+ * @param[in,out] task_queue receives the tasks, in the order in which the tile
+ * pairings and their leaf pairs are walked
+ * @param rpi tile pairings of the rank pair and the filtered coordinates of
+ * the sender side (local leaves) and the receiver side (remote leaves)
+ *
+ * @pre `rpi.tile_pairs_set_.valid_leaves_` (local pivot) or
+ * `rpi.receiver_info_.total_received_num_leaves_` (remote pivot) is not
+ * negative; it sizes the pivot map
+ */
 template <Coordinate CoordT, bool aggregate_by_local>
 void generate_connection_tasks(TaskQueue<CoordT> &task_queue,
                                const RankPairInfo<CoordT> &rpi) {
@@ -177,6 +261,47 @@ void generate_connection_tasks(TaskQueue<CoordT> &task_queue,
   }
 }
 
+/**
+ * @brief Generates the connections of a rank pair: builds its connection tasks
+ * and runs the connection generator over them in parallel.
+ *
+ * Nothing is done, apart from releasing the inputs, when no tile pair or no
+ * filtered node is left on a side. Otherwise the local thread's connection
+ * generator gives `rci.sort_by_pool_indexes_` and
+ * `rci.partition_connections_`, and the pivot side of the tasks follows from
+ * them: the pivot leaf holds the sources, except for the fixed in-degree rule
+ * (`ConnectionGenerator::sort_by_pool_indexes`), where it holds the targets.
+ * The tasks are then balanced over the threads by their workload (the number of
+ * pivot nodes times the number of possible combination nodes, every pivot
+ * node being checked against every combination node) and processed by
+ * `taskloop` tasks, one per bin. Each task keeps its queue index: it reseeds
+ * the rank-paired RNG from its own key and writes its own slot of
+ * `rci.procedural_connections_`, so the output does not depend on how the tasks
+ * were assigned to threads. The generated connections are counted in
+ * `rci.total_generated_connections_`. Connections across ranks skip the
+ * self-connection check, since their nodes are never the same node.
+ *
+ * The tile pairings and the filtered coordinates of both sides and the
+ * received coordinate cache are released at the end, since they are not read
+ * again.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @tparam inverted_source_target whether the local rank holds the targets of
+ * the pairs (`true`) or the sources (`false`)
+ * @param[out] rci connections of the rank pair: one
+ * `ProceduralConnectivityBlocks` per task, and the connection generator's
+ * sort and partition flags
+ * @param[in,out] rpi rank pair info with the tile pairings and the filtered
+ * coordinates; its inputs are released
+ * @param mc_array mask collection of every thread
+ * @param cg_array connection generator of every thread
+ * @param rng_manager source of the rank-paired RNGs
+ * @param target_rank partner rank of the pair, which seeds the RNG of the
+ * tasks
+ *
+ * @pre `rci.procedural_connections_` is empty, the arrays and the RNG manager
+ * are initialized and `target_rank` is not negative
+ */
 template <Coordinate CoordT, bool inverted_source_target>
 void compute_displacement_checks_across_tile_pairs(
     RankConnectionInfo &rci, RankPairInfo<CoordT> &rpi,

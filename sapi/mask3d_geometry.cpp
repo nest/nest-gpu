@@ -20,6 +20,16 @@
  *
  */
 
+/**
+ * @file mask3d_geometry.cpp
+ * @brief Definitions of the 3D mask initializers declared in
+ * `mask3d_geometry.h`.
+ *
+ * The contracts of the initializers are documented at their declarations.
+ *
+ * @ingroup masks
+ */
+
 #include <array>
 #include <cmath>
 #include <stdexcept>
@@ -69,9 +79,6 @@ void initialize_ellipsoidal_mask_helpers(
   mask.bounding_disk_.origin_ = mask.anchor_;
 }
 
-// The params are three half-edge vectors e0, e1, e2 from the anchor, the
-// center: the corners are anchor +- e0 +- e1 +- e2, and the edges from the
-// corner anchor - (e0 + e1 + e2) are 2 e0, 2 e1 and 2 e2
 void initialize_parallelepiped_mask_helpers(
     Mask<Coord3D> &mask, const std::vector<space_t> &mask_params) {
   if (mask_params.size() != 9)
@@ -101,9 +108,6 @@ void initialize_parallelepiped_mask_helpers(
   mask.bounding_disk_.set_radius2(radius2 * (1 + 2 * EXACT_FILTER_REL_TOL));
 }
 
-// The params are the three edge vectors a0, a1, a2 from the anchor vertex.
-// The bounding sphere is the smallest one holding {0, a0, a1, a2}, centered on
-// the tetrahedron, widened like the triangle's disk.
 void initialize_tetrahedral_mask_helpers(
     Mask<Coord3D> &mask, const std::vector<space_t> &mask_params) {
   if (mask_params.size() != 9)

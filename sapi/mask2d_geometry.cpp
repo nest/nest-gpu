@@ -20,6 +20,18 @@
  *
  */
 
+/**
+ * @file mask2d_geometry.cpp
+ * @brief Definitions of the 2D mask initializers declared in
+ * `mask2d_geometry.h`.
+ *
+ * Besides the initializers, it holds the unit-local helper that sets the
+ * bounding disk of a triangle (`set_triangle_bounding_disk`). The contracts of
+ * the initializers are documented at their declarations.
+ *
+ * @ingroup masks
+ */
+
 #include <array>
 #include <cassert>
 #include <cmath>
@@ -35,10 +47,6 @@ namespace sapi {
 static_assert(4 <= MAX_MASK_HELPER_VECTORS<2> &&
               2 <= MAX_MASK_HELPER_SCALARS<2>);
 
-// The size checks below (radii, axes, vector lengths) stay absolute: they
-// reject squared sizes within SP_EPSILON of zero (almost_zero) as degenerate.
-// Above it the node tests compare squared distances relative to the squared
-// mask size only (leq_test<0.>), so they hold at any length scale.
 void initialize_elliptical_mask_helpers(
     Mask<Coord2D> &mask, const std::vector<space_t> &mask_params) {
   if (mask_params.size() < 2 || 3 < mask_params.size())
@@ -67,10 +75,6 @@ void initialize_elliptical_mask_helpers(
   mask.bounding_disk_.origin_ = mask.anchor_;
 }
 
-// The params are two half-edge vectors e0, e1 from the anchor, the center
-// (like the 3D parallelepiped's): the corners are anchor +- e0 +- e1, and the
-// edges from the corner anchor - (e0 + e1) are 2 e0 and 2 e1. (Triangular
-// params are instead the two edge vectors from the anchor vertex.)
 void initialize_parallelogram_mask_helpers(
     Mask<Coord2D> &mask, const std::vector<space_t> &mask_params) {
   if (mask_params.size() != 4)
@@ -109,11 +113,28 @@ void initialize_parallelogram_mask_helpers(
 }
 
 namespace {
-// Smallest disk containing the triangle {0, a0, a1} (smallest_enclosing_ball:
-// centered at the midpoint of the longest edge when the triangle is obtuse or
-// right, at the circumcenter otherwise). Its radius reaches the farthest
-// vertex, widened by EXACT_FILTER_REL_TOL so rounding never leaves a vertex
-// outside. Set in the frame of the anchor vertex.
+/**
+ * @brief Sets the bounding disk of a triangular mask to the smallest disk
+ * containing the triangle.
+ *
+ * The disk is the smallest enclosing ball (`smallest_enclosing_ball`) of the
+ * vertices `{0, a0, a1}` relative to the anchor vertex, centered at the
+ * midpoint of the longest edge when the triangle is obtuse or right and at
+ * the circumcenter otherwise. Its center is moved to `anchor_ + center`, so
+ * it is not centered on the anchor. The squared radius reaches the farthest
+ * vertex and is scaled by `1 + 2 * EXACT_FILTER_REL_TOL`, so that rounding
+ * never leaves a vertex outside. The precision limit of the widening is
+ * stated at `initialize_triangular_mask_helpers`.
+ *
+ * @param[in,out] mask triangular mask whose `bounding_disk_` is written
+ * @param a0 first edge vector from the anchor vertex
+ * @param a1 second edge vector from the anchor vertex
+ * @pre The triangle is not flat (checked by the caller). In debug builds the
+ * center is asserted to lie in the closed triangle, up to a tolerance that
+ * scales with the squared edge lengths and not with the area, since the
+ * rounding of the cross products does too (thin slivers are valid masks).
+ * @ingroup masks
+ */
 void set_triangle_bounding_disk(Mask<Coord2D> &mask, const Coord2D &a0,
                                 const Coord2D &a1) {
   const std::array<Coord2D, 3> vertices{Coord2D{}, a0, a1};
@@ -122,9 +143,7 @@ void set_triangle_bounding_disk(Mask<Coord2D> &mask, const Coord2D &a0,
       smallest_enclosing_ball<Coord2D>(vertices);
 
   // The center lies in the closed triangle: on the same side of every edge as
-  // the triangle, up to rounding. The cross products' rounding scales with the
-  // squared edge lengths, not with the area, so the tolerance does too (thin
-  // slivers are valid masks).
+  // the triangle, up to rounding
   [[maybe_unused]] const bool positive = 0. < cross_2D(a0, a1);
   [[maybe_unused]] space_t max_edge2 = 0.;
   for (std::size_t vix = 0; vix < vertices.size(); ++vix)

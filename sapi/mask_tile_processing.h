@@ -23,6 +23,43 @@
 #ifndef MASK_TILE_PROCESSING_H
 #define MASK_TILE_PROCESSING_H
 
+/**
+ * @file mask_tile_processing.h
+ * @brief Tile-level mask processing: which pairs of tiles and leaves can hold
+ * connected nodes, and which nodes of a tile pass the source or target mask.
+ *
+ * The functions form the first stage of connection generation, from the
+ * outermost level inward:
+ * - `compute_distributed_tile_overlap` runs the two sides of the overlap, the
+ *   local source tiles against the tiles of every rank (`side_overlap`) and
+ *   the local target tiles against the source tiles of every rank, with the
+ *   inverted roles;
+ * - `distributed_overlap` takes one rank at a time, `rank_pair_overlap` one
+ *   source tile at a time against the tiles of that rank, and
+ *   `tile_pair_overlap` one pair of tiles, testing the blueprint against each
+ *   edge-wrap image of the pool tile (`shift_blueprints`);
+ * - `insert_leaf_tiles_within_range` descends the split levels of a tile pair
+ *   in OpenMP tasks and `insert_overlapping_leaf_pairs` records the pairs of
+ *   leaves within the blueprint's range;
+ * - `aggregate_tile_set_info` and `check_insert_node_coord_pairs` then
+ *   collect, for the leaves that appear in a leaf pair, the nodes that pass
+ *   the source or target mask, ready for the payload of
+ *   `prepare_data_payload` (`payload_preparation.h`).
+ *
+ * The tile tests are one-sided prefilters: a rejected tile or leaf pair holds
+ * no connection, while an accepted one only costs node tests, and the per-pair
+ * node test of the connection loops decides each connection. The mask
+ * queries they call (`tiles_within_mask_range`, `source_overlap`,
+ * `target_overlap`, `blueprint_overlap`) are defined by `Mask` (`mask.h`) and
+ * `MaskCollection` (`mask_collection.h`); the results are stored in the
+ * containers of `mask_containers.h`. There is no `try`, `catch` or `throw` in
+ * the OpenMP regions and tasks of this file: inputs are validated by the
+ * callers before the regions, and only asserts state what the validation
+ * established.
+ *
+ * @ingroup masks
+ */
+
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
@@ -40,6 +77,26 @@
 #include "sapi_forward_declarations.h"
 
 namespace sapi {
+/**
+ * @brief Whether a tile can be rejected because it does not overlap the source
+ * or the target mask of its side.
+ *
+ * With `inverted_source_target` false the tile is tested against the source
+ * mask, otherwise against the target mask. A filter that is switched off
+ * rejects nothing.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @tparam inverted_source_target `true` to test against the target mask
+ * @tparam filter_source whether the source mask filters (the collection holds
+ *         one)
+ * @tparam filter_target whether the target mask filters (the collection holds
+ *         one)
+ * @param tile the tile to test
+ * @param mask_collection the masks to test against, the calling thread's copy
+ * @return `true` if the tile does not overlap the mask of the selected side;
+ *         always `false` when that side's filter is off
+ * @ingroup masks
+ */
 template <Coordinate CoordT, bool inverted_source_target, bool filter_source,
           bool filter_target>
 inline bool no_overlap(const Tile<CoordT> &tile,
@@ -59,8 +116,21 @@ inline bool no_overlap(const Tile<CoordT> &tile,
   }
 }
 
-// The blueprint of a tile pair test: for an edge-wrap image the blueprint
-// moved by -k stored in the tile pair, otherwise the calling thread's copy
+/**
+ * @brief Selects the blueprint of a tile pair test.
+ *
+ * For an edge-wrap image it is the blueprint moved by `-k` (see
+ * `shift_blueprints`), which the tests of the image read, otherwise the
+ * calling thread's copy of the blueprint. The choice is made at compile time.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @tparam shifted `true` for an edge-wrap image of the pool tile
+ * @param mc_array per-thread mask collections
+ * @param shifted_blueprint the moved blueprint of the image; read only when
+ *        `shifted` is `true`
+ * @return the blueprint to test with
+ * @ingroup masks
+ */
 template <Coordinate CoordT, bool shifted>
 inline const Mask<CoordT> &
 tile_pair_blueprint(const TAArray<MaskCollection<CoordT>> &mc_array,
@@ -71,9 +141,35 @@ tile_pair_blueprint(const TAArray<MaskCollection<CoordT>> &mc_array,
     return mc_array.get_local_thread_item()->blueprint_;
 }
 
-// The sub-tiles of driver and pool are leaves: collect the overlapping leaf
-// pairs first and insert them under one acquisition of the tile pair's lock,
-// instead of locking once per pair
+/**
+ * @brief Records the leaf pairs within the blueprint's range between the
+ * leaf sub-tiles of a driver and a pool tile.
+ *
+ * Every pair of a driver sub-tile in `d_st_ok` and a pool sub-tile in
+ * `p_st_ok` is tested with `tiles_within_mask_range`. The pairs within range
+ * are collected first and inserted under one acquisition of the tile pair's
+ * lock, instead of locking once per pair. A pair enters
+ * `tpi.aggregated_leaf_pairs_` as local leaf index, then remote leaf index
+ * (the driver's leaf is local unless `inverted_source_target`, where the
+ * pool's is), with the bit `image_index` set in the pair's bit mask.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @tparam inverted_source_target `true` if the pool tile is the local one
+ * @param[in,out] tpi tile pair information whose leaf pairs are extended
+ * @param driver driver tile, whose sub-tiles are leaves
+ * @param pool pool tile, whose sub-tiles are leaves
+ * @param blueprint the blueprint to test with, moved by `-k` for an image
+ * @param image_index index of the edge-wrap image of the pool tile (0 for the
+ *        tile itself)
+ * @param d_st_ok bit mask of the driver sub-tiles that passed their mask, one
+ *        bit per position in `driver.sub_tiles_`
+ * @param p_st_ok bit mask of the pool sub-tiles that passed their mask, one
+ *        bit per position in `pool.sub_tiles_`
+ * @pre The sub-tiles of both tiles are leaves with a leaf index (asserted for
+ * the pairs inserted).
+ * @see insert_leaf_tiles_within_range
+ * @ingroup masks
+ */
 template <Coordinate CoordT, bool inverted_source_target>
 void insert_overlapping_leaf_pairs(
     TilePairInfo<CoordT> &tpi, const Tile<CoordT> &driver,
@@ -108,8 +204,49 @@ void insert_overlapping_leaf_pairs(
     tpi.aggregated_leaf_pairs_[local_leaf][remote_leaf] |= 1 << image_index;
 }
 
-// shifted: the pool tile stands for an edge-wrap image of it, tested with the
-// blueprint moved by -k (shifted_blueprint, read by every task of the image)
+/**
+ * @brief Descends the split levels of a tile pair and records the pairs of
+ * leaves within the blueprint's range.
+ *
+ * The pair of tiles is already known to be within range. With 0 splits the
+ * tiles are leaves and the pair is recorded directly. Otherwise the
+ * sub-tiles of each tile are first tested once against the source or target
+ * mask of their side (the driver is always the source population's tile and
+ * the pool the target population's, on both the source side and the inverted
+ * target side; without filtering every bit is set) and a tile with no passing
+ * sub-tile ends the descent. The sub-tile pairs that pass and are within the
+ * blueprint's range are then followed in OpenMP tasks one split level down;
+ * one level above the leaves the leaf pairs are collected and recorded by
+ * `insert_overlapping_leaf_pairs` instead. The recorded leaf pairs carry one
+ * bit per image, `1 << image_index`. The tasks are not waited for here: they
+ * complete with the caller's task group.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @tparam inverted_source_target `true` if the pool tile is the local one
+ * @tparam filter_source whether the source mask filters
+ * @tparam filter_target whether the target mask filters
+ * @tparam shifted `true` if the pool tile stands for an edge-wrap image of
+ *         it, tested with the blueprint moved by `-k` (`shifted_blueprint`,
+ *         read by every task of the image); the pool's sub-tiles are the
+ *         unshifted ones, where its nodes are, so the target filter applies to
+ *         them as well
+ * @param[in,out] tpi tile pair information whose leaf pairs are extended
+ * @param driver driver tile (or sub-tile)
+ * @param pool pool tile (or sub-tile)
+ * @param mc_array per-thread mask collections: the calling thread's copy
+ *        gives the source and target masks and, unless `shifted`, the
+ *        blueprint
+ * @param shifted_blueprint the blueprint moved by `-k`, read only when
+ *        `shifted` is `true`
+ * @param image_index index of the edge-wrap image of the pool tile (0 for the
+ *        tile itself)
+ * @param splits number of split levels below the given tiles
+ * @pre Both tiles have the same number of sub-tiles, at most 64 when they have
+ * any (asserted), and are split `splits` levels deep; tiles without sub-tiles
+ * are leaves and require 0 splits (asserted).
+ * @see tile_pair_overlap
+ * @ingroup masks
+ */
 template <Coordinate CoordT, bool inverted_source_target, bool filter_source,
           bool filter_target, bool shifted>
 void insert_leaf_tiles_within_range(
@@ -192,10 +329,31 @@ void insert_leaf_tiles_within_range(
   }
 }
 
-// The blueprint moved by -k for each displacement k (slot 0, the unshifted
-// tile, is left default). A position's moved blueprints belong to one
-// connection call: compute_distributed_tile_overlap clears them when its tile
-// overlap is done, before a call with another blueprint builds new ones
+/**
+ * @brief Builds the blueprint moved by `-k` for each image displacement `k`
+ * of a pool position.
+ *
+ * An edge-wrap image of a pool tile is the tile moved by the displacement `k`,
+ * and the image test is `B0 + k - A - anchor`, where `A` is the driver tile,
+ * `B0` the pool tile and `anchor` the blueprint's anchor. Since
+ * `B0 + k - A - anchor = B0 - A - (anchor - k)`, a copy of the blueprint with
+ * `anchor_` and `bounding_disk_.origin_` both moved by `-k`, tested against
+ * the pool's own tree, answers the image test. Every blueprint query reads the
+ * anchor only through those two fields, so the mask geometry is unchanged.
+ * Slot 0, the unshifted tile, is left default constructed.
+ *
+ * The moved blueprints belong to one connection call:
+ * `compute_distributed_tile_overlap` clears them when its tile overlap is
+ * done, before a call with another blueprint builds new ones.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param[out] shifted_blueprints one blueprint per displacement, resized to
+ *        the number of displacements
+ * @param blueprint the blueprint to move
+ * @param displacements the image displacements of the pool position, slot 0
+ *        being the identity
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 void shift_blueprints(std::vector<Mask<CoordT>> &shifted_blueprints,
                       const Mask<CoordT> &blueprint,
@@ -210,6 +368,43 @@ void shift_blueprints(std::vector<Mask<CoordT>> &shifted_blueprints,
   }
 }
 
+/**
+ * @brief Finds the leaf pairs within the blueprint's range between a driver
+ * tile and a pool tile, over every image of the pool tile when the grid wraps.
+ *
+ * The driver tile is split to `splits` levels. Without `edge_wrap`, the pool
+ * tile is tested against the driver with the blueprint; if it overlaps, the
+ * pool is split and `insert_leaf_tiles_within_range` records the leaf pairs.
+ * With `edge_wrap`, the pool position's image displacements give one test per
+ * image: the image `k` is the pool tile itself tested with the blueprint moved
+ * by `-k` (`shift_blueprints`). The moved blueprints depend on the pool
+ * position only, so the first tile pair that needs them builds them for every
+ * driver and both sides, under the position's `image_lock_` (not
+ * `tile_lock_`, which is held for whole lazy tree splits); they stay until the
+ * call's tile overlap is done. Image 0 is the pool tile with the thread's
+ * blueprint. The pool tile is split only when some image passes, and each
+ * passing image is followed in its own OpenMP task, which completes with the
+ * caller's task group. The tile splits run under the position's `tile_lock_`.
+ * The leaf pairs carry one bit per image.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @tparam edge_wrap whether the grid wraps at its edges
+ * @tparam inverted_source_target `true` if the pool tile is the local one
+ * @tparam filter_source whether the source mask filters
+ * @tparam filter_target whether the target mask filters
+ * @param[out] tpi tile pair information; its image displacements point at the
+ *        pool position's and its leaf pairs are filled
+ * @param driver_tile_pos position of the driver tile
+ * @param pool_tile_pos position of the pool tile
+ * @param mc_array per-thread mask collections
+ * @param splits number of split levels of the tiles
+ * @pre `tpi` has no leaf pairs yet, and the pool position has at least the
+ * identity displacement; with `edge_wrap` it has at most `max_tile_images`
+ * displacements, which fit one bit each in the leaf pair bit mask (both
+ * asserted).
+ * @see rank_pair_overlap
+ * @ingroup masks
+ */
 template <Coordinate CoordT, bool edge_wrap, bool inverted_source_target,
           bool filter_source, bool filter_target>
 void tile_pair_overlap(TilePairInfo<CoordT> &tpi,
@@ -239,11 +434,7 @@ void tile_pair_overlap(TilePairInfo<CoordT> &tpi,
     const shift_t total_images =
         static_cast<shift_t>(pool_tile_pos.image_displacements_.size());
 
-    // Every image k of the pool tile is the pool tile itself tested with the
-    // blueprint moved by -k: B0 + k - A - anchor = B0 - A - (anchor - k). The
-    // moved blueprints depend on the pool position only, so the first tile
-    // pair that needs them builds them for every driver and both sides; they
-    // stay until the call's tile overlap is done. Image 0 is the pool tile.
+    // Build the moved blueprints once per pool position
     {
       OmpLockGuard<CoordT> g(pool_tile_pos.image_lock_);
       if (pool_tile_pos.shifted_blueprints_.empty())
@@ -310,6 +501,31 @@ void tile_pair_overlap(TilePairInfo<CoordT> &tpi,
   }
 }
 
+/**
+ * @brief Collects the nodes of a leaf that belong to a node sequence and lie
+ * in a mask.
+ *
+ * The leaf's node coordinates are stored as one sorted, contiguous vector per
+ * node sequence (`indexed_coord_col`). Each vector's index range is joined with
+ * `node_sequence` (`join_sequences`), and the nodes of the joint range are
+ * appended as views, in index order, if their coordinate is in the mask (all
+ * of them if `ignore_mask`). A node population is found in a leaf only by this
+ * intersection of index ranges, and node indexes are unique per rank across
+ * the populations of a grid, so at most one vector matches (asserted; in a
+ * build with `NDEBUG` the search stops at the first match).
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @tparam ignore_mask `true` to take every node of the sequence without
+ *         testing the mask
+ * @param[out] node_coord_pairs views of the selected node coordinates
+ * @param indexed_coord_col the coordinate vectors of the leaf
+ * @param mask the mask to test the nodes with (`coord_in_mask`)
+ * @param node_sequence the nodes of the population to select
+ * @pre `node_coord_pairs` is empty and `indexed_coord_col` is not (asserted),
+ * and each of its vectors is not empty (asserted).
+ * @see aggregate_tile_set_info
+ * @ingroup masks
+ */
 template <Coordinate CoordT, bool ignore_mask>
 void check_insert_node_coord_pairs(
     FilteredIndexedCoordinates<CoordT> &node_coord_pairs,
@@ -363,6 +579,37 @@ void check_insert_node_coord_pairs(
   assert(sequences_found <= 1);
 }
 
+/**
+ * @brief Collects the nodes of a local tile's leaves that are in a leaf pair
+ * and pass the mask of the local side.
+ *
+ * The leaves are those that appear as local leaves in the leaf pairs of
+ * `tpi_vec`. For each of them, in OpenMP tasks, `check_insert_node_coord_pairs`
+ * selects the nodes of `node_sequence` in the source mask (in the target mask
+ * if `inverted_source_target`; every node if that filter is off). Leaves with
+ * no selected node are dropped. If any leaf remains, the tile counts are
+ * added to `tsi` atomically (valid tiles, valid leaves, nodes) and the leaves
+ * are stored in `fnc` under `source_tile_idx` (in a critical section).
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @tparam inverted_source_target `true` if the local tile is on the target
+ *         side
+ * @tparam filter_source whether the source mask filters
+ * @tparam filter_target whether the target mask filters
+ * @param[in,out] tsi counters of the valid tiles, leaves and nodes
+ * @param[in,out] fnc the selected nodes by tile and leaf
+ * @param tpi_vec the tile pair information of the local tile against every
+ *        tile of one partner rank
+ * @param leaf_node_col the node coordinates of the local tile, by leaf index
+ * @param mc_array per-thread mask collections
+ * @param node_sequence the nodes of the local population in the tile
+ * @param source_tile_idx index of the local tile
+ * @pre `tpi_vec` is complete and unique to the pair of ranks: the local tile
+ * was checked against all tiles of the partner rank. `leaf_node_col` is not
+ * empty (asserted).
+ * @see rank_pair_overlap
+ * @ingroup masks
+ */
 template <Coordinate CoordT, bool inverted_source_target, bool filter_source,
           bool filter_target>
 void aggregate_tile_set_info(
@@ -372,12 +619,6 @@ void aggregate_tile_set_info(
     const TAArray<MaskCollection<CoordT>> &mc_array,
     const NodeSequence &node_sequence, const tileidx_t source_tile_idx) {
   assert(!leaf_node_col.empty());
-
-  // At this point the given source tile pos
-  // was checked against all target tile pos
-  // from a given target rank.
-  // Hence, tpi_vec is complete and unique
-  // to the source/target ranks pair.
 
   FilteredLeafNodeCollection<CoordT> checked_leaves;
 
@@ -442,6 +683,41 @@ void aggregate_tile_set_info(
   }
 }
 
+/**
+ * @brief Computes the tile pairs and the nodes to send for the local tiles of
+ * one side against the tiles of one partner rank.
+ *
+ * Each local tile of `tns_source` that passes its mask filter is paired with
+ * every tile of `tns_target` that passes the filter of the other side (and, if
+ * `only_neighborhood`, is in the tile's neighborhood). A source tile that
+ * passes gets an entry in `rpi.tile_pairs_set_` even if none of its target
+ * tiles does. Each pair is processed by `tile_pair_overlap` in an OpenMP task;
+ * with `inverted_source_target` the roles are swapped, so the driver is
+ * still the tile of the source population. When all of a tile's pairs are done,
+ * `aggregate_tile_set_info` selects its nodes. Finally the payload of the
+ * selected nodes is prepared with `prepare_data_payload`, if requested.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @tparam edge_wrap whether the grid wraps at its edges
+ * @tparam only_neighborhood whether to test only the tiles in the
+ *         neighborhood of the tile
+ * @tparam inverted_source_target `true` if the local tiles are on the target
+ *         side
+ * @tparam filter_source whether the source mask filters
+ * @tparam filter_target whether the target mask filters
+ * @param[out] rpi tile pairs, selected nodes and sender payload for the
+ *        partner rank
+ * @param tns_source the local tiles of the side and their node sequences
+ * @param tns_target the partner rank's tiles and their node sequences
+ * @param tile_grid the tile grid
+ * @param grid_node_col the node coordinates of the grid, by tile and leaf
+ * @param mc_array per-thread mask collections
+ * @param prepare_payload whether to prepare the data payload of the selected
+ *        nodes
+ * @pre `rpi` has no tile pairs yet and `tns_target` is not empty (asserted).
+ * @see distributed_overlap
+ * @ingroup masks
+ */
 template <Coordinate CoordT, bool edge_wrap, bool only_neighborhood,
           bool inverted_source_target, bool filter_source, bool filter_target>
 void rank_pair_overlap(RankPairInfo<CoordT> &rpi,
@@ -525,6 +801,38 @@ void rank_pair_overlap(RankPairInfo<CoordT> &rpi,
     prepare_data_payload(rpi.sender_info_, rpi.tile_pairs_set_);
 }
 
+/**
+ * @brief Runs `rank_pair_overlap` against every rank that holds tiles of the
+ * other population.
+ *
+ * Creates an entry of `rpi_map` for each partner rank of `dist_tns_target`
+ * (when `only_neighborhood`, only the local rank and the ranks in the grid
+ * neighborhood) and processes it in an OpenMP task. The payload is prepared
+ * for remote partners, whose data must be sent, and for the local rank only if
+ * forced (for testing purposes).
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @tparam edge_wrap whether the grid wraps at its edges
+ * @tparam only_neighborhood whether to test only the ranks and tiles in the
+ *         neighborhood
+ * @tparam inverted_source_target `true` if the local tiles are on the target
+ *         side
+ * @tparam filter_source whether the source mask filters
+ * @tparam filter_target whether the target mask filters
+ * @param[out] rpi_map per partner rank, the information of the rank pair
+ * @param tns_source the local tiles of the side and their node sequences
+ * @param dist_tns_target the tiles and node sequences of every rank
+ * @param tile_grid the tile grid
+ * @param grid_neighborhood the rank neighborhood of the grid
+ * @param grid_node_col the node coordinates of the grid, by tile and leaf
+ * @param mc_array per-thread mask collections
+ * @param force_prepare_payload whether to prepare the payload also for the
+ *        local rank
+ * @pre `rpi_map` is empty, and `tns_source` and `grid_node_col` are not
+ * (asserted).
+ * @see side_overlap
+ * @ingroup masks
+ */
 template <Coordinate CoordT, bool edge_wrap, bool only_neighborhood,
           bool inverted_source_target, bool filter_source, bool filter_target>
 void distributed_overlap(
@@ -562,9 +870,34 @@ void distributed_overlap(
   }
 }
 
-// One side of the distributed overlap: the local rank's tiles of tns_source
-// against the tiles of dist_tns_target on every rank (inverted: the two
-// populations are passed swapped, so the local tiles are the target side)
+/**
+ * @brief Runs one side of the distributed overlap: the local rank's tiles of
+ * `tns_source` against the tiles of `dist_tns_target` on every rank.
+ *
+ * With `inverted_source_target` the two populations are passed swapped, so the
+ * local tiles are the target side. The runtime flags of the masks are turned
+ * into the template arguments of `distributed_overlap`.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @tparam edge_wrap whether the grid wraps at its edges
+ * @tparam only_neighborhood whether to test only the ranks and tiles in the
+ *         neighborhood
+ * @tparam inverted_source_target `true` if the local tiles are on the target
+ *         side
+ * @param[out] rpi_map per partner rank, the information of the rank pair
+ * @param tns_source the local tiles of the side and their node sequences
+ * @param dist_tns_target the tiles and node sequences of every rank
+ * @param tile_grid the tile grid
+ * @param grid_neighborhood the rank neighborhood of the grid
+ * @param grid_node_col the node coordinates of the grid, by tile and leaf
+ * @param mc_array per-thread mask collections
+ * @param filter_source whether the source mask filters
+ * @param filter_target whether the target mask filters
+ * @param force_prepare_payload whether to prepare the payload also for the
+ *        local rank
+ * @see distributed_overlap
+ * @ingroup masks
+ */
 template <Coordinate CoordT, bool edge_wrap, bool only_neighborhood,
           bool inverted_source_target>
 void side_overlap(std::unordered_map<vp_t, RankPairInfo<CoordT>> &rpi_map,
@@ -587,6 +920,47 @@ void side_overlap(std::unordered_map<vp_t, RankPairInfo<CoordT>> &rpi_map,
       filter_source, filter_target);
 }
 
+/**
+ * @brief Computes the tile overlap of a connection call for the local rank, on
+ * both its source side and its target side.
+ *
+ * The local rank's source tiles are processed against the tiles of the target
+ * population on every rank (`dpi.source_side_info_`), and its target tiles
+ * against the source population's tiles (`dpi.target_side_info_`, inverted
+ * roles), each side in its own OpenMP task (`side_overlap`). An empty
+ * population is valid: a rank without tiles on a side takes no part on it.
+ * With `edge_wrap`, the moved blueprints that the call built in the tile
+ * positions (`shift_blueprints`) are released once every task reading them is
+ * done. The source and target masks filter if the collection holds them.
+ *
+ * The tile tests are prefilters: the per-pair node test of the connection
+ * loops decides the connections.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @tparam edge_wrap whether the grid wraps at its edges
+ * @tparam only_neighborhood whether to test only the ranks and tiles in the
+ *         neighborhood
+ * @param[out] dpi the rank pair information of the source and the target side
+ * @param dist_tns_source the tiles and node sequences of the source population
+ *        on every rank
+ * @param dist_tns_target the tiles and node sequences of the target population
+ *        on every rank
+ * @param tile_grid the tile grid
+ * @param grid_neighborhood the rank neighborhood of the grid
+ * @param grid_node_col the node coordinates of the grid, by tile and leaf
+ * @param mc_array per-thread mask collections
+ * @param force_prepare_payload whether to prepare the payload also for the
+ *        local rank's own tiles
+ * @return whether `dpi.source_side_info_` or `dpi.target_side_info_` has an
+ *         entry (the first value) and whether both have (the second). An entry
+ *         is a partner rank to process tiles against, which can hold no
+ *         overlapping tile pair, so the flags do not say that tiles overlap.
+ * @pre The tile grid is split and the grid neighborhood has its owners, the
+ * mask collections are initialized and hold a blueprint, and no tile position
+ * holds moved blueprints from an earlier call (all asserted).
+ * @see side_overlap
+ * @ingroup masks
+ */
 template <Coordinate CoordT, bool edge_wrap, bool only_neighborhood>
 std::pair<bool, bool> compute_distributed_tile_overlap(
     DistributedPairInfo<CoordT> &dpi,
@@ -597,7 +971,6 @@ std::pair<bool, bool> compute_distributed_tile_overlap(
     const GridNodeCollection<CoordT> &grid_node_col,
     const TAArray<MaskCollection<CoordT>> &mc_array,
     const bool force_prepare_payload = false) {
-  // Empty populations are valid: no rank takes either side
   assert(tile_grid.has_split_ && grid_neighborhood.has_owners_ &&
          mc_array.is_initialized());
 
@@ -611,7 +984,6 @@ std::pair<bool, bool> compute_distributed_tile_overlap(
 
   const bool filter_source = mask_collection->has_source_mask();
   const bool filter_target = mask_collection->has_target_mask();
-  // Shifted blueprints of an earlier call (another blueprint) were cleared
   assert(std::ranges::all_of(tile_grid.positions_, [](const auto &pos) {
     return pos.shifted_blueprints_.empty();
   }));

@@ -23,6 +23,80 @@
 #ifndef MASK_QUERY_GEOMETRY_H
 #define MASK_QUERY_GEOMETRY_H
 
+/**
+ * @file mask_query_geometry.h
+ * @brief Dimension-agnostic mask queries: the initializers of the balls and
+ * shells, the node tests, the support points and the tile tests, shared by
+ * both dimensions.
+ *
+ * The per-shape dispatch of both dimensions (`mask_geometry.h`) calls these
+ * templates, which depend on the dimension only through single expressions
+ * (`if constexpr` on `CoordT::D`). The per-dimension files `mask2d_geometry.*`
+ * and `mask3d_geometry.*` keep only the initializers whose parameters differ by
+ * dimension. The terms (mask, anchor, bounding disk, helper vectors and
+ * scalars, source and target mask, blueprint) are defined in `mask.h`. The
+ * templates are over `Mask` and `Tile`, which they need complete only at
+ * instantiation, so the file includes neither `mask.h` nor `tile.h`;
+ * `mask.h` includes this header after defining `Mask`.
+ *
+ * The shapes, with their parameters and how the helpers hold them:
+ * - A ball (circle, sphere) has one radius. Its bounding disk is the ball,
+ *   centered on the anchor, and it has no helpers.
+ * - A shell (annulus, spherical shell) is the closed shell
+ *   `r_in <= |p - anchor| <= r_out` (`r_in` may be 0, which makes it a ball).
+ *   Its bounding disk is the outer ball, centered on the anchor, which lies in
+ *   the hole. `helper_scalars_` holds `r_in^2` and `r_in`.
+ * - An ellipse or ellipsoid, centered on the anchor, has `helper_vectors_[0]`
+ *   with its squared semi-axes. When it is turned, the rotation follows in
+ *   `helper_vectors_` (see `ellipsoid_rotation`).
+ * - A parallelotope (parallelogram, parallelepiped) is centered on the anchor.
+ *   `helper_vectors_[0]` is the sum of its half-edges, the offset of the corner
+ *   `anchor_ - helper_vectors_[0]` from which the full edges
+ *   `helper_vectors_[1]` to `[D]` span the cell; `helper_scalars_` holds the
+ *   determinant and the closing tolerance of that cell
+ *   (`cell_determinant`, `cell_tolerance`).
+ * - A simplex (triangle, tetrahedron) is defined from its anchor vertex by the
+ *   edge vectors `helper_vectors_[0]` to `[D - 1]`, with the determinant and
+ *   tolerance of that cell in `helper_scalars_`. Its bounding disk is the
+ *   smallest enclosing ball, centered on the simplex, not on the anchor.
+ *
+ * Squared sizes within `SP_EPSILON` of zero are degenerate for every shape, and
+ * the node tests compare relative to the squared size.
+ *
+ * The node tests, the support points and the tile tests share one structure.
+ * The node tests are dispatched per dimension from `coord_in_mask`
+ * (`mask_geometry.h`) in the per-pair loops of `connection_rules.h`, which
+ * inline them through `find_minimal_displacement`. That depends on the
+ * per-callee and unit-wide inlining limits of GCC, which `sapi_kernel` raises
+ * in its CMake file: without them the helper layers pushed the dispatch out of
+ * line and connection generation was about 30% slower (measured 2026-11-25).
+ * After changing a node test, check the per-pair functions for calls. The
+ * squared distances compare with `leq_test<0.>` (floor 0), so they are
+ * relative to the squared size of the mask at any length scale. The one-node
+ * forms (source and target masks, tile vertices) are the pair forms with
+ * `placed = false`: the mask stays at its anchor and the source `a` is unused,
+ * so they pass the node itself as a reference that constructs nothing. A zero
+ * source would cost an addition per coordinate (`0. + x` does not fold at
+ * compile time). The cell tests check once that the helper vectors hold the
+ * edges (`InplaceVector::operator[]` does not check) and call the overload of
+ * their dimension.
+ *
+ * The tile tests (`*_meets_tile`, `*_in_blueprint`, `tile_pair_in_*`) are the
+ * last stage of the tile filters of `Mask` and are exact up to
+ * `exact_filter_margin`: a ball equals its bounding disk, so closed-form
+ * distance tests decide it exactly; a shell is decided by the ball tests after
+ * an exact reject of the sets inside its hole; the other (convex) shapes use
+ * the exact intersection query (GJK, `convex_intersection.h`) of their support
+ * (`mask_support`) with the tiles. Balls and shells never reach GJK. A convex
+ * mask contains its anchor, so a tile holding the anchor meets the mask, the
+ * cheap accept that the tests start with (`anchor_in_tile`); the generic
+ * tile tests of `mask.h` assume neither convexity nor an anchor in the mask. A
+ * test on a tile pair works on the displacement set `B - A`, with `A`
+ * the driver tile and `B` the pool tile, which is convex and connected.
+ *
+ * @ingroup masks
+ */
+
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -38,20 +112,24 @@
 #include "sapi_config.h"
 #include "sapi_forward_declarations.h"
 
-// Templates over Mask and Tile, which they only need complete at
-// instantiation: no include of mask.h or tile.h; mask.h includes this header
-// after defining Mask.
-// Dimension-agnostic mask queries: the initializers of the balls and shells,
-// the node tests, the support points and the tile tests, shared by the
-// per-shape dispatch of both dimensions (mask_geometry.h). A ball equals its
-// bounding disk, so the disk decides it exactly; a shell is decided by the
-// ball tests after an exact reject of the sets inside its hole; the other
-// (convex) shapes use the exact intersection (GJK) of their support
-// (mask_support) with the tiles. All are widened by exact_filter_margin.
 namespace sapi {
-// Balls (circle, sphere): one radius; the bounding disk is the ball, centered
-// on the anchor. As for every shape, squared sizes within SP_EPSILON of zero
-// are degenerate, and the node tests compare relative to the squared size.
+/**
+ * @brief Sets the bounding disk of a ball mask (circle, sphere).
+ *
+ * The parameter is the radius. The bounding disk is the ball itself, centered
+ * on the anchor.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param[in,out] mask ball mask with `shape_` and `anchor_` set; its bounding
+ *        disk is set
+ * @param mask_params the radius
+ * @throws std::invalid_argument ("Invalid <shape> mask params vector") if the
+ *         parameter count is not 1, or ("Invalid <shape> mask param") if the
+ *         radius is negative or its square is almost zero
+ * @pre `mask_params` holds finite values (checked by `construct_mask`).
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline void
 initialize_ball_mask_helpers(Mask<CoordT> &mask,
@@ -67,10 +145,29 @@ initialize_ball_mask_helpers(Mask<CoordT> &mask,
   mask.bounding_disk_.origin_ = mask.anchor_;
 }
 
-// Shells (annulus, spherical shell): the closed shell r_in <= |p - anchor| <=
-// r_out, where r_in may be 0 (a ball). The bounding disk is the outer ball,
-// centered on the anchor; helper_scalars_[0] holds r_in^2 and
-// helper_scalars_[1] r_in (its square root, like a disk's radius_).
+/**
+ * @brief Sets the bounding disk and the helper scalars of a shell mask
+ * (annulus, spherical shell).
+ *
+ * The parameters are the inner and the outer radius, `r_in` and `r_out`, of
+ * the closed shell `r_in <= |p - anchor| <= r_out`, where `r_in` may be 0 (a
+ * ball). The bounding disk is the outer ball, centered on the anchor.
+ * `helper_scalars_[0]` holds `r_in^2` and `helper_scalars_[1]` holds `r_in`
+ * (the square root of the stored square, like a disk's `radius_`), so the hole
+ * reject and the `FULL` conclusion take no square root per call.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param[in,out] mask shell mask with `shape_` and `anchor_` set; its bounding
+ *        disk and helper scalars are set
+ * @param mask_params the radii `{r_in, r_out}`
+ * @throws std::invalid_argument ("Invalid <shape> mask params vector") if the
+ *         parameter count is not 2, or ("Invalid <shape> mask radii") unless
+ *         `r_in` is non-negative with the sign bit clear (`-0.0` is
+ *         rejected), `r_in < r_out` and `r_out^2` is not almost zero
+ * @pre `mask_params` holds finite values (checked by `construct_mask`).
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline void
 initialize_shell_mask_helpers(Mask<CoordT> &mask,
@@ -91,25 +188,20 @@ initialize_shell_mask_helpers(Mask<CoordT> &mask,
                           std::sqrt(inner_radius * inner_radius)};
 }
 
-// Node tests, dispatched per dimension from coord_in_mask (mask_geometry.h) in
-// the per-pair loops of connection_rules.h, which inline them through
-// find_minimal_displacement. That depends on GCC's per-callee and unit-wide
-// inlining limits, which sapi_kernel raises (CMakeLists.txt): without them the
-// helper layers below pushed the dispatch out of line (about 30% slower
-// connection generation, measured 2026-11-25). Check the per-pair functions
-// for calls after changing a node test. The cell tests check once that the
-// helper vectors hold the edges (InplaceVector's operator[] does not check) and
-// call the overload of their dimension.
-
-// The squared distances compare with floor 0 (leq_test<0.>): only relative
-// to the squared mask size, at any length scale. The one-node forms (source
-// and target masks, tile vertices) are the pair forms with placed = false: the
-// mask stays at its anchor and the source a is unused, so they pass the node
-// itself, a reference that constructs nothing. A zero source would cost an
-// addition per coordinate (0. + x does not fold, for the sign of zero).
-
-// Displacement of b from point of the mask placed at a (b - (a + point)), or
-// from point of the mask left in place (b - point)
+/**
+ * @brief Displacement of a node from a point of the mask, with the mask placed
+ * at a driver node or left in place.
+ *
+ * @tparam placed `true` for the mask placed at `a`: `b - (a + point)`; `false`
+ *         for the mask left in place: `b - point`, with `a` unused
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param a position of the driver node
+ * @param b position of the tested node
+ * @param point point of the mask, in the frame of the mask
+ * @return the displacement
+ *
+ * @ingroup masks
+ */
 template <bool placed, Coordinate CoordT>
 inline CoordT placed_displacement(const CoordT &a, const CoordT &b,
                                   const CoordT &point) {
@@ -119,10 +211,27 @@ inline CoordT placed_displacement(const CoordT &a, const CoordT &b,
     return b - point;
 }
 
-// Centered shapes (balls, ellipsoids, parallelotopes): the bounding disk is
-// centered on the anchor, so the disk displacement is the anchor displacement.
-// Returns that displacement of b, flagged whether it lies within the bounding
-// disk (the prefilter of the exact shape test).
+/**
+ * @brief The anchor displacement of a node, flagged whether it lies within the
+ * bounding disk: the prefilter of the exact shape tests of the centered
+ * shapes.
+ *
+ * Centered shapes (balls, ellipsoids, parallelotopes) have the bounding disk
+ * centered on the anchor, so the displacement from the disk's center is the
+ * displacement from the anchor. The comparison is relative to the squared
+ * radius (`leq_test<0.>`).
+ *
+ * @tparam placed `true` for the mask placed at `a`, `false` for the mask left
+ *         in place (`a` unused), see `placed_displacement`
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param a position of the driver node
+ * @param b position of the tested node
+ * @param mask a mask centered on its anchor
+ * @return whether the displacement lies within the bounding disk, and the
+ *         displacement from the anchor
+ *
+ * @ingroup masks
+ */
 template <bool placed, Coordinate CoordT>
 inline OptDisp<CoordT> anchor_displacement_in_disk(const CoordT &a,
                                                    const CoordT &b,
@@ -133,21 +242,65 @@ inline OptDisp<CoordT> anchor_displacement_in_disk(const CoordT &a,
   return od;
 }
 
-// A ball is its bounding disk
+/**
+ * @brief Node test of a ball mask (circle, sphere): a ball is its bounding
+ * disk.
+ *
+ * @tparam placed `true` for the mask placed at `a`, `false` for the mask left
+ *         in place (`a` unused)
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param a position of the driver node
+ * @param b position of the tested node
+ * @param mask ball mask
+ * @return whether the node is in the ball, and its displacement from the
+ *         anchor
+ * @see anchor_displacement_in_disk
+ *
+ * @ingroup masks
+ */
 template <bool placed = true, Coordinate CoordT>
 inline OptDisp<CoordT> coord_in_ball_mask(const CoordT &a, const CoordT &b,
                                           const Mask<CoordT> &mask) {
   return anchor_displacement_in_disk<placed>(a, b, mask);
 }
 
+/**
+ * @brief One-node form of `coord_in_ball_mask`, for a mask left in place.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param coord position of the tested node
+ * @param mask ball mask
+ * @return whether the node is in the ball, and its displacement from the
+ *         anchor
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline OptDisp<CoordT> coord_in_ball_mask(const CoordT &coord,
                                           const Mask<CoordT> &mask) {
   return coord_in_ball_mask<false>(coord, coord, mask);
 }
 
-// Shells: within the outer radius and not inside the inner one. The inner test
-// is exact (no leq_test tolerance); the tile filters only reject with a margin
+/**
+ * @brief Whether a squared distance from the center lies in a shell: within
+ * the outer radius and not inside the inner one.
+ *
+ * The outer test has the relative tolerance of every node test
+ * (`leq_test<0.>` against `r_out^2`). Only the pairs within the outer radius
+ * reach the inner test, which is exact: `!(distance2 < r_in^2)`, with no
+ * tolerance, so points on either sphere are in the mask. With `r_in = 0` the
+ * inner test always passes. The tile filters only reject with a margin, so
+ * they never reject a node that this test accepts.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param distance2 squared distance of the node from the anchor
+ * @param mask shell mask
+ * @return whether the node is in the shell
+ * @pre `mask.helper_scalars_` is not empty (asserted, after the outer test, as
+ *      in the other node tests after their prefilter).
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline bool displacement_in_shell(const space_t distance2,
                                   const Mask<CoordT> &mask) {
@@ -159,6 +312,21 @@ inline bool displacement_in_shell(const space_t distance2,
   return !(distance2 < mask.helper_scalars_[0]);
 }
 
+/**
+ * @brief Node test of a shell mask (annulus, spherical shell).
+ *
+ * @tparam placed `true` for the mask placed at `a`, `false` for the mask left
+ *         in place (`a` unused)
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param a position of the driver node
+ * @param b position of the tested node
+ * @param mask shell mask
+ * @return whether the node is in the shell, and its displacement from the
+ *         anchor (the center)
+ * @see displacement_in_shell
+ *
+ * @ingroup masks
+ */
 template <bool placed = true, Coordinate CoordT>
 inline OptDisp<CoordT> coord_in_shell_mask(const CoordT &a, const CoordT &b,
                                            const Mask<CoordT> &mask) {
@@ -168,16 +336,41 @@ inline OptDisp<CoordT> coord_in_shell_mask(const CoordT &a, const CoordT &b,
   return od;
 }
 
+/**
+ * @brief One-node form of `coord_in_shell_mask`, for a mask left in place.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param coord position of the tested node
+ * @param mask shell mask
+ * @return whether the node is in the shell, and its displacement from the
+ *         anchor
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline OptDisp<CoordT> coord_in_shell_mask(const CoordT &coord,
                                            const Mask<CoordT> &mask) {
   return coord_in_shell_mask<false>(coord, coord, mask);
 }
 
-// Rotation of a turned ellipse or ellipsoid, stored after its squared
-// semi-axes (helper_vectors_[0]): the (cos, sin) of the angle in 2D, the rows
-// of R in 3D. Ellipses turn clockwise like the tiles: inverse_rotate_
-// displacement maps displacements into the frame of the axes.
+/**
+ * @brief Rotation of a turned ellipse or ellipsoid, stored after its squared
+ * semi-axes (`helper_vectors_[0]`).
+ *
+ * In 2D it is the (cos, sin) of the angle, `helper_vectors_[1]`; in 3D the
+ * three rows of `R`, `helper_vectors_[1]` to `[3]`. Ellipses and ellipsoids
+ * turn clockwise like the tiles: `inverse_rotate_displacement` maps
+ * displacements into the frame of the axes and `rotate_displacement` back.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param mask turned ellipse or ellipsoid
+ * @return the (cos, sin) coordinate in 2D, a `Rotation3D` view of the helper
+ *         vectors in 3D
+ * @pre `mask.helper_vectors_` holds the rotation: more than 1 vector in 2D,
+ *      more than 3 in 3D (asserted).
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline auto ellipsoid_rotation(const Mask<CoordT> &mask) {
   if constexpr (CoordT::D == 2) {
@@ -189,7 +382,27 @@ inline auto ellipsoid_rotation(const Mask<CoordT> &mask) {
   }
 }
 
-// Ellipses and ellipsoids
+/**
+ * @brief Node test of an ellipse or ellipsoid mask.
+ *
+ * After the bounding-disk prefilter, the displacement from the anchor is
+ * mapped into the frame of the axes (when the ellipse is turned, that is, when
+ * `helper_vectors_` holds more than the squared semi-axes) and tested against
+ * the squared semi-axes with `displacement_in_ellipsoid`.
+ *
+ * @tparam placed `true` for the mask placed at `a`, `false` for the mask left
+ *         in place (`a` unused)
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param a position of the driver node
+ * @param b position of the tested node
+ * @param mask ellipse or ellipsoid mask
+ * @return whether the node is in the mask, and its displacement from the
+ *         anchor
+ * @pre `mask.helper_vectors_` is not empty (asserted after the prefilter).
+ * @see ellipsoid_rotation
+ *
+ * @ingroup masks
+ */
 template <bool placed = true, Coordinate CoordT>
 inline OptDisp<CoordT> coord_in_ellipsoid_mask(const CoordT &a, const CoordT &b,
                                                const Mask<CoordT> &mask) {
@@ -206,15 +419,45 @@ inline OptDisp<CoordT> coord_in_ellipsoid_mask(const CoordT &a, const CoordT &b,
   return od;
 }
 
+/**
+ * @brief One-node form of `coord_in_ellipsoid_mask`, for a mask left in place.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param coord position of the tested node
+ * @param mask ellipse or ellipsoid mask
+ * @return whether the node is in the mask, and its displacement from the
+ *         anchor
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline OptDisp<CoordT> coord_in_ellipsoid_mask(const CoordT &coord,
                                                const Mask<CoordT> &mask) {
   return coord_in_ellipsoid_mask<false>(coord, coord, mask);
 }
 
-// Parallelotopes (parallelogram, parallelepiped): the cell spanned from the
-// corner anchor_ - helper_vectors_[0] (the sum of the half-edges) by the full
-// edges helper_vectors_[1] to [D]
+/**
+ * @brief Node test of a parallelotope mask (parallelogram, parallelepiped).
+ *
+ * After the bounding-disk prefilter, the exact test is the cell test
+ * (`algebraic_projection_comparison`) of the cell spanned from the corner
+ * `anchor_ - helper_vectors_[0]` (the sum of the half-edges) by the full edges
+ * `helper_vectors_[1]` to `[D]`, with the determinant and tolerance in
+ * `helper_scalars_`.
+ *
+ * @tparam placed `true` for the mask placed at `a`, `false` for the mask left
+ *         in place (`a` unused)
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param a position of the driver node
+ * @param b position of the tested node
+ * @param mask parallelotope mask
+ * @return whether the node is in the mask, and its displacement from the
+ *         anchor
+ * @pre `mask.helper_vectors_` holds more than `D` vectors and
+ *      `mask.helper_scalars_` more than 1 (asserted after the prefilter).
+ *
+ * @ingroup masks
+ */
 template <bool placed = true, Coordinate CoordT>
 inline OptDisp<CoordT> coord_in_parallelotope_mask(const CoordT &a,
                                                    const CoordT &b,
@@ -238,16 +481,46 @@ inline OptDisp<CoordT> coord_in_parallelotope_mask(const CoordT &a,
   return od;
 }
 
+/**
+ * @brief One-node form of `coord_in_parallelotope_mask`, for a mask left in
+ * place.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param coord position of the tested node
+ * @param mask parallelotope mask
+ * @return whether the node is in the mask, and its displacement from the
+ *         anchor
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline OptDisp<CoordT> coord_in_parallelotope_mask(const CoordT &coord,
                                                    const Mask<CoordT> &mask) {
   return coord_in_parallelotope_mask<false>(coord, coord, mask);
 }
 
-// Simplices (triangle, tetrahedron): defined relative to the anchor vertex by
-// the edges helper_vectors_[0] to [D - 1], while the bounding disk is centered
-// on the simplex: the prefilter uses the disk, the exact test and the
-// returned displacement use the anchor
+/**
+ * @brief Node test of a simplex mask (triangle, tetrahedron).
+ *
+ * The simplex is defined relative to the anchor vertex by the edges
+ * `helper_vectors_[0]` to `[D - 1]`, while the bounding disk is centered on the
+ * simplex: the prefilter uses the disk, the exact cell test
+ * (`algebraic_projection_comparison`, with the determinant and tolerance of
+ * `helper_scalars_`) and the returned displacement use the anchor.
+ *
+ * @tparam placed `true` for the mask placed at `a`, `false` for the mask left
+ *         in place (`a` unused)
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param a position of the driver node
+ * @param b position of the tested node
+ * @param mask simplex mask
+ * @return whether the node is in the mask, and its displacement from the
+ *         anchor
+ * @pre `mask.helper_vectors_` holds at least `D` vectors and
+ *      `mask.helper_scalars_` more than 1 (asserted after the prefilter).
+ *
+ * @ingroup masks
+ */
 template <bool placed = true, Coordinate CoordT>
 inline OptDisp<CoordT> coord_in_simplex_mask(const CoordT &a, const CoordT &b,
                                              const Mask<CoordT> &mask) {
@@ -272,15 +545,38 @@ inline OptDisp<CoordT> coord_in_simplex_mask(const CoordT &a, const CoordT &b,
   return od;
 }
 
+/**
+ * @brief One-node form of `coord_in_simplex_mask`, for a mask left in place.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param coord position of the tested node
+ * @param mask simplex mask
+ * @return whether the node is in the mask, and its displacement from the
+ *         anchor
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline OptDisp<CoordT> coord_in_simplex_mask(const CoordT &coord,
                                              const Mask<CoordT> &mask) {
   return coord_in_simplex_mask<false>(coord, coord, mask);
 }
 
-// Support point of the ellipse or ellipsoid centered at the origin: the
-// axis-aligned support in the frame of its axes, placed back with its
-// rotation when turned
+/**
+ * @brief Support point of the ellipse or ellipsoid centered at the origin.
+ *
+ * The axis-aligned support in the frame of its axes (`ellipsoid_support`),
+ * placed back with its rotation when the mask is turned.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param mask ellipse or ellipsoid mask
+ * @param direction direction to maximize the dot product along
+ * @return the support point, relative to the anchor
+ * @pre `mask.helper_vectors_` is not empty (asserted).
+ * @see convex_sets_intersect
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline CoordT ellipsoid_mask_support(const Mask<CoordT> &mask,
                                      const CoordT &direction) {
@@ -294,10 +590,22 @@ inline CoordT ellipsoid_mask_support(const Mask<CoordT> &mask,
       rotation);
 }
 
-// Support point of the parallelotope centered at the origin: the sum of its
-// half-edges (half of helper_vectors_[1] to [D]), each turned to the side of
-// direction, the corner farthest along it (the first half-edge orientation on
-// ties)
+/**
+ * @brief Support point of the parallelotope centered at the origin.
+ *
+ * The sum of its half-edges (half of `helper_vectors_[1]` to `[D]`), each
+ * turned to the side of `direction`: the corner farthest along it (the first
+ * half-edge orientation on ties).
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param mask parallelotope mask
+ * @param direction direction to maximize the dot product along
+ * @return the support point, relative to the anchor
+ * @pre `mask.helper_vectors_` holds more than `D` vectors (asserted).
+ * @see convex_sets_intersect
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline CoordT parallelotope_mask_support(const Mask<CoordT> &mask,
                                          const CoordT &direction) {
@@ -312,9 +620,23 @@ inline CoordT parallelotope_mask_support(const Mask<CoordT> &mask,
   return corner;
 }
 
-// Support point of the simplex: its farthest vertex, the end of an edge
-// helper_vectors_[0] to [D - 1] or the anchor (0) when no edge end lies
-// beyond it (the anchor wins ties, listed first as before)
+/**
+ * @brief Support point of the simplex.
+ *
+ * Its farthest vertex: the end of an edge `helper_vectors_[0]` to `[D - 1]`,
+ * or the anchor (the origin) when no edge end lies beyond it. The anchor wins
+ * ties: an edge end is returned only if its dot product with the direction is
+ * strictly positive.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param mask simplex mask
+ * @param direction direction to maximize the dot product along
+ * @return the support point, relative to the anchor
+ * @pre `mask.helper_vectors_` holds at least `D` vectors (asserted).
+ * @see convex_sets_intersect
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline CoordT simplex_mask_support(const Mask<CoordT> &mask,
                                    const CoordT &direction) {
@@ -324,10 +646,25 @@ inline CoordT simplex_mask_support(const Mask<CoordT> &mask,
   return 0. < vector_dot(edge_end, direction) ? edge_end : CoordT();
 }
 
-// Support point of the mask for GJK: its farthest point along direction, in
-// the frame of anchor_ (absolute for source/target masks, an offset from the
-// driver node for blueprints). Balls and shells have exact closed-form tile
-// tests and never reach GJK.
+/**
+ * @brief Support point of a convex mask for the intersection query: its
+ * farthest point along a direction.
+ *
+ * The support is the anchor plus the support of the shape, so it is in the
+ * frame of `anchor_` (absolute for source and target masks, an offset from the
+ * driver node for blueprints). Balls and shells have exact closed-form tile
+ * tests and never reach the query, so they have no support function.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param mask ellipse, ellipsoid, parallelotope or simplex mask
+ * @param direction direction to maximize the dot product along
+ * @return the support point
+ * @pre `mask.shape_` is one of those shapes (asserted; any other shape
+ *      returns the anchor).
+ * @see convex_sets_intersect
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline CoordT mask_support(const Mask<CoordT> &mask, const CoordT &direction) {
   switch (mask.shape_) {
@@ -349,8 +686,19 @@ inline CoordT mask_support(const Mask<CoordT> &mask, const CoordT &direction) {
   }
 }
 
-// Shared by the convex shapes: a mask holding every vertex of a tile holds
-// the tile
+/**
+ * @brief Overlap of a convex mask with a tile whose vertices all lie in it,
+ * shared by the convex shapes.
+ *
+ * A convex mask holding every vertex of a tile holds the tile, so the answer is
+ * always `FULL`; the arguments are unused.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @return `FULL`
+ * @see overlap_with_all_vertices_in_shell_mask
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline OVERLAP_LEVEL
 overlap_with_all_vertices_in_convex_mask(const Mask<CoordT> &,
@@ -358,24 +706,63 @@ overlap_with_all_vertices_in_convex_mask(const Mask<CoordT> &,
   return OVERLAP_LEVEL::FULL;
 }
 
-// A convex mask contains its anchor, so a tile holding the anchor meets the
-// mask (the cheap accept the tests below start with). A shell does not contain
-// its anchor (the center): it reaches this accept through the ball tests only
-// after its hole reject, which makes it valid there too.
+/**
+ * @brief Whether a tile holds the anchor of a source or target mask.
+ *
+ * A convex mask contains its anchor, so a tile holding the anchor meets the
+ * mask: the cheap accept that the tile tests below start with. For the
+ * closed-form ball tests it is required for correctness, because the
+ * perimeter or surface projection misses a small mask inside a large tile; for
+ * the intersection-query shapes it is only a fast path. A shell does not
+ * contain its anchor (the center): it reaches this accept through the ball
+ * tests only after its hole reject, which makes it valid there too.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param mask source or target mask
+ * @param tile tile to test
+ * @return whether `tile` holds `mask.anchor_`
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline bool anchor_in_tile(const Mask<CoordT> &mask, const Tile<CoordT> &tile) {
   return tile.coord_in_tile(mask.anchor_);
 }
 
-// Blueprint placed at the node coord
+/**
+ * @brief Whether a tile holds the anchor of a blueprint placed at a driver
+ * node.
+ *
+ * Blueprint overload of `anchor_in_tile`, with the same accept.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param mask blueprint
+ * @param coord position of the driver node
+ * @param tile tile to test
+ * @return whether `tile` holds `coord + mask.anchor_`
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline bool anchor_in_tile(const Mask<CoordT> &mask, const CoordT &coord,
                            const Tile<CoordT> &tile) {
   return tile.coord_in_tile(coord + mask.anchor_);
 }
 
-// Balls (circle, sphere), source/target masks: the tile surface point closest
-// to the center lies within the radius, widened by exact_filter_margin
+/**
+ * @brief Whether a ball mask (circle, sphere) meets a tile.
+ *
+ * Closed form: the tile's surface point closest to the center lies within the
+ * radius, widened by `exact_filter_margin`; before that, the anchor accept
+ * (`anchor_in_tile`).
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param mask ball mask, source or target
+ * @param tile tile to test
+ * @return whether the mask meets the tile
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline bool ball_mask_meets_tile(const Mask<CoordT> &mask,
                                  const Tile<CoordT> &tile) {
@@ -389,6 +776,24 @@ inline bool ball_mask_meets_tile(const Mask<CoordT> &mask,
       .first;
 }
 
+/**
+ * @brief Whether a convex mask other than a ball (ellipse, ellipsoid,
+ * parallelotope, simplex) meets a tile.
+ *
+ * After the anchor accept (`anchor_in_tile`), an exact intersection query
+ * (`convex_sets_intersect`) of the mask's support (`mask_support`) with the
+ * tile's support, with `exact_filter_margin` as its margin: it reports
+ * separated only when its distance bound exceeds the margin, and every
+ * uncertain outcome counts as an intersection.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param mask convex mask, source or target
+ * @param tile tile to test
+ * @return whether the mask meets the tile
+ * @see convex_sets_intersect
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline bool mask_support_meets_tile(const Mask<CoordT> &mask,
                                     const Tile<CoordT> &tile) {
@@ -402,8 +807,23 @@ inline bool mask_support_meets_tile(const Mask<CoordT> &mask,
       exact_filter_margin(mask.bounding_disk_, tile.c_radius_));
 }
 
-// Ball blueprint placed at the node coord: the tile point closest to the
-// center lies within the radius
+/**
+ * @brief Whether a ball blueprint (circle, sphere) placed at a driver node
+ * meets a tile.
+ *
+ * Closed form: after the anchor accept (`anchor_in_tile`), the tile's surface
+ * point closest to the center lies within the radius, widened by
+ * `exact_filter_margin` over the mask's bounding disk, the node and the tile's
+ * disk.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param mask ball blueprint
+ * @param coord position of the driver node
+ * @param tile tile to test
+ * @return whether the blueprint placed at `coord` meets the tile
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline bool coord_tile_in_ball_blueprint(const Mask<CoordT> &mask,
                                          const CoordT &coord,
@@ -422,8 +842,25 @@ inline bool coord_tile_in_ball_blueprint(const Mask<CoordT> &mask,
                   reach * reach);
 }
 
-// Ball blueprint, tile pairs: A' = A + center and B lie within the radius of
-// each other
+/**
+ * @brief Whether a ball blueprint (circle, sphere) holds a displacement of a
+ * tile pair.
+ *
+ * The translated driver tile `A' = A + center` and the pool tile `B` lie within
+ * the radius of each other (`tiles_within_range`), widened by
+ * `exact_filter_margin`. There is no anchor accept. Circle and sphere share
+ * the test; `tiles_within_range` measures the distance of the offset point to
+ * the Minkowski difference `B - A` in 2D and runs an exact intersection query
+ * in 3D.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param mask ball blueprint
+ * @param a driver tile
+ * @param b pool tile
+ * @return whether the blueprint holds a displacement `q - p` of the tiles
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline bool tile_pair_in_ball_blueprint(const Mask<CoordT> &mask,
                                         const Tile<CoordT> &a,
@@ -434,8 +871,26 @@ inline bool tile_pair_in_ball_blueprint(const Mask<CoordT> &mask,
   return tiles_within_range(a, b, mask.bounding_disk_.origin_, reach * reach);
 }
 
-// The disk test is cheaper than the query and exact for a circle, so other
-// shapes first reject tiles out of reach of the disk placed at the node
+/**
+ * @brief Whether a convex blueprint other than a ball placed at a driver node
+ * meets a tile.
+ *
+ * After the anchor accept (`anchor_in_tile`), the bounding disk placed at the
+ * node is tested against the tile's disk with `exact_filter_margin`: the disk
+ * test is cheaper than the query (and is the whole test for a ball), so other
+ * shapes first reject the tiles out of its reach. Then an exact intersection
+ * query (`convex_sets_intersect`) of the node-placed mask support with the
+ * tile support decides.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param mask convex blueprint
+ * @param coord position of the driver node
+ * @param tile tile to test
+ * @return whether the blueprint placed at `coord` meets the tile
+ * @see convex_sets_intersect
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline bool coord_tile_in_blueprint_support(const Mask<CoordT> &mask,
                                             const CoordT &coord,
@@ -462,8 +917,24 @@ inline bool coord_tile_in_blueprint_support(const Mask<CoordT> &mask,
       disk.origin_ - tile.c_radius_.origin_, margin);
 }
 
-// The blueprint meets the displacements B - A, whose support is
-// b.support(u) - a.support(-u)
+/**
+ * @brief Whether a convex blueprint other than a ball holds a displacement of
+ * a tile pair.
+ *
+ * An exact intersection query (`convex_sets_intersect`) of the mask's support
+ * with the displacements `B - A` of the tiles, whose support is
+ * `b.support(u) - a.support(-u)`, with `exact_filter_margin` as its margin.
+ * There is no anchor accept.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param mask convex blueprint
+ * @param a driver tile
+ * @param b pool tile
+ * @return whether the blueprint holds a displacement of the tiles
+ * @see convex_sets_intersect
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline bool tile_pair_in_blueprint_support(const Mask<CoordT> &mask,
                                            const Tile<CoordT> &a,
@@ -477,24 +948,43 @@ inline bool tile_pair_in_blueprint_support(const Mask<CoordT> &mask,
       exact_filter_margin(mask.bounding_disk_, a.c_radius_, b.c_radius_));
 }
 
-// Shell tile tests. The shell is not convex and its anchor (the center) is not
-// in it, so it has none of the convex shortcuts. A tile (or, for blueprint
-// pairs, the displacement set B - A - anchor) is convex and connected: it
-// meets the closed shell iff it is not inside the open inner ball and meets
-// the outer ball (it then holds points at distance <= r_out and >= r_in, hence
-// one in between). It is inside the inner ball iff its farthest vertex is, so
-// that reject is exact; it applies only below r_in - margin, which keeps it
-// sound. After it, the outer ball decides through the ball tests. Those start
-// with the anchor (here the center) in the tile, which the surface distance
-// would miss and which, after the reject, means the tile meets the shell.
-
-// Whether a convex set is inside the inner ball by more than margin: its
-// farthest point from the center, a vertex, lies below r_in - margin (the
-// loop over the vertices in farthest_distance2 gives its squared distance).
-// Two bounds decide most sets without the loop: point_distance2, the squared
-// distance of one vertex (the loop's first term, so the same verdict), keeps
-// sets reaching past the hole; farthest_bound, at least the farthest
-// distance, rejects sets well inside it.
+/**
+ * @brief Whether a convex set lies inside the inner ball of a shell by more
+ * than a margin: the exact hole reject of the shell tile tests.
+ *
+ * The shell is not convex and its anchor (the center) is not in it, so it has
+ * none of the convex shortcuts. A tile (or, for blueprint pairs, the
+ * displacement set `B - A - anchor`) is convex and connected: it meets the
+ * closed shell iff it is not inside the open inner ball and meets the outer
+ * ball (it then holds points at a distance of at most `r_out` and at least
+ * `r_in`, hence one in between). A convex set is inside the inner ball iff its
+ * farthest point from the center does, and that point is a vertex, so the
+ * reject is exact. It applies only below `reach = r_in - margin`, which keeps
+ * it sound: with `r_in <= margin` it never fires. After it, the outer ball
+ * decides through the ball tests.
+ *
+ * The farthest distance is the loop over the vertices that
+ * `farthest_distance2` runs (`max_distance2`, or `max_difference_norm2` for
+ * tile pairs). Two cheap terms decide most sets without the loop:
+ * `point_distance2`, the squared distance of one vertex (the loop's first
+ * term, so with the same verdict), keeps the sets that reach past the hole; and
+ * `farthest_bound`, at least the farthest distance, rejects the sets well
+ * inside it.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @tparam FarthestDistance2 callable returning the squared farthest distance
+ *         from the center
+ * @param mask shell mask
+ * @param point_distance2 squared distance of one vertex of the set from the
+ *        center
+ * @param farthest_bound upper bound of the farthest distance from the center
+ * @param farthest_distance2 callable computing the squared farthest distance
+ * @param margin absolute margin, `exact_filter_margin` of the test
+ * @return whether the set is inside the inner ball by more than `margin`
+ * @pre `mask.helper_scalars_` holds more than 1 scalar (asserted).
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT, typename FarthestDistance2>
 inline bool inside_shell_hole(const Mask<CoordT> &mask,
                               const space_t point_distance2,
@@ -509,18 +999,45 @@ inline bool inside_shell_hole(const Mask<CoordT> &mask,
   return farthest_bound < reach || farthest_distance2() < reach * reach;
 }
 
-// A bound on the farthest distance of a tile's points from point: the
-// distance of its circumscribed center plus its circumscribed radius
+/**
+ * @brief Upper bound on the farthest distance of a tile's points from a point.
+ *
+ * The distance of the tile's circumscribed center plus its circumscribed
+ * radius.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param tile tile
+ * @param point the point
+ * @return the bound
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline space_t farthest_bound(const Tile<CoordT> &tile, const CoordT &point) {
   return std::sqrt(distance2(tile.c_radius_.origin_, point)) +
          tile.c_radius_.radius_;
 }
 
-// FULL only if the tile also misses the open inner ball (by more than the
-// margin): its point closest to the center lies at r_in or beyond. With
-// r_in = 0 that ball is empty and the shell is the closed ball, which is
-// convex.
+/**
+ * @brief Overlap of a shell mask with a tile whose vertices all lie in it.
+ *
+ * Holding every vertex does not mean holding the tile, because the tile can
+ * still reach into the hole. The answer is `FULL` only if the tile also misses
+ * the open inner ball by more than `exact_filter_margin`: the shell's center is
+ * not in the tile, and the tile's point closest to the shell's center is at
+ * least `r_in` plus the margin away (compared with `leq_test`). Otherwise it
+ * is `PARTIAL`. With `r_in = 0` the hole is empty and the shell is the closed
+ * ball, which is convex, so the answer is `FULL`.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param mask shell mask, source or target
+ * @param tile tile with every vertex in the mask
+ * @return `FULL` or `PARTIAL`
+ * @pre `mask.helper_scalars_` holds more than 1 scalar (asserted).
+ * @see overlap_with_all_vertices_in_convex_mask
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline OVERLAP_LEVEL
 overlap_with_all_vertices_in_shell_mask(const Mask<CoordT> &mask,
@@ -542,6 +1059,27 @@ overlap_with_all_vertices_in_shell_mask(const Mask<CoordT> &mask,
              : OVERLAP_LEVEL::PARTIAL;
 }
 
+/**
+ * @brief Whether a shell mask meets a tile.
+ *
+ * The hole reject (`inside_shell_hole`, over the tile's vertices) comes first;
+ * after it, the ball test (`ball_mask_meets_tile`) decides the outer ball
+ * exactly. Its anchor accept, here the center in the tile, is valid only after
+ * the reject: a tile that holds the center and is not inside the hole holds
+ * points at distance 0 and at least `r_in - margin`, so it holds a point of
+ * the shell up to the margin.
+ * The accept is required, not just a fast path, because the surface projection
+ * measures the distance to the closest perimeter point and misses a small shell
+ * inside a large tile.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param mask shell mask, source or target
+ * @param tile tile to test
+ * @return whether the mask meets the tile
+ * @pre `tile.vertices_` is not empty (asserted).
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline bool shell_mask_meets_tile(const Mask<CoordT> &mask,
                                   const Tile<CoordT> &tile) {
@@ -558,7 +1096,21 @@ inline bool shell_mask_meets_tile(const Mask<CoordT> &mask,
   return ball_mask_meets_tile(mask, tile);
 }
 
-// Blueprint placed at the node coord
+/**
+ * @brief Whether a shell blueprint placed at a driver node meets a tile.
+ *
+ * As `shell_mask_meets_tile`: the hole reject around the center
+ * `coord + bounding_disk_.origin_`, then `coord_tile_in_ball_blueprint`.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param mask shell blueprint
+ * @param coord position of the driver node
+ * @param tile tile to test
+ * @return whether the blueprint placed at `coord` meets the tile
+ * @pre `tile.vertices_` is not empty (asserted).
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline bool coord_tile_in_shell_blueprint(const Mask<CoordT> &mask,
                                           const CoordT &coord,
@@ -578,9 +1130,25 @@ inline bool coord_tile_in_shell_blueprint(const Mask<CoordT> &mask,
   return coord_tile_in_ball_blueprint(mask, coord, tile);
 }
 
-// Blueprint tile pairs: the displacements B - A - anchor. Every displacement
-// lies within the sum of the two circumscribed radii of the difference of the
-// centers.
+/**
+ * @brief Whether a shell blueprint holds a displacement of a tile pair.
+ *
+ * Every displacement `B - A - anchor` lies within
+ * `|c_B - c_A - anchor| + r_A + r_B` of the origin, where `c_A` and `c_B` are
+ * the circumscribed centers and `r_A` and `r_B` the circumscribed radii of the
+ * tiles; this is the `farthest_bound` of the hole reject. The hole reject
+ * (`inside_shell_hole`) works over all vertex pairs `b_i - a_j - anchor`
+ * (`max_difference_norm2`); then `tile_pair_in_ball_blueprint` decides.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param mask shell blueprint
+ * @param a driver tile
+ * @param b pool tile
+ * @return whether the blueprint holds a displacement of the tiles
+ * @pre Both tiles have vertices (asserted).
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline bool tile_pair_in_shell_blueprint(const Mask<CoordT> &mask,
                                          const Tile<CoordT> &a,
@@ -604,17 +1172,33 @@ inline bool tile_pair_in_shell_blueprint(const Mask<CoordT> &mask,
   return tile_pair_in_ball_blueprint(mask, a, b);
 }
 
-// A ball (circle, sphere) is its bounding disk. Take an image of the pair in
-// the disk that is k >= 2 periods away along an axis (period P, grid spanning P
-// + stagger): its displacement d projects beyond P - stagger. If the center c
-// projects within P / 2 - stagger, then (d - c) projects beyond P / 2, so d -
-// period is in the disk too, and it is shorter (d projects beyond P / 2 as
-// well). Stepping down reaches a tested image (k = +1), which edge wrap then
-// takes as the closest; likewise for k <= -2. Such a centered circle loses no
-// pair at any radius; the radius is still capped below two periods, which
-// covers the centered circles that the offset rows of hexagon grids push past P
-// - stagger. Both limits are lowered by EXACT_FILTER_REL_TOL times the period,
-// like the bounding disk's.
+/**
+ * @brief Whether the -1, 0, +1 period images along an axis hold the closest
+ * image of every pair that a ball blueprint (circle, sphere) holds.
+ *
+ * A ball is its bounding disk, so it passes by the bounding-disk rule
+ * (`bounding_disk_within_wrap`), and also by a rule of its own. Take an image
+ * of a pair in the disk that is `k >= 2` periods away along an axis (period
+ * `P`, grid spanning `P + stagger`): its displacement `d` projects beyond
+ * `P - stagger`. If the center `c` projects within `P / 2 - stagger`, then
+ * `d - c` projects beyond `P / 2`, so `d - period` is in the disk too, and it
+ * is shorter (`d` projects beyond `P / 2` as well). Stepping down reaches a
+ * tested image (`k = +1`), which edge wrap then takes as the closest; likewise
+ * for `k <= -2`. Such a centered ball loses no pair at any radius; the radius
+ * is still capped below two periods, which covers the centered circles that the
+ * offset rows of hexagon grids push past `P - stagger`. Both limits are lowered
+ * by `EXACT_FILTER_REL_TOL` times the period, like the bounding disk's.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param blueprint ball blueprint
+ * @param period period vector of the axis
+ * @param stagger extent of the grid beyond one period along the axis
+ * @return whether no pair of the blueprint needs an image of two or more
+ *         periods along the axis
+ * @see blueprint_within_wrap
+ *
+ * @ingroup masks
+ */
 template <Coordinate CoordT>
 inline bool ball_blueprint_within_wrap(const Mask<CoordT> &blueprint,
                                        const CoordT &period,

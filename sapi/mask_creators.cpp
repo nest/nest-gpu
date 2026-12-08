@@ -26,9 +26,39 @@
 #include "mask3d_geometry.h"
 #include "type_erasure_helpers.h"
 
+/**
+ * @file mask_creators.cpp
+ * @brief The mask creator of one shape and the registries of the 2D and 3D
+ * mask shapes.
+ *
+ * `MaskCreator` is one class for every shape, parameterized by the shape, and
+ * the `initialize_mk_registry` functions declared in `mask_creators.h` register
+ * it once per shape of the dimension under the shape's name. The terms of masks
+ * are defined in `mask.h`.
+ *
+ * @ingroup masks
+ */
+
 namespace sapi {
+/**
+ * @brief Creator of the masks of one shape.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @tparam shape mask shape of the dimension of `CoordT`
+ * @ingroup masks
+ */
 template <Coordinate CoordT, MASK_SHAPE shape>
 struct MaskCreator final : public StateLessCreator<Mask<CoordT>> {
+  /**
+   * @brief Creates a mask of `shape`.
+   *
+   * @param origin origin of the mask, empty for a blueprint
+   * @param params shape parameters
+   * @param offset offset of the anchor from the origin
+   * @return the mask (`construct_mask`)
+   * @throws std::invalid_argument if the origin, parameters or offset are
+   * invalid for the shape
+   */
   Mask<CoordT> create(const std::vector<space_t> &origin,
                       const std::vector<space_t> &params,
                       const std::vector<space_t> &offset) const override {
