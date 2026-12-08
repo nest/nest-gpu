@@ -37,6 +37,11 @@ gaussian, min, max, lower_bound, upper_bound and inverse append the unary
 function of the same name; their parameters reach the library unchanged and are
 validated there. Constants are not folded: the library does every operation.
 
+compute_spatial_connections accepts a functor or a real number (a constant)
+under the keys "p", "weight" and "delay"; expand_connection_params replaces
+them with the raw keys prob_*, weight_* and delay_*, which can still be given
+directly (but not together with the wrapper key of the same quantity).
+
 min and max shadow the builtins, so they are not exported by
 "from nestgpu.spatial import *"; use spatial.min and spatial.max.
 
@@ -59,7 +64,14 @@ __all__ = [
     "lower_bound",
     "upper_bound",
     "inverse",
+    "expand_connection_params",
 ]
+
+# Wrapper keys of the connection parameters and the prefix of their raw keys
+_FUNCTOR_KEYS = {"p": "prob", "weight": "weight", "delay": "delay"}
+
+# Suffixes of the raw keys of one functor
+_RAW_SUFFIXES = ("_df_name", "_df_params", "_ufs_names", "_ufs_params")
 
 # Precedence of the text of a functor, to parenthesize its repr: a function
 # call or a placeholder binds tightest, then products, then sums
@@ -251,12 +263,16 @@ class Functor:
         return Functor(_ABSOLUTE_DF[self._df_name])
 
 
-def _functor(x: typing.Any) -> Functor:
+def _functor(x: typing.Any, name: str = "x") -> Functor:
     """Returns x as a functor: a functor unchanged, a real number as a constant.
-    Raises TypeError otherwise."""
+    Raises TypeError otherwise, naming x as name."""
     if isinstance(x, Functor):
         return x
-    value = _real(x, "x")
+    if isinstance(x, bool) or not isinstance(x, numbers.Real):
+        raise TypeError(
+            f"{name} must be a spatial functor or a real number, not {type(x).__name__}"
+        )
+    value = _real(x, name)
     return Functor("constant", (value,), text=repr(value))
 
 
@@ -366,3 +382,31 @@ def upper_bound(x: typing.Any, threshold: typing.Any, value: typing.Any) -> Func
 def inverse(x: typing.Any) -> Functor:
     """1 / x; infinity with the sign of x if x is almost zero."""
     return _call(x, "inverse", (), "")
+
+
+def expand_connection_params(conn_params: dict) -> dict:
+    """Returns a copy of conn_params with the wrapper keys "p", "weight" and
+    "delay" replaced by the raw keys of their functors (prefixes "prob",
+    "weight" and "delay"). Each wrapper value is a Functor or a real number,
+    which becomes a constant. Other keys are copied unchanged, and conn_params
+    itself is not modified.
+
+    Raises ValueError if a wrapper key is given together with a raw key of the
+    same functor, and TypeError if a wrapper value is neither a Functor nor a
+    real number. Both are raised before any library call, from the arguments
+    alone, so every rank raises the same error."""
+    expanded = dict(conn_params)
+    for key, prefix in _FUNCTOR_KEYS.items():
+        if key not in expanded:
+            continue
+        raw_keys = [
+            prefix + suffix for suffix in _RAW_SUFFIXES if prefix + suffix in expanded
+        ]
+        if raw_keys:
+            raise ValueError(
+                f'"{key}" and {", ".join(raw_keys)} both set the {prefix} '
+                "functor; give either the expression or the raw keys"
+            )
+        value = expanded.pop(key)
+        expanded.update(_functor(value, f'"{key}"').to_params(prefix))
+    return expanded

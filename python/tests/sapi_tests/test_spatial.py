@@ -19,7 +19,7 @@ import sys
 from traceback import print_exc
 
 import nestgpu
-from nestgpu import spatial
+from nestgpu import ll_sapi, spatial
 
 # Registry names from the library, which the converted names must match
 PARAMS = nestgpu.get_parameter_names()
@@ -428,6 +428,130 @@ def test_exports():
     assert "min" not in namespace and "max" not in namespace
     for name in spatial.__all__:
         assert hasattr(spatial, name), name
+
+
+def test_expand_request_example():
+    conn_params = {
+        "edge_wrap": False,
+        "rule": "pairwise_poisson",
+        "p": spatial.exp(x=spatial.distance + 1, beta=-2) * 2,
+        "weight": 4 / (1 + spatial.displacement.x * 10),
+        "delay": spatial.gaussian(x=10, mean=4, std=5),
+    }
+    original = dict(conn_params)
+    assert spatial.expand_connection_params(conn_params) == {
+        "edge_wrap": False,
+        "rule": "pairwise_poisson",
+        "prob_df_name": "distance",
+        "prob_df_params": [],
+        "prob_ufs_names": ["offset", "exponential", "factor"],
+        "prob_ufs_params": [[1], [-2], [2]],
+        "weight_df_name": "displacement_x",
+        "weight_df_params": [],
+        "weight_ufs_names": ["factor", "offset", "inverse", "factor"],
+        "weight_ufs_params": [[10], [1], [], [4]],
+        "delay_df_name": "constant",
+        "delay_df_params": [10],
+        "delay_ufs_names": ["gaussian"],
+        "delay_ufs_params": [[4, 5]],
+    }
+    # The caller's dict is not modified
+    assert conn_params == original
+
+
+def test_expand_numbers_and_partial_keys():
+    assert spatial.expand_connection_params(
+        {"weight": 2.5, "rule": "fixed_indegree"}
+    ) == {
+        "rule": "fixed_indegree",
+        "weight_df_name": "constant",
+        "weight_df_params": [2.5],
+        "weight_ufs_names": [],
+        "weight_ufs_params": [],
+    }
+    assert spatial.expand_connection_params({"delay": spatial.distance}) == {
+        "delay_df_name": "distance",
+        "delay_df_params": [],
+        "delay_ufs_names": [],
+        "delay_ufs_params": [],
+    }
+
+
+def test_expand_raw_keys_pass_through():
+    raw = {
+        "rule": "pairwise_bernoulli",
+        "prob_df_name": "constant",
+        "prob_df_params": [0.5],
+        "weight_df_name": "distance",
+        "weight_ufs_names": ["factor"],
+        "weight_ufs_params": [[2]],
+    }
+    assert spatial.expand_connection_params(raw) == raw
+    # A wrapper key for one quantity mixes with raw keys of another
+    mixed = dict(raw, delay=spatial.distance + 1)
+    expanded = spatial.expand_connection_params(mixed)
+    assert expanded["prob_df_params"] == [0.5]
+    assert expanded["delay_ufs_names"] == ["offset"]
+    assert "delay" not in expanded
+
+
+def test_expand_conflicts_and_bad_values_raise():
+    d = spatial.distance
+    for key, raw_key in (
+        ("p", "prob_df_name"),
+        ("p", "prob_ufs_params"),
+        ("weight", "weight_df_params"),
+        ("delay", "delay_ufs_names"),
+    ):
+        assert_raises(
+            ValueError, spatial.expand_connection_params, {key: d, raw_key: []}
+        )
+    for value in (True, "distance", None, [1], {"df": "distance"}):
+        assert_raises(TypeError, spatial.expand_connection_params, {"weight": value})
+
+
+def test_expanded_params_fill_the_library_struct():
+    # The library's converter accepts the expanded keys and stores the chains
+    conn_params = {
+        "rule": "pairwise_bernoulli",
+        "p": spatial.exp(spatial.distance + 1, beta=2) * 0.5,
+        "weight": 4 / (1 + spatial.displacement.x * 10),
+        "delay": 1.5,
+    }
+    expanded = spatial.expand_connection_params(conn_params)
+    cps = ll_sapi.CPStruct()
+    cps.from_dict(expanded, PARAMS)
+    stored = cps.to_dict()
+    for key, value in expanded.items():
+        stored_value = stored[key]
+        if isinstance(value, list):
+            stored_value = [
+                list(item) if isinstance(item, (list, tuple)) else item
+                for item in stored_value
+            ]
+        assert stored_value == value, (key, stored_value, value)
+
+
+def test_compute_spatial_connections_expands_before_the_library_call():
+    # Errors of the expansion are raised before any node sequence or library
+    # state is used, so no population is needed
+    d = spatial.distance
+    assert_raises(
+        ValueError,
+        nestgpu.compute_spatial_connections,
+        None,
+        None,
+        {},
+        {"rule": "pairwise_bernoulli", "p": d, "prob_df_name": "distance"},
+    )
+    assert_raises(
+        TypeError,
+        nestgpu.compute_spatial_connections,
+        None,
+        None,
+        {},
+        {"rule": "pairwise_bernoulli", "weight": True},
+    )
 
 
 def main():

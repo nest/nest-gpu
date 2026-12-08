@@ -13,6 +13,7 @@ import warnings
 from functools import cache, partial, wraps
 
 from . import ll_sapi
+from . import spatial_functors as spatial
 
 print("\n              -- NEST GPU --\n")
 print("  Copyright (C) 2021 The NEST Initiative\n")
@@ -4212,7 +4213,9 @@ def _read_result(ret: typing.Any, convert: typing.Callable) -> typing.Any:
 @_spatial_call
 def get_parameter_names() -> typing.Dict[str, typing.List[str]]:
     """The names the library accepts, by registry or parameter group (e.g.
-    "random_generators"), as lists of strings"""
+    "random_generators"), as lists of strings. The "unary_functions" and
+    "displacement_functions" are also reachable as nestgpu.spatial
+    expressions."""
     return _read_result(
         _nestgpu.get_parameter_names(), ll_sapi.parameter_name_pair_array_to_dict
     )
@@ -4609,12 +4612,17 @@ def compute_spatial_connections(
     same arguments; the ranks exchange the connections they compute.
 
     mask_params and conn_params hold the mask and the connection rule (see
-    get_parameter_names()). synspec_params accepts only "receptor" and
-    "synapse_group" (an int or a SynGroup); it sets the global SynSpec after
-    mask_params and conn_params were validated. Returns the connection index
+    get_parameter_names()). In conn_params the probability, weight and delay
+    are given either as nestgpu.spatial expressions (or real numbers) under
+    "p", "weight" and "delay", or as the raw keys prob_*, weight_* and delay_*
+    (see spatial.expand_connection_params); not both for the same quantity.
+    synspec_params accepts only "receptor" and "synapse_group" (an int or a
+    SynGroup); it sets the global SynSpec after mask_params and conn_params
+    were validated. Returns the connection index
     for get_/view_spatial_connections, get_/view_connection_counts and
     clear_spatial_connections. Raises ValueError for invalid arguments and
-    for library errors."""
+    for library errors, and TypeError for a "p", "weight" or "delay" value that
+    is neither a spatial expression nor a real number."""
     synspec_params = synspec_params or {}
     if any(param_name not in _SYNSPEC_KEYS for param_name in synspec_params):
         raise ValueError(
@@ -4624,7 +4632,7 @@ def compute_spatial_connections(
     mps = ll_sapi.MPStruct()
     mps.from_dict(mask_params, _parameter_names())
     cps = ll_sapi.CPStruct()
-    cps.from_dict(conn_params, _parameter_names())
+    cps.from_dict(spatial.expand_connection_params(conn_params), _parameter_names())
     for param_name, val in synspec_params.items():
         if (param_name == "synapse_group") and isinstance(val, SynGroup):
             val = val.i_syn_group

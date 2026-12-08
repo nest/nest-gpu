@@ -10,11 +10,14 @@ LOG = logging.getLogger(__name__)
 
 # Nodes per process for a single process run, scaled by the number of processes
 NODES_PER_PROCESS = 40
+# Nodes per process of the population that compares the connection key formats
+EQUIVALENCE_NODES_PER_PROCESS = 60
 
 import numpy as np
 from mpi4py import MPI
 
 import nestgpu
+from nestgpu import spatial
 
 parser = ArgumentParser()
 parser.add_argument(
@@ -221,6 +224,81 @@ def check_errors(sp_ns, center: typing.List[float], ball_name: str) -> None:
     nestgpu.free_view_gc()
 
 
+def connection_multiset(conn_index: int) -> typing.List[typing.List[tuple]]:
+    """The connections of conn_index that involve the local rank, independent of
+    their order: per direction (incoming, outgoing), the sorted (rank, source,
+    target, weight, delay) tuples"""
+    return [
+        sorted(
+            (rank, *connection)
+            for rank, blocks in direction.items()
+            for sources, targets, weights, delays in blocks
+            for connection in zip(sources, targets, weights, delays)
+        )
+        for direction in nestgpu.get_spatial_connections(conn_index)
+    ]
+
+
+def check_raw_key_equivalence(
+    ball_name: str, ball_radius: float, num_processes: int
+) -> None:
+    """Connections given by spatial expressions equal those given by the
+    equivalent raw keys. A separate population is connected twice with p = 1,
+    so no random draw decides a pair, and the GPU check of the main population
+    does not see these connections."""
+    eq_ns = nestgpu.generate_nodes_in_grid(
+        "iaf_psc_exp",
+        EQUIVALENCE_NODES_PER_PROCESS * num_processes,
+        grid_distribution_mode="balanced",
+    )
+    mask_params = {
+        "mask_blueprint_name": ball_name,
+        "mask_blueprint_params": (ball_radius,),
+    }
+    common = {
+        "edge_wrap": True,
+        "only_neighborhood": False,
+        "allow_self_connections": False,
+        "allow_multiplicity": False,
+        "partition_connections": True,
+        "rule": "pairwise_bernoulli",
+    }
+    expression_index = nestgpu.compute_spatial_connections(
+        eq_ns,
+        eq_ns,
+        mask_params,
+        dict(
+            common,
+            p=1,
+            weight=spatial.exp(spatial.distance, beta=0.5) * 3 + 1,
+            delay=1 + 2 * spatial.distance_x,
+        ),
+    )
+    raw_index = nestgpu.compute_spatial_connections(
+        eq_ns,
+        eq_ns,
+        mask_params,
+        dict(
+            common,
+            prob_df_name="constant",
+            prob_df_params=[1],
+            weight_df_name="distance",
+            weight_df_params=[],
+            weight_ufs_names=["exponential", "factor", "offset"],
+            weight_ufs_params=[[0.5], [3], [1]],
+            delay_df_name="distance_x",
+            delay_df_params=[],
+            delay_ufs_names=["factor", "offset"],
+            delay_ufs_params=[[2], [1]],
+        ),
+    )
+    expression_connections = connection_multiset(expression_index)
+    assert expression_connections == connection_multiset(raw_index)
+    # The comparison must not pass without comparing anything
+    local_count = sum(len(direction) for direction in expression_connections)
+    assert 0 < MPI.COMM_WORLD.allreduce(local_count), "no connections to compare"
+
+
 # The tile type and vertex count per tile of each --centered shape and
 # dimension
 CENTERED_TILES = {
@@ -332,13 +410,9 @@ def main() -> None:
             "allow_multiplicity": False,
             "partition_connections": True,
             "rule": "pairwise_bernoulli",
-            "weight_df_name": "constant",
-            "weight_df_params": [42],
-            "delay_df_name": "distance",
-            "delay_ufs_names": ["offset"],
-            "delay_ufs_params": [[42]],
-            "prob_df_name": "constant",
-            "prob_df_params": [0.2],
+            "p": 0.2,
+            "weight": 42,
+            "delay": spatial.distance + 42,
         },
     )
 
@@ -360,13 +434,14 @@ def main() -> None:
             "allow_multiplicity": False,
             "partition_connections": True,
             "rule": "pairwise_bernoulli",
-            "weight_df_name": "constant",
-            "weight_df_params": [43],
-            "delay_df_name": "distance",
-            "prob_df_name": "constant",
-            "prob_df_params": [0.2],
+            "p": 0.2,
+            "weight": 43,
+            "delay": spatial.distance,
         },
     )
+
+    LOG.info("RANK %i: checking the raw connection keys", local_rank)
+    check_raw_key_equivalence(ball_name, ball_radius, num_processes)
 
     LOG.info("RANK %i: checking views and errors", local_rank)
     check_views(sp_ns, conn_index)
