@@ -633,42 +633,6 @@ inline bool tile_pair_in_blueprint(const Mask<CoordT> &mask,
 }
 
 /**
- * @brief Whether a blueprint's bounding disk reaches too little along an axis
- * for any pair to need an image shifted by two or more periods.
- *
- * Edge wrap tests the images of a pool tile shifted by -1, 0 or +1 periods
- * along each axis (see `grid_containers.h` for the edge wrap terms). Along an
- * axis with period vector `period` (length `P`), over which the grid spans
- * `P + stagger` (`stagger > 0` where rows are offset, as in hexagon grids),
- * driver-to-pool offsets project into `(-(P + stagger), P + stagger)`, so only
- * displacements projecting beyond `P - stagger` can need a shift of two or more
- * periods. A blueprint whose bounding disk projects within
- * `(-(P - stagger), P - stagger)` holds none of them, whatever its shape. The
- * limit is lowered by `EXACT_FILTER_REL_TOL` times the period, so the rounding
- * of the node tests and of the node coordinates cannot accept an image beyond
- * it.
- *
- * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
- * @param blueprint blueprint whose `bounding_disk_` is tested
- * @param period period vector of the axis
- * @param stagger extent of the grid beyond one period along the axis
- * @return whether the disk's projection on the axis stays within the limit
- * @see blueprint_within_wrap
- *
- * @ingroup masks
- */
-template <Coordinate CoordT>
-inline bool bounding_disk_within_wrap(const Mask<CoordT> &blueprint,
-                                      const CoordT &period,
-                                      const space_t stagger) {
-  const space_t length = std::sqrt(vector_norm2(period));
-  return std::isless(
-      std::fabs(vector_dot(blueprint.bounding_disk_.origin_, period)) / length +
-          blueprint.bounding_disk_.radius_,
-      length * (1 - EXACT_FILTER_REL_TOL) - stagger);
-}
-
-/**
  * @brief Whether the -1, 0, +1 period images along an axis hold the closest
  * image of every pair that a blueprint holds.
  *

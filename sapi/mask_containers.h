@@ -43,12 +43,12 @@
  * and the node tests are defined in `mask.h`; tile index and leaf index in
  * `tile_geometry.h`.
  *
- * The `*Info` structs other than `LeafPairInfo` are not copyable
- * (`DistributedPairInfo` is not move-assignable either). Their `operator==`
- * compare the generated data and ignore the bookkeeping members. The
- * comparisons are not meant for use in the library: they were designed for
- * testing (`mask_tile_processing_test` compares sequential with parallel tile
- * filtering, and the nodes one rank sends with those its partner receives).
+ * The `*Info` structs are not copyable (`DistributedPairInfo` is not
+ * move-assignable either). Their `operator==` compare the generated data and
+ * ignore the bookkeeping members. The comparisons are not meant for use in the
+ * library: they were designed for testing (`mask_tile_processing_test`
+ * compares sequential with parallel tile filtering, and the nodes one rank
+ * sends with those its partner receives).
  *
  * @ingroup masks
  */
@@ -77,36 +77,6 @@ namespace sapi {
 template <Coordinate CoordT>
 using RemoteIndexedCoordCache =
     std::forward_list<std::vector<std::pair<nodeidx_t, CoordT>>>;
-
-/**
- * @brief A pair of a source and a target leaf, with the edge-wrap image of the
- * pair.
- *
- * @note Nothing in the library or in the tests uses this struct at present.
- *
- * @ingroup masks
- */
-struct LeafPairInfo {
-  tileidx_t source_index_; /**< Leaf index of the source leaf. */
-  tileidx_t target_index_; /**< Leaf index of the target leaf. */
-  shift_t image_index_;    /**< Edge-wrap image index of the pair. */
-};
-
-/**
- * @brief Builds a `LeafPairInfo`.
- *
- * @param source leaf index of the source leaf
- * @param target leaf index of the target leaf
- * @param image edge-wrap image index of the pair
- * @return the filled struct
- * @ingroup masks
- */
-inline LeafPairInfo construct_leaf_pair_info(const tileidx_t source,
-                                             const tileidx_t target,
-                                             const shift_t image) {
-  return {
-      .source_index_ = source, .target_index_ = target, .image_index_ = image};
-}
 
 /**
  * @brief The leaf pairs of a local tile and a remote tile that the blueprint

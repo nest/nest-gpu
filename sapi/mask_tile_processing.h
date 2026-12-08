@@ -511,8 +511,7 @@ void tile_pair_overlap(TilePairInfo<CoordT> &tpi,
  * appended as views, in index order, if their coordinate is in the mask (all
  * of them if `ignore_mask`). A node population is found in a leaf only by this
  * intersection of index ranges, and node indexes are unique per rank across
- * the populations of a grid, so at most one vector matches (asserted; in a
- * build with `NDEBUG` the search stops at the first match).
+ * the populations of a grid, so at most one vector matches (asserted).
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @tparam ignore_mask `true` to take every node of the sequence without
@@ -570,10 +569,6 @@ void check_insert_node_coord_pairs(
           node_coord_pairs.emplace_back(coord_it + index);
       }
     }
-
-#ifdef NDEBUG
-    break;
-#endif
   }
 
   assert(sequences_found <= 1);

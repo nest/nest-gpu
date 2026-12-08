@@ -26,8 +26,8 @@
 /**
  * @file mask_query_geometry.h
  * @brief Dimension-agnostic mask queries: the initializers of the balls and
- * shells, the node tests, the support points and the tile tests, shared by
- * both dimensions.
+ * shells, the node tests, the support points, the tile tests and the edge
+ * wrap reach tests of the blueprint, shared by both dimensions.
  *
  * The per-shape dispatch of both dimensions (`mask_geometry.h`) calls these
  * templates, which depend on the dimension only through single expressions
@@ -93,6 +93,11 @@
  * tile tests of `mask.h` assume neither convexity nor an anchor in the mask. A
  * test on a tile pair works on the displacement set `B - A`, with `A`
  * the driver tile and `B` the pool tile, which is convex and connected.
+ *
+ * The edge wrap reach tests (`bounding_disk_within_wrap` for every shape,
+ * `ball_blueprint_within_wrap` for balls) decide whether the -1, 0, +1 period
+ * images suffice for a blueprint; `blueprint_within_wrap` (`mask_geometry.h`)
+ * dispatches to them per shape.
  *
  * @ingroup masks
  */
@@ -1170,6 +1175,42 @@ inline bool tile_pair_in_shell_blueprint(const Mask<CoordT> &mask,
     return false;
 
   return tile_pair_in_ball_blueprint(mask, a, b);
+}
+
+/**
+ * @brief Whether a blueprint's bounding disk reaches too little along an axis
+ * for any pair to need an image shifted by two or more periods.
+ *
+ * Edge wrap tests the images of a pool tile shifted by -1, 0 or +1 periods
+ * along each axis (see `grid_containers.h` for the edge wrap terms). Along an
+ * axis with period vector `period` (length `P`), over which the grid spans
+ * `P + stagger` (`stagger > 0` where rows are offset, as in hexagon grids),
+ * driver-to-pool offsets project into `(-(P + stagger), P + stagger)`, so only
+ * displacements projecting beyond `P - stagger` can need a shift of two or more
+ * periods. A blueprint whose bounding disk projects within
+ * `(-(P - stagger), P - stagger)` holds none of them, whatever its shape. The
+ * limit is lowered by `EXACT_FILTER_REL_TOL` times the period, so the rounding
+ * of the node tests and of the node coordinates cannot accept an image beyond
+ * it.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param blueprint blueprint whose `bounding_disk_` is tested
+ * @param period period vector of the axis
+ * @param stagger extent of the grid beyond one period along the axis
+ * @return whether the disk's projection on the axis stays within the limit
+ * @see blueprint_within_wrap
+ *
+ * @ingroup masks
+ */
+template <Coordinate CoordT>
+inline bool bounding_disk_within_wrap(const Mask<CoordT> &blueprint,
+                                      const CoordT &period,
+                                      const space_t stagger) {
+  const space_t length = std::sqrt(vector_norm2(period));
+  return std::isless(
+      std::fabs(vector_dot(blueprint.bounding_disk_.origin_, period)) / length +
+          blueprint.bounding_disk_.radius_,
+      length * (1 - EXACT_FILTER_REL_TOL) - stagger);
 }
 
 /**
