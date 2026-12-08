@@ -260,8 +260,8 @@ constexpr static const char *const CONNECTION_RULE_NAMES[uint8_t(
  * functions they are the user's parameters as given; the exponential and the
  * Gaussian creators transform them once, so that the functor evaluates a
  * single product inside `exp` on every call:
- * - `EXPONENTIAL` takes the scale `tau` (not almost zero) and stores
- *   `var_[0] = -1/tau`, giving `exp(-x/tau)`;
+ * - `EXPONENTIAL` takes the scale `beta` (not almost zero) and stores
+ *   `var_[0] = -1/beta`, giving `exp(-x/beta)`;
  * - `GAUSSIAN` takes the mean `mu` and the standard deviation `sigma` (`sigma`
  *   squared not almost zero) and stores `var_[0] = -mu` and
  *   `var_[1] = -1/(2 sigma^2)`, giving `exp(-(x - mu)^2 / (2 sigma^2))`.
