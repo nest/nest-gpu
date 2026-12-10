@@ -23,6 +23,63 @@
 #ifndef NODE_CREATION_H
 #define NODE_CREATION_H
 
+/**
+ * @defgroup nodes Nodes
+ * @brief Node generation and insertion into tiles, distribution modes, node
+ * sequences and intervals, and slicing nodes onto leaves.
+ *
+ * A population of nodes is created in two steps, whether its positions are
+ * generated or inserted:
+ * - The first step (`distribute_nodes_in_grid` or `insert_positions_in_grid`
+ *   of the manager, built on `distribute_node_counts_in_grid` and
+ *   `insert_node_positions_in_grid`) decides how many nodes each rank holds
+ *   and in which of its tiles, returns the node counts per rank and queues the
+ *   pending data.
+ * - The caller then instantiates the nodes and passes each rank's node
+ *   sequence to the second step (`generate_nodes_in_tiles` or
+ *   `insert_positions_in_tiles`, built on `distribute_node_counts_in_tiles`
+ *   and `insert_node_positions_in_tiles`), which consumes the newest queued
+ *   entry, places the nodes in the leaves of the tiles and returns the index
+ *   of the population.
+ *
+ * Every first step is completed by exactly one second step, also when it
+ * yields no node: the queued entry is a promise that a second step follows,
+ * not a record of what happened. A caller that abandons the protocol consumes
+ * the pending entry first with an empty second step.
+ *
+ * Node indexes are unique per rank across the populations of a grid, since the
+ * nodes of a leaf are found again by the index range of their sequence
+ * (`claim_node_sequences` rejects reuse). Results are reproducible for the
+ * same number of MPI processes and threads per process, not across different
+ * counts, because the node counts are drawn in batches per thread and the
+ * leaf streams are specific to the rank. The terms node index, node sequence
+ * and population are defined in `node_containers.h`.
+ */
+
+/**
+ * @file node_creation.h
+ * @brief Distribution of the nodes of a population over ranks, tiles and
+ * leaves, and generation of their positions.
+ *
+ * Holds the steps of generating a population (see the group `nodes` for the
+ * two-step protocol):
+ * - the first step, `distribute_node_counts_in_grid`, which draws the node
+ *   count of every tile and aggregates it by owning rank, after
+ *   `validate_node_distribution` checked its arguments; the aggregation is
+ *   done by `aggregate_node_counts_by_rank` and the helpers below it;
+ * - the second step, `distribute_node_counts_in_tiles`, which splits the node
+ *   sequence of each local tile over its leaves and generates the positions
+ *   of each leaf in OpenMP tasks (`LeafCreationJob`, `generate_leaf_jobs`,
+ *   `spawn_leaf_job_chunk`);
+ * - `get_distribution_mode`, which turns the mode given as an integer into
+ *   `DISTRIBUTION_MODE`.
+ *
+ * The insertion of given positions is in `node_insertion.h`; the drawing of
+ * counts is in `node_distribution.h`.
+ *
+ * @ingroup nodes
+ */
+
 #include <algorithm>
 #include <cassert>
 #include <concepts>
@@ -44,15 +101,36 @@
 #include "tile.h"
 
 namespace sapi {
-// One leaf's share of a tile's node sequence
+/**
+ * @brief One leaf's share of a tile's node sequence: the generation of its
+ * nodes.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @ingroup nodes
+ */
 template <Coordinate CoordT> struct LeafCreationJob {
+  /** Sequences of the leaf, one per population; receives the new one. */
   IndexedCoordCollection<CoordT> *leaf_nodes_;
-  const Tile<CoordT> *leaf_;
-  nodeidx_t first_index_;
-  nodeidx_t node_count_;
-  tileidx_t tile_index_;
+  const Tile<CoordT> *leaf_; /**< Leaf tile the positions are drawn in. */
+  nodeidx_t first_index_;    /**< Index of the first node of the share. */
+  nodeidx_t node_count_;     /**< Number of nodes of the share, positive. */
+  tileidx_t tile_index_;     /**< Index of the tile holding the leaf. */
 };
 
+/**
+ * @brief Converts a distribution mode given as an integer to
+ * `DISTRIBUTION_MODE`.
+ *
+ * Valid values are those of the enumerators `FREE`, `SQUEEZED` and
+ * `BALANCED`. The conversion is the validation of the mode: it runs before any
+ * parallel region, on data every rank holds.
+ *
+ * @tparam I integral type of the mode
+ * @param mode mode as an integer, such as the one passed through the C API
+ * @return the mode
+ * @throws std::invalid_argument if `mode` is no valid mode
+ * @ingroup nodes
+ */
 template <typename I>
   requires std::integral<std::remove_cvref_t<I>>
 constexpr DISTRIBUTION_MODE get_distribution_mode(const I mode) {
@@ -68,6 +146,32 @@ constexpr DISTRIBUTION_MODE get_distribution_mode(const I mode) {
   }
 }
 
+/**
+ * @brief Splits the node count of one tile among the ranks that own the tile
+ * and adds the shares to the per-rank aggregates.
+ *
+ * Each owning rank gets its share of `node_count_in_tile`, drawn with the
+ * random streams that are the same on every rank, so all ranks agree. A tile
+ * without nodes is skipped, and so is an owner with a zero share. The shares
+ * are added to `node_counts_per_rank` and appended, with the tile index, to the
+ * queue of the owner in `tiled_node_counts_per_rank`.
+ *
+ * @tparam balanced whether the shares are balanced (equal, plus one for a
+ * random subset of the owners that takes the remainder) or drawn uniformly per
+ * node
+ * @param[in,out] node_counts_per_rank node count of each rank
+ * @param[in,out] tiled_node_counts_per_rank queue of (tile index, node count)
+ * pairs of each rank
+ * @param tile_index index of the tile
+ * @param node_count_in_tile number of nodes of the tile, not negative
+ * @param grid_neighborhood tile ownership
+ * @param rng_manager random streams
+ * @pre The tile has an owner (asserted; `validate_node_distribution`
+ * checks it for the tiles of a distribution).
+ * @see aggregate_tiled_node_count_by_rank (overload for the insertion of
+ * positions in `node_insertion.h`)
+ * @ingroup nodes
+ */
 template <bool balanced>
 void aggregate_tiled_node_count_by_rank(
     NodeCountVector &node_counts_per_rank,
@@ -104,9 +208,26 @@ void aggregate_tiled_node_count_by_rank(
   }
 }
 
-// Aggregates the node counts of the tiles by owning rank; node_counts_per_tile
-// holds one count per tile index, in the order of tile_indexes (ascending, so
-// the balanced draws keep their order)
+/**
+ * @brief Aggregates the node counts of the given tiles by owning rank.
+ *
+ * Applies `aggregate_tiled_node_count_by_rank` to each tile in the order of
+ * `tile_indexes`.
+ *
+ * @tparam balanced whether the shares among the owners of a tile are balanced
+ * @tparam R input range of tile indexes
+ * @param tile_indexes tile indexes, ascending so that the balanced draws keep
+ * their order
+ * @param node_counts_per_tile one count per element of `tile_indexes`, in its
+ * order
+ * @param[in,out] node_counts_per_rank node count of each rank
+ * @param[in,out] tiled_node_counts_per_rank queue of (tile index, node count)
+ * pairs of each rank
+ * @param grid_neighborhood tile ownership
+ * @param rng_manager random streams
+ * @pre `node_counts_per_tile` has one count per tile index (asserted).
+ * @ingroup nodes
+ */
 template <bool balanced, std::ranges::input_range R>
   requires std::convertible_to<std::ranges::range_value_t<R>, tileidx_t>
 void aggregate_tile_node_counts(
@@ -125,8 +246,24 @@ void aggregate_tile_node_counts(
   assert(nc_it == node_counts_per_tile.cend());
 }
 
-// Aggregates the node counts of the tiles by owning rank, over the tiles of
-// tile_set if given and over all tiles otherwise
+/**
+ * @brief Aggregates the node counts of the tiles by owning rank, over the tiles
+ * of `tile_set` if given and over all tiles otherwise.
+ *
+ * @tparam balanced whether the shares among the owners of a tile are balanced
+ * @param tile_set target tiles, ascending by tile index, or no value for all
+ * tiles
+ * @param num_tiles number of tiles of the grid
+ * @param node_counts_per_tile one count per target tile, or per tile of the
+ * grid without a set, in ascending tile order
+ * @param[in,out] node_counts_per_rank node count of each rank
+ * @param[in,out] tiled_node_counts_per_rank queue of (tile index, node count)
+ * pairs of each rank
+ * @param grid_neighborhood tile ownership
+ * @param rng_manager random streams
+ * @see aggregate_tile_node_counts
+ * @ingroup nodes
+ */
 template <bool balanced>
 void aggregate_node_counts_by_rank(
     const std::optional<std::set<tileidx_t>> &tile_set,
@@ -146,9 +283,42 @@ void aggregate_node_counts_by_rank(
         rng_manager);
 }
 
-// Checks the arguments of distribute_node_counts_in_grid without drawing
-// random numbers. Uses only data every rank holds, so all ranks throw the same
-// std::invalid_argument.
+/**
+ * @brief Checks the arguments of `distribute_node_counts_in_grid` without
+ * drawing random numbers.
+ *
+ * The arguments are validated here, where the grid and its ownership are known
+ * (the tile indexes, for example, need `num_tiles_` and the ownership). Only
+ * data every rank holds is used, so all ranks throw the same exception, and
+ * the check runs before any random number is drawn or any parallel region is
+ * opened. It covers the grid-level mode; the mode within a tile is separate.
+ *
+ * The rules:
+ * - the number of nodes is not negative and at most the maximum of
+ *   `largenodeidx_t`;
+ * - target tiles (`tile_set`) require the squeezed or balanced mode: the free
+ *   mode draws a grid position per node over the dimensions of the grid, so it
+ *   cannot be restricted to a subset of tiles, while the other two draw over
+ *   the bins of the set;
+ * - the target tiles are a non-empty set of tile indexes of the grid;
+ * - every target tile, or every tile of the grid without a set, is owned by
+ *   some rank;
+ * - a large distribution (more nodes than the maximum of `nodeidx_t`) is
+ *   balanced, over all tiles of a grid in which each rank owns one tile and
+ *   each tile has one owner (a bijection), and `ceil(num_nodes / num_tiles_)`,
+ *   the largest count a tile gets, does not exceed the maximum of
+ *   `nodeidx_t`.
+ *
+ * @tparam I integral type of the number of nodes
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param num_nodes number of nodes of the population
+ * @param tile_set target tiles, or no value for all tiles
+ * @param tile_grid tile grid
+ * @param grid_neighborhood tile ownership
+ * @param mode distribution mode over the grid
+ * @throws std::invalid_argument if a rule above is violated
+ * @ingroup nodes
+ */
 template <typename I, Coordinate CoordT>
   requires std::integral<std::remove_cvref_t<I>>
 void validate_node_distribution(
@@ -205,11 +375,47 @@ void validate_node_distribution(
         " nodes per tile");
 }
 
-// Here both returned vectors are in size == num processes.
-// The first vector contains the total number of nodes
-// to be instantiated in each rank.
-// The second vector contains the total number of nodes
-// to be instantiated per tile owned by each rank.
+/**
+ * @brief First step of generating a population: distributes its nodes over
+ * the tiles of the grid and aggregates the counts by owning rank.
+ *
+ * Validates the arguments (`validate_node_distribution`), draws the node count
+ * of every target tile according to `mode` with the random streams that are
+ * the same on every rank, so all ranks compute the same result, and shares a
+ * tile that several ranks own among its owners. With no node, nothing is drawn
+ * and the queues stay empty.
+ *
+ * In the squeezed and balanced modes the counts are drawn over the target
+ * tiles (all tiles without a set), in the free mode over the grid positions.
+ * If each rank owns one tile and each tile has one owner and there is no set,
+ * the count of a tile is the count of its owner, also when it is 0.
+ * Otherwise the aggregation skips tiles and owners with a zero count, and the
+ * pairs of a rank are in ascending tile order.
+ *
+ * The second step is `distribute_node_counts_in_tiles`, once the caller has
+ * instantiated the nodes; every first step is completed by exactly one second
+ * step (see the group `nodes`).
+ *
+ * @tparam I integral type of the number of nodes
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param num_nodes number of nodes of the population
+ * @param tile_set target tiles, or no value for all tiles; requires the
+ * squeezed or balanced mode
+ * @param tile_grid tile grid, split
+ * @param grid_neighborhood tile ownership, with owners set
+ * @param rng_manager random streams
+ * @param mode distribution mode over the grid
+ * @return a pair of vectors with one entry per MPI process: the number of
+ * nodes to instantiate in each rank, and for each rank the queue of
+ * (tile index, node count) pairs of the tiles it owns that hold nodes
+ * (with nodes, in a bijected grid without a set, its tile also with
+ * count 0; empty for a population without nodes)
+ * @throws std::invalid_argument as `validate_node_distribution`
+ * @pre The grid is split, the owners are set and the random manager is
+ * initialized (asserted); `mode` is valid (asserted; `get_distribution_mode`
+ * validates it).
+ * @ingroup nodes
+ */
 template <typename I, Coordinate CoordT>
   requires std::integral<std::remove_cvref_t<I>>
 std::pair<NodeCountVector, RankTileIdxNodeCountPairs>
@@ -323,9 +529,21 @@ distribute_node_counts_in_grid(
                         std::move(tiled_node_counts_per_rank));
 }
 
-// Generates the nodes of the given jobs. Every leaf reseeds the thread's RNG
-// from its tile and leaf, so the output does not depend on how the jobs are
-// grouped into tasks.
+/**
+ * @brief Generates the nodes of the given jobs.
+ *
+ * Every job reseeds the RNG of the thread from the tile and leaf indexes (and
+ * the rank-paired seed of the random manager), draws the positions in the leaf
+ * and appends them as a new sequence to the leaf's collection. The output does
+ * not depend on how the jobs are grouped into tasks.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param jobs jobs to run; their leaves and collections are distinct from
+ * those of the jobs of other concurrent calls
+ * @param rng_manager random streams
+ * @see LeafCreationJob
+ * @ingroup nodes
+ */
 template <Coordinate CoordT>
 void generate_leaf_jobs(const std::span<const LeafCreationJob<CoordT>> &jobs,
                         const RandomManager &rng_manager) {
@@ -339,7 +557,21 @@ void generate_leaf_jobs(const std::span<const LeafCreationJob<CoordT>> &jobs,
   }
 }
 
-// Generates the jobs from first_job to the end of jobs in its own task
+/**
+ * @brief Generates the jobs from `first_job` to the end of `jobs` in a new
+ * OpenMP task.
+ *
+ * The task works on a view of the jobs, so `jobs` must not reallocate while it
+ * runs.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param jobs jobs of the tiles
+ * @param first_job index of the first job of the chunk
+ * @param rng_manager random streams
+ * @pre `first_job` is a valid index of `jobs` (asserted).
+ * @see generate_leaf_jobs
+ * @ingroup nodes
+ */
 template <Coordinate CoordT>
 inline void
 spawn_leaf_job_chunk(const std::vector<LeafCreationJob<CoordT>> &jobs,
@@ -353,6 +585,36 @@ spawn_leaf_job_chunk(const std::vector<LeafCreationJob<CoordT>> &jobs,
   generate_leaf_jobs(chunk, rng_manager);
 }
 
+/**
+ * @brief Distributes the node sequence of each local tile over its leaves and
+ * generates the positions, for one distribution mode.
+ *
+ * Each tile of `node_seq_per_tile` gives its leaves their node counts, drawn
+ * from the thread-specific and rank-specific random streams; the node indexes
+ * of the tile's sequence are then assigned to the leaves in leaf order. The
+ * leaves with nodes become jobs (`LeafCreationJob`), grouped into chunk tasks
+ * of similar node count, since one task per leaf costs more than the
+ * generation itself when leaves hold few nodes. Each chunk is spawned as soon
+ * as it is complete, so the generation overlaps with the node count
+ * distribution of the following tiles.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @tparam use_branches whether each node draws one child per split level, with
+ * the fan-out of that level, which together name its leaf (free
+ * mode); otherwise the counts are drawn over the leaves directly
+ * @tparam balanced whether the counts of the leaves are balanced; used when
+ * `use_branches` is `false`
+ * @param[in,out] grid_node_col nodes of the grid; the new sequences are
+ * appended to the collections of the leaves
+ * @param node_seq_per_tile node sequence of each local tile, non-empty
+ * @param tile_grid tile grid, split
+ * @param rng_manager random streams
+ * @pre Every sequence starts at a non-negative index and is not empty, and the
+ * leaf collections of its tile exist (asserted). The tiles have the shape of
+ * the grid, so they share the split fan-outs.
+ * @note No exception is thrown here, as it runs in a parallel region.
+ * @ingroup nodes
+ */
 template <Coordinate CoordT, bool use_branches, bool balanced>
 void distribute_node_counts_in_tiles(
     GridNodeCollection<CoordT> &grid_node_col,
@@ -374,12 +636,8 @@ void distribute_node_counts_in_tiles(
                possible_branches)
 #pragma omp master
   {
-    // One job per non-empty leaf, grouped into chunk tasks of similar node
-    // count, since one task per leaf costs more than the generation itself
-    // when leaves hold few nodes. Each chunk is spawned as soon as it is
-    // complete, so generation overlaps with the node count distribution of
-    // the following tiles. jobs is reserved for every leaf: it never
-    // reallocates while running chunks read their jobs.
+    // One job per non-empty leaf; jobs is reserved for every leaf, so it
+    // never reallocates while running chunks read their jobs.
     nodeidx_t total_nodes = 0;
     nodeidx_t total_leaves = 0;
     for (const auto &[tile_index, node_sequence] : node_seq_per_tile) {
@@ -461,6 +719,32 @@ void distribute_node_counts_in_tiles(
   }
 }
 
+/**
+ * @brief Second step of generating a population: places the instantiated
+ * nodes in the leaves of the local tiles and generates their positions.
+ *
+ * Distributes the node sequence of each local tile over its leaves according
+ * to `mode` (see `DISTRIBUTION_MODE`, at the tile level) and generates the
+ * positions, as `distribute_node_counts_in_tiles` of the mode. Afterwards the
+ * rank-paired seed of the local rank is advanced, so the streams of the next
+ * population differ.
+ *
+ * The first step is `distribute_node_counts_in_grid`; every first step is
+ * completed by exactly one second step (see the group `nodes`).
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param[in,out] grid_node_col nodes of the grid, not empty; the new sequences
+ * are appended to the collections of the leaves
+ * @param node_seq_per_tile node sequence of each local tile
+ * @param tile_grid tile grid, split
+ * @param rng_manager random streams, initialized
+ * @param mode distribution mode within a tile
+ * @throws std::invalid_argument if `node_seq_per_tile` is empty
+ * @pre The grid is split, `grid_node_col` is not empty and the random manager
+ * is initialized (asserted); `mode` is valid (asserted;
+ * `get_distribution_mode` validates it).
+ * @ingroup nodes
+ */
 template <Coordinate CoordT>
 void distribute_node_counts_in_tiles(
     GridNodeCollection<CoordT> &grid_node_col,

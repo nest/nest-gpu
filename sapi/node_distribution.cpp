@@ -32,9 +32,18 @@
 #include "node_containers.h"
 #include "node_distribution.h"
 
+/**
+ * @file node_distribution.cpp
+ * @brief Definitions of `count_rank_nodes`, `claim_node_sequences` and
+ * `consolidate_node_sequences_per_tile_per_rank`.
+ *
+ * The functions are documented where they are declared, in
+ * `node_containers.h` and `node_distribution.h`.
+ *
+ * @ingroup nodes
+ */
+
 namespace sapi {
-// Number of nodes the rank holds over all its tiles (0 for a rank without
-// nodes)
 largenodeidx_t count_rank_nodes(const DistributedTiledNodeSequenceMap &dist_tns,
                                 const vp_t rank) {
   largenodeidx_t nodes = 0;
@@ -46,9 +55,6 @@ largenodeidx_t count_rank_nodes(const DistributedTiledNodeSequenceMap &dist_tns,
 
 void claim_node_sequences(const RankNodeSequenceMap &node_sequences_per_rank,
                           RankNodeIntervals &used_node_intervals) {
-  // The sequences were validated by the consolidation: a known rank with
-  // nodes, at least one node, a first index of at least 0 and an end within
-  // the node index range
   for (const auto &[rank, node_sequence] : node_sequences_per_rank) {
     const auto rank_it = used_node_intervals.find(rank);
     if (rank_it == used_node_intervals.end())
@@ -72,10 +78,6 @@ void claim_node_sequences(const RankNodeSequenceMap &node_sequences_per_rank,
 DistributedTiledNodeSequenceMap consolidate_node_sequences_per_tile_per_rank(
     const RankNodeSequenceMap &node_sequences_per_rank,
     const RankTileIdxNodeCountPairs &node_counts_per_tile_per_rank) {
-  // The sequences have to match the counts of the preceding distribution or
-  // insertion: one sequence of exactly that length per rank with nodes, none
-  // for the others. Every rank holds every rank's counts, so all ranks reach
-  // the same decision before anything is built.
   for (const auto &[rank, node_sequence] : node_sequences_per_rank)
     if (rank < 0 || !std::cmp_less(rank, node_counts_per_tile_per_rank.size()))
       throw std::invalid_argument("Node sequence given for unknown rank " +

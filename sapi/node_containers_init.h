@@ -23,6 +23,20 @@
 #ifndef NODE_CONTAINERS_INIT_H
 #define NODE_CONTAINERS_INIT_H
 
+/**
+ * @file node_containers_init.h
+ * @brief Splitting of the grid tiles and sizing of the grid's node
+ * collection, the first steps before nodes are placed.
+ *
+ * `split_tiles_in_grid` splits the tiles the local rank owns or neighbors into
+ * leaves, and `initialize_local_grid_node_collection` then makes room for the
+ * nodes of the owned tiles. The node terms (leaf collection, grid node
+ * collection) are defined in `node_containers.h`; the terms split level,
+ * leaf and leaf index in `tile_geometry.h`.
+ *
+ * @ingroup nodes
+ */
+
 #include <cassert>
 #include <cstddef>
 #include <set>
@@ -36,6 +50,22 @@
 #include "tile_grid.h"
 
 namespace sapi {
+/**
+ * @brief Splits a tile in an OpenMP task.
+ *
+ * The task is spawned in the enclosing parallel region and has to finish
+ * before the tile is used: the caller waits for it with a taskgroup (outside a
+ * parallel region the split runs at once).
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param[in,out] tile tile to split; each tile must be split by one task only
+ * @param num_splits number of split levels
+ * @param generate_total_leaves_vector whether the tile fills its flat list of
+ * leaves (see `Tile::split`)
+ * @see Tile::split
+ *
+ * @ingroup nodes
+ */
 template <Coordinate CoordT>
 inline void wrapped_split_tile(Tile<CoordT> &tile, const split_t num_splits,
                                const bool generate_total_leaves_vector) {
@@ -44,6 +74,18 @@ inline void wrapped_split_tile(Tile<CoordT> &tile, const split_t num_splits,
   tile.split(num_splits, generate_total_leaves_vector);
 }
 
+/**
+ * @brief Splits the tile of a grid position in an OpenMP task.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param[in,out] position grid position whose tile is split
+ * @param num_splits number of split levels
+ * @param generate_total_leaves_vector whether the tile fills its flat list of
+ * leaves
+ * @see wrapped_split_tile
+ *
+ * @ingroup nodes
+ */
 template <Coordinate CoordT>
 void wrapped_split_position(TilePosition<CoordT> &position,
                             const split_t num_splits,
@@ -51,6 +93,28 @@ void wrapped_split_position(TilePosition<CoordT> &position,
   wrapped_split_tile(position.tile_, num_splits, generate_total_leaves_vector);
 }
 
+/**
+ * @brief Splits the tiles of the grid that the local rank needs.
+ *
+ * The local rank splits the tiles it owns, with the flat list of leaves that
+ * holds their nodes, and the tiles in the wrapped neighborhood of an owned
+ * tile (`TilePosition::wrapped_tile_neighborhood_`) without that list, since
+ * mask queries need their sub-tile trees. The other tiles are not split. Each
+ * position gets its role (`SPLIT_ROLE`) before any task is spawned, so a tile
+ * that neighbors several owned tiles is split by exactly one task; the tasks
+ * run in parallel and have finished when the function returns. It then sets
+ * `has_split_` and `splits_` of the grid.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param[in,out] tile_grid grid whose tiles are split
+ * @param locally_owned_tiles indexes of the tiles the local rank owns, in
+ * range for the grid (checked when the ownership was set)
+ * @param num_splits number of split levels, the same for every tile
+ * @pre The grid has positions and is not split yet (asserted).
+ * @see initialize_local_grid_node_collection
+ *
+ * @ingroup nodes
+ */
 template <Coordinate CoordT>
 void split_tiles_in_grid(TileGrid<CoordT> &tile_grid,
                          const std::set<tileidx_t> &locally_owned_tiles,
@@ -88,6 +152,28 @@ void split_tiles_in_grid(TileGrid<CoordT> &tile_grid,
   tile_grid.splits_ = num_splits;
 }
 
+/**
+ * @brief Sizes the node collection of the grid for the tiles the local rank
+ * owns.
+ *
+ * The collection gets one entry per tile of the grid, and the entry of each
+ * owned tile gets one slot per leaf, the leaf count of the first owned tile
+ * (every tile of a grid has the grid's shape and split level, so the leaf
+ * count is the same). The entries of the tiles not owned stay empty. A rank
+ * without owned tiles leaves the collection empty.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param[in,out] grid_collection empty collection to size
+ * @param locally_owned_tiles indexes of the tiles the local rank owns, in
+ * range for the grid (checked when the ownership was set)
+ * @param tile_grid grid whose tiles are split
+ * @pre `grid_collection` is empty and the grid is split (asserted), and the
+ * first owned tile has leaves (asserted; the other owned tiles are assumed to
+ * have the same count).
+ * @see split_tiles_in_grid
+ *
+ * @ingroup nodes
+ */
 template <Coordinate CoordT>
 void initialize_local_grid_node_collection(
     GridNodeCollection<CoordT> &grid_collection,
