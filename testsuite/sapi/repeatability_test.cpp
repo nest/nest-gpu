@@ -1,3 +1,31 @@
+/*
+ *  repeatability_test.cpp
+ *
+ *  This file is part of NEST GPU.
+ *
+ *  Copyright (C) 2021 The NEST Initiative
+ *
+ *  NEST GPU is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 of the License, or
+ *  (at your option) any later version.
+ *
+ *  NEST GPU is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+// Builds the same grid, node placement and distributed connections ten times
+// per seed, for two seeds and any process count (4 threads). The runs of one
+// seed must give equal tile grids, node sequences, coordinates and
+// connections; the two seeds must differ in all but the tile grid (and, with
+// one process, the per-rank node sequences). Also prints the time of each run.
+
 #include <chrono>
 #include <cstdio>
 

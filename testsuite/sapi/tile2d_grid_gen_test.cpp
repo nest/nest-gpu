@@ -1,3 +1,31 @@
+/*
+ *  tile2d_grid_gen_test.cpp
+ *
+ *  This file is part of NEST GPU.
+ *
+ *  Copyright (C) 2021 The NEST Initiative
+ *
+ *  NEST GPU is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 of the License, or
+ *  (at your option) any later version.
+ *
+ *  NEST GPU is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+// Checks generated 2D tile grids for rectangle, triangle and hexagon tiles,
+// several rotations, sizes and side lengths down to 1e-7: tile origins match
+// the lattice, the eight edge-wrap images sit at the expected positions,
+// neighborhoods are reciprocal, and neighbors share the expected number of
+// vertices.
+
 #include <array>
 #include <cstdio>
 
@@ -18,11 +46,6 @@ constexpr const auto *const rectangle_str = "rectangle";
 constexpr const auto *const triangle_str = "triangle";
 constexpr const auto *const hexagon_str = "hexagon";
 
-// Whether two tile origins are the same lattice point: within a tolerance
-// scaled to the side length and the coordinates. Distinct images are at least
-// a side length apart, and the library and the test may round the same origin
-// differently (FMA contraction at their inlined call sites), so an absolute
-// almost_equal near 0 is too strict.
 // The edge-wrap image of a tile: the tile translated by the displacement (the
 // grid stores the displacements only)
 Tile<Coord2D> image_tile(const Tile<Coord2D> &tile,
@@ -37,6 +60,11 @@ Tile<Coord2D> image_tile(const Tile<Coord2D> &tile,
       vertices);
 }
 
+// Whether two tile origins are the same lattice point: within a tolerance
+// scaled to the side length and the coordinates. Distinct images are at least
+// a side length apart, and the library and the test may round the same origin
+// differently (FMA contraction at their inlined call sites), so an absolute
+// almost_equal near 0 is too strict.
 bool same_origin(const Coord2D &a, const Coord2D &b,
                  const space_t side_length) {
   const space_t tolerance = 1e-12 * (side_length + std::sqrt(vector_norm2(a)));
