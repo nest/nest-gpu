@@ -61,6 +61,8 @@
  * @ingroup connections
  */
 
+#include <cstddef>
+
 #include "connection_containers.h"
 #include "connection_rules.h"
 #include "dispatch.h"
@@ -164,11 +166,11 @@ struct ConnectionGenerator {
    * node), so its tasks are pivoted on the targets and the blocks of
    * connections are keyed by pool (target) indexes; for the other rules the
    * pivot is the driver (source) side. See `generate_fixed_number_connections`
-   * and `RankConnectionInfo::sort_by_pool_indexes_`.
+   * and `RankConnectionInfo::aggregate_by_pool_indexes_`.
    *
    * @return whether the rule is `FIXED_IN_DEGREE`
    */
-  bool sort_by_pool_indexes() const;
+  bool aggregate_by_pool_indexes() const;
 
   /**
    * @brief Generates the connections of one connection task.
@@ -222,7 +224,7 @@ inline bool ConnectionGenerator::check_parameters() const {
   }
 }
 
-inline bool ConnectionGenerator::sort_by_pool_indexes() const {
+inline bool ConnectionGenerator::aggregate_by_pool_indexes() const {
   return rule_ == CONNECTION_RULE::FIXED_IN_DEGREE;
 }
 

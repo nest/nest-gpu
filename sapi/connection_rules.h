@@ -68,8 +68,15 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
+#include <cstddef>
+#include <deque>
+#include <limits>
+#include <map>
 #include <random>
+#include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "connection_containers.h"
 #include "coordinates.h"

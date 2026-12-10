@@ -334,6 +334,10 @@ void payload_limit_test(ApiTest &t) {
   t.expect(!payload_sizes(std::numeric_limits<int32_t>::max(), 0, 0, 2)
                 .fits_message(),
            "too many tiles do not fit one payload");
+  // 2.2e9 header fields in 1.1e9 words: the words fit, the int32_t field
+  // count does not
+  t.expect(!payload_sizes(1, 1'100'000'000, 0, 2).fits_message(),
+           "too many header fields do not fit one payload");
 }
 } // namespace
 

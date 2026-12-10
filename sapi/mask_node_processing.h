@@ -267,13 +267,13 @@ void generate_connection_tasks(TaskQueue<CoordT> &task_queue,
  *
  * Nothing is done, apart from releasing the inputs, when no tile pair or no
  * filtered node is left on a side. Otherwise the local thread's connection
- * generator gives `rci.sort_by_pool_indexes_` and
+ * generator gives `rci.aggregate_by_pool_indexes_` and
  * `rci.partition_connections_`, and the pivot side of the tasks follows from
  * them: the pivot leaf holds the sources, except for the fixed in-degree rule
- * (`ConnectionGenerator::sort_by_pool_indexes`), where it holds the targets.
- * The tasks are then balanced over the threads by their workload (the number of
- * pivot nodes times the number of possible combination nodes, every pivot
- * node being checked against every combination node) and processed by
+ * (`ConnectionGenerator::aggregate_by_pool_indexes`), where it holds the
+ * targets. The tasks are then balanced over the threads by their workload (the
+ * number of pivot nodes times the number of possible combination nodes, every
+ * pivot node being checked against every combination node) and processed by
  * `taskloop` tasks, one per bin. Each task keeps its queue index: it reseeds
  * the rank-paired RNG from its own key and writes its own slot of
  * `rci.procedural_connections_`, so the output does not depend on how the tasks
@@ -327,11 +327,11 @@ void compute_displacement_checks_across_tile_pairs(
   }
 
   const auto local_cg = cg_array.get_local_thread_item();
-  rci.sort_by_pool_indexes_ = local_cg->sort_by_pool_indexes();
+  rci.aggregate_by_pool_indexes_ = local_cg->aggregate_by_pool_indexes();
   rci.partition_connections_ = local_cg->partition_connections_;
 
   TaskQueue<CoordT> task_queue;
-  if (inverted_source_target == rci.sort_by_pool_indexes_)
+  if (inverted_source_target == rci.aggregate_by_pool_indexes_)
     generate_connection_tasks<CoordT, true>(task_queue, rpi);
   else
     generate_connection_tasks<CoordT, false>(task_queue, rpi);

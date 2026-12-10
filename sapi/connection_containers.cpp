@@ -35,10 +35,13 @@
 
 #include <bit>
 #include <cassert>
+#include <cstddef>
 #include <deque>
+#include <limits>
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "connection_containers.h"
 #include "vp_interface.h"
@@ -378,7 +381,7 @@ void RankConnectionInfo::consolidate_connection_map() {
   assert(!procedural_connections_.empty());
 
   if (partition_connections_) {
-    if (sort_by_pool_indexes_)
+    if (aggregate_by_pool_indexes_)
       consolidate_partitions<true>(procedural_connections_,
                                    partitioned_connections_);
     else
@@ -388,7 +391,7 @@ void RankConnectionInfo::consolidate_connection_map() {
     partitioned_connections_.resize(1);
     partitioned_connections_[0].copy_from_procedural_connections(
         procedural_connections_, total_generated_connections_,
-        sort_by_pool_indexes_);
+        aggregate_by_pool_indexes_);
 
     // Release the outer buffer too: the connection map is kept until cleared
     std::vector<ProceduralConnectivityBlocks>().swap(procedural_connections_);

@@ -127,8 +127,17 @@
  * @ingroup communication
  */
 
+#include <algorithm>
 #include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 #include "dispatch.h"
 #include "mask_node_processing.h"
@@ -234,11 +243,13 @@ compute_target_connections(RankConnectionInfo &rci, RankPairInfo<CoordT> &rpi,
  * another that stopped. The payload a rank sends to one partner holds at most
  * all the tiles it owns, all the leaves of those tiles and all its nodes of the
  * population it sends, and has to fit one MPI message (`fits_message` of
- * `PayloadSizes`, since the message count is an `int`). Every rank's bound is
- * checked: the number of tiles it owns, the leaves of those tiles (the leaves
- * per tile of the grid times the tiles), and the larger of its node counts of
- * the source and the target population. A grid without tiles has nothing to
- * check.
+ * `PayloadSizes`: the message count is an `int` and the header fields are
+ * counted in `int32_t`). Every rank's bound is checked: the larger of its node
+ * counts of the source and the target population, the number of tiles it owns
+ * and the leaves of those tiles (the leaves per tile of the grid times the
+ * tiles), the last two capped at the node count, since a payload holds only
+ * leaves with nodes and tiles with such leaves. A grid without tiles has
+ * nothing to check.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param dist_tns_source the tiles and node sequences of the source population
@@ -269,7 +280,9 @@ void validate_spatial_connections(
 
   // Largest payload any rank can send (all its owned tiles, leaves and nodes
   // of either population) has to fit one MPI message; every rank knows every
-  // rank's counts, so all ranks reach the same decision
+  // rank's counts, so all ranks reach the same decision. A payload holds only
+  // leaves with nodes and tiles with such leaves, so neither count exceeds the
+  // number of nodes
   if (0 < tile_grid.num_tiles_) {
     const int64_t leaves_per_tile = compute_leaves_count<CoordT>(
         tile_grid.splits_, tile_grid.positions_[0].tile_.shape_);
@@ -278,9 +291,10 @@ void validate_spatial_connections(
           grid_neighborhood
               .rank_tiles_ownership_map_[static_cast<std::size_t>(rank)]
               .size());
-      if (!payload_sizes(tiles, tiles * leaves_per_tile,
-                         std::max(count_rank_nodes(dist_tns_source, rank),
-                                  count_rank_nodes(dist_tns_target, rank)),
+      const int64_t nodes = std::max(count_rank_nodes(dist_tns_source, rank),
+                                     count_rank_nodes(dist_tns_target, rank));
+      if (!payload_sizes(std::min(tiles, nodes),
+                         std::min(tiles * leaves_per_tile, nodes), nodes,
                          CoordT::D)
                .fits_message())
         throw std::invalid_argument(
@@ -546,16 +560,17 @@ void probe_payload_recv(
     flag = 0;
     MPI_Iprobe(*ranks_it, tag, MPI_COMM_WORLD, &flag, &status);
     if (flag) {
-      MPI_Get_count(&status, MPI_UINT64_T, &flag);
-      assert(0 < flag);
+      int count = 0;
+      MPI_Get_count(&status, MPI_UINT64_T, &count);
+      assert(0 < count);
 
       const auto rank_map_it = rank_info_map.find(*ranks_it);
       assert(rank_map_it != rank_info_map.end() &&
              rank_map_it->second.receiver_info_.data_payload_.empty());
       rank_map_it->second.receiver_info_.data_payload_.resize(
-          static_cast<size_t>(flag));
+          static_cast<size_t>(count));
 
-      MPI_Recv(rank_map_it->second.receiver_info_.data_payload_.data(), flag,
+      MPI_Recv(rank_map_it->second.receiver_info_.data_payload_.data(), count,
                MPI_UINT64_T, *ranks_it, tag, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
 
       assert(!request_queue.done_ranks_.contains(*ranks_it));
@@ -616,16 +631,22 @@ void dispatch_connection_procedures(
         connection_info_map.emplace(rank_info_it->first, RankConnectionInfo());
     assert(success);
 
+    // The task gets pointers to the elements, not iterators: later emplaces
+    // may rehash the map while the task runs, which invalidates iterators
+    // but not pointers to the elements
+    RankConnectionInfo *const connection_info = &emplace_it->second;
+    RankPairInfo<CoordT> *const rank_info = &rank_info_it->second;
+    const vp_t partner_rank = rank_info_it->first;
+
 #pragma omp task default(none)                                                 \
     shared(mc_array, cg_array, rng_manager, timer_manager)                     \
-    firstprivate(emplace_it, rank_info_it)
+    firstprivate(connection_info, rank_info, partner_rank)
     {
-      reconstruct_received_info(
-          rank_info_it->second.receiver_info_,
-          rank_info_it->second.remote_indexed_coord_cache_);
+      reconstruct_received_info(rank_info->receiver_info_,
+                                rank_info->remote_indexed_coord_cache_);
       compute_target_connections<CoordT, inverted_source_target>(
-          emplace_it->second, rank_info_it->second, mc_array, cg_array,
-          rng_manager, timer_manager, rank_info_it->first);
+          *connection_info, *rank_info, mc_array, cg_array, rng_manager,
+          timer_manager, partner_rank);
     }
   }
 }

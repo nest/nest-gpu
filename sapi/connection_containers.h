@@ -48,8 +48,8 @@
  *   of its pivot leaf. They are driver nodes, so a block lists the pool nodes
  *   of its driver, except with the fixed in-degree rule, where they are pool
  *   nodes and a block lists the driver nodes of its pool node
- *   (`ConnectionGenerator::sort_by_pool_indexes`,
- *   `RankConnectionInfo::sort_by_pool_indexes_`).
+ *   (`ConnectionGenerator::aggregate_by_pool_indexes`,
+ *   `RankConnectionInfo::aggregate_by_pool_indexes_`).
  * - A *connection task* (`ConnectionTask`) is the unit of work of a connection
  *   generator: one pivot leaf of a rank pair with its filtered nodes, and
  *   every leaf that combines with it in a leaf pair (the term leaf is defined
@@ -83,8 +83,15 @@
  * @ingroup connections
  */
 
+#include <algorithm>
+#include <cstddef>
+#include <deque>
 #include <limits>
 #include <map>
+#include <type_traits>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "node_containers.h"
 #include "sapi_forward_declarations.h"
@@ -322,9 +329,9 @@ struct ConnectionVectors {
 struct RankConnectionInfo {
   /**
    * Whether the blocks are keyed by pool (target) index; set from
-   * `ConnectionGenerator::sort_by_pool_indexes`.
+   * `ConnectionGenerator::aggregate_by_pool_indexes`.
    */
-  bool sort_by_pool_indexes_ = false;
+  bool aggregate_by_pool_indexes_ = false;
 
   /** Whether the consolidation splits the connections into partitions. */
   bool partition_connections_ = false;
@@ -401,10 +408,10 @@ struct RankConnectionInfo {
    * `partition_connections_` the result is one `ConnectionVectors` with all
    * the connections, in the order of the blocks. With it, partition `k`
    * holds the `k`-th connection of each pivot node, or, with
-   * `sort_by_pool_indexes_`, the `k`-th occurrence of each source index in the
-   * order the blocks are walked. No source index occurs twice in a partition,
-   * and the repeated pairs that multiplicity produces fall in different
-   * partitions. The partitions are filled in parallel with an OpenMP
+   * `aggregate_by_pool_indexes_`, the `k`-th occurrence of each source index in
+   * the order the blocks are walked. No source index occurs twice in a
+   * partition, and the repeated pairs that multiplicity produces fall in
+   * different partitions. The partitions are filled in parallel with an OpenMP
    * `taskloop`.
    *
    * The connections are copied out of the blocks. With partitioning each

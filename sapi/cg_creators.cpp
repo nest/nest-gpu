@@ -20,6 +20,8 @@
  *
  */
 
+#include <cstdint>
+
 #include "cg_creators.h"
 #include "connection_generator.h"
 #include "creator_registry.h"

@@ -48,8 +48,9 @@
  * content length 0, zero tiles). It is still sent, so the partner knows that
  * nothing is coming. The tile, leaf and node indexes are 32 bits wide. A
  * payload is one message with an `int` count of words, so it must fit
- * `std::numeric_limits<int32_t>::max()` words (`fits_message` of
- * `PayloadSizes`), which `validate_spatial_connections`
+ * `std::numeric_limits<int32_t>::max()` words, and its header fields are
+ * counted in `int32_t` (`fits_message` of `PayloadSizes`), which
+ * `validate_spatial_connections`
  * (`spatial_communication.h`) checks for the largest payload every rank can
  * send before anything is sent. The order of tiles and leaves is that of the
  * sender's maps and carries no meaning; the order of the nodes of a leaf is
@@ -61,9 +62,13 @@
  */
 
 #include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include "mask_containers.h"
 #include "numerics.h"
@@ -139,13 +144,17 @@ struct PayloadSizes {
    * @brief Whether the payload fits one MPI message.
    *
    * A message has an `int` count of words, so the header and the content
-   * together must not exceed `std::numeric_limits<int32_t>::max()` words.
+   * together must not exceed `std::numeric_limits<int32_t>::max()` words. The
+   * header fields are counted in `int32_t` when written and read
+   * (`header_write`, `header_read`), so their number must not exceed it
+   * either; with two fields per word it can while the words still fit.
    *
-   * @return whether `header_words_ + content_words_` fits
+   * @return whether `header_words_ + content_words_` and `header_fields_` fit
    */
   bool fits_message() const {
     return header_words_ + content_words_ <=
-           std::numeric_limits<int32_t>::max();
+               std::numeric_limits<int32_t>::max() &&
+           header_fields_ <= std::numeric_limits<int32_t>::max();
   }
 };
 
