@@ -462,12 +462,11 @@ public:
       inode_t **h_target_arr, inode_t *n_target_arr, int indegree,
       int i_host_group, SynSpec &syn_spec) = 0;
 
-  virtual int manual_assign_connections(inode_t first_source, inode_t *sources,
-                                        inode_t *targets, float *weights,
-                                        float *delays, uint64_t count,
-                                        bool remote_connect_flag,
-                                        bool remote_source_flag,
-                                        SynSpec &syn_spec) = 0;
+  virtual int manual_assign_connections(
+      const inode_t first_source, const inode_t *sources,
+      const inode_t *targets, const float *weights, const float *delays,
+      const uint64_t count, const bool remote_connect_flag,
+      const bool remote_source_flag, SynSpec &syn_spec) = 0;
 
   int InitTimers() {
     InsertHostGroupSourceNode_time_ = 0;
@@ -1264,10 +1263,13 @@ public:
                                        int indegree, int i_host_group,
                                        SynSpec &syn_spec);
 
-  int manual_assign_connections(inode_t first_source, inode_t *sources,
-                                inode_t *targets, float *weights, float *delays,
-                                uint64_t count, bool remote_connect_flag,
-                                bool remote_source_flag, SynSpec &syn_spec);
+  int manual_assign_connections(const inode_t first_source,
+                                const inode_t *sources, const inode_t *targets,
+                                const float *weights, const float *delays,
+                                const uint64_t count,
+                                const bool remote_connect_flag,
+                                const bool remote_source_flag,
+                                SynSpec &syn_spec);
 
   int addOffsetToExternalNodeIds(uint n_local_nodes);
 
@@ -3675,9 +3677,10 @@ int ConnectionTemplate<ConnKeyT, ConnStructT>::connectFixedOutdegree(
 
 template <class ConnKeyT, class ConnStructT>
 int ConnectionTemplate<ConnKeyT, ConnStructT>::manual_assign_connections(
-    inode_t first_source, inode_t *sources, inode_t *targets, float *weights,
-    float *delays, uint64_t count, bool remote_connect_flag,
-    bool remote_source_flag, SynSpec &syn_spec) {
+    const inode_t first_source, const inode_t *sources, const inode_t *targets,
+    const float *weights, const float *delays, const uint64_t count,
+    const bool remote_connect_flag, const bool remote_source_flag,
+    SynSpec &syn_spec) {
 
   if (remote_connect_flag && !remote_source_flag)
     syn_spec.syn_group_ |= 1 << max_syn_nbits_;

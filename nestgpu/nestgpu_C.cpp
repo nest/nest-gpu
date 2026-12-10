@@ -35,7 +35,7 @@
 
 template <bool is_remote>
 void create_spatial_connections(const int source_rank, const int target_rank,
-                                sapi::ConnectionVectors &conn_vec,
+                                const sapi::ConnectionVectors &conn_vec,
                                 const bool is_remote_source,
                                 ConnSpec &conn_spec, SynSpec &syn_spec,
                                 NESTGPU *ngpu_instance) {
@@ -1976,15 +1976,17 @@ compute_spatial_connections(std::size_t source_index, std::size_t target_index,
       conn_spec.use_all_remote_source_nodes_ = false;
 
       if (!conn_map_ptr->incoming_connections_.empty()) {
-        for (auto &[remote_rank, rank_connection_info] :
+        for (const auto &[remote_rank, rank_connection_info] :
              conn_map_ptr->incoming_connections_) {
           if (remote_rank != local_rank)
-            for (auto &conn_vec : rank_connection_info.partitioned_connections_)
+            for (const auto &conn_vec :
+                 rank_connection_info.partitioned_connections_)
               create_spatial_connections<true>(
                   static_cast<int>(remote_rank), local_rank, conn_vec, false,
                   conn_spec, syn_spec, NESTGPU_instance);
           else
-            for (auto &conn_vec : rank_connection_info.partitioned_connections_)
+            for (const auto &conn_vec :
+                 rank_connection_info.partitioned_connections_)
               create_spatial_connections<false>(
                   static_cast<int>(remote_rank), local_rank, conn_vec, false,
                   conn_spec, syn_spec, NESTGPU_instance);
@@ -1992,15 +1994,17 @@ compute_spatial_connections(std::size_t source_index, std::size_t target_index,
       }
 
       if (!conn_map_ptr->outgoing_connections_.empty()) {
-        for (auto &[remote_rank, rank_connection_info] :
+        for (const auto &[remote_rank, rank_connection_info] :
              conn_map_ptr->outgoing_connections_) {
           if (remote_rank != local_rank)
-            for (auto &conn_vec : rank_connection_info.partitioned_connections_)
+            for (const auto &conn_vec :
+                 rank_connection_info.partitioned_connections_)
               create_spatial_connections<true>(
                   local_rank, static_cast<int>(remote_rank), conn_vec, true,
                   conn_spec, syn_spec, NESTGPU_instance);
           else
-            for (auto &conn_vec : rank_connection_info.partitioned_connections_)
+            for (const auto &conn_vec :
+                 rank_connection_info.partitioned_connections_)
               create_spatial_connections<false>(
                   local_rank, static_cast<int>(remote_rank), conn_vec, false,
                   conn_spec, syn_spec, NESTGPU_instance);

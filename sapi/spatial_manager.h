@@ -129,7 +129,7 @@ public:
   std::size_t
   insert_positions_in_tiles(const RankNodeSequenceMap &node_sequences_per_rank);
 
-  std::pair<std::size_t, DistributedConnectionInfo *>
+  std::pair<std::size_t, const DistributedConnectionInfo *>
   compute_spatial_connections(
       const std::size_t source_index, const std::size_t target_index,
       const MaskParameters &mask_parameters,

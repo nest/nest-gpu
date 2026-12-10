@@ -210,7 +210,7 @@ std::size_t CAPI::insert_positions_in_tiles(
   return _manager().insert_positions_in_tiles(node_sequences_per_rank);
 }
 
-std::pair<std::size_t, DistributedConnectionInfo *>
+std::pair<std::size_t, const DistributedConnectionInfo *>
 CAPI::compute_spatial_connections(const std::size_t source_index,
                                   const std::size_t target_index,
                                   const MPStruct &mask_parameters,

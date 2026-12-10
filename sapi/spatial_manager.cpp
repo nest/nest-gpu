@@ -430,11 +430,13 @@ void initialize_connection_parameters(
 }
 
 template <Coordinate CoordT>
-std::pair<std::size_t, DistributedConnectionInfo *> compute_spatial_connections(
-    SpatialManagerState &manager, DimensionState<CoordT> &state,
-    const std::size_t source_index, const std::size_t target_index,
-    const MaskParameters &mask_parameters,
-    const ConnectionParameters &connection_parameters) {
+std::pair<std::size_t, const DistributedConnectionInfo *>
+compute_spatial_connections(SpatialManagerState &manager,
+                            DimensionState<CoordT> &state,
+                            const std::size_t source_index,
+                            const std::size_t target_index,
+                            const MaskParameters &mask_parameters,
+                            const ConnectionParameters &connection_parameters) {
   throw_if_not_initialized(manager, state);
 
   // Unknown population indexes fail before any creator is built
@@ -796,7 +798,7 @@ std::size_t SpatialManager::insert_positions_in_tiles(
   });
 }
 
-std::pair<std::size_t, DistributedConnectionInfo *>
+std::pair<std::size_t, const DistributedConnectionInfo *>
 SpatialManager::compute_spatial_connections(
     const std::size_t source_index, const std::size_t target_index,
     const MaskParameters &mask_parameters,
