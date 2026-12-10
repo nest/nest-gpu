@@ -266,15 +266,18 @@ constexpr inline bool leq_test(const space_t smaller, const space_t bigger) {
  *
  * Applies to squared lengths and dot products of a shape with edges up to
  * `sqrt(max_length2)` long and vertices up to `sqrt(max_coord2)` from the
- * origin. Computing a product of coordinate differences rounds it by about 3
- * ulps of its size (Ozaki, Bünger, Ogita, Oishi, Rump, Simple floating-point
- * filters for the two-dimensional orientation problem, BIT Numer. Math.
- * 56:729-749, 2016, https://doi.org/10.1007/s10543-015-0574-9), and the
- * vertices themselves (midpoints of split tiles, rotated corners) are rounded
- * by a few ulps of their coordinates, which moves the product by a few ulps of
- * coordinate * length. The tolerance follows the shape's size and distance
- * from the origin, so equal lengths and right angles are found at every scale
- * and false ones only within rounding.
+ * origin. A sum of products of coordinate differences is rounded by a few
+ * units of roundoff of the sum of the absolute values of its terms: at most
+ * `3 eps + 16 eps^2` of it for a 2D orientation determinant, `eps = 2^-53`
+ * being the unit roundoff (half an ulp) of a double (Shewchuk's stage A bound
+ * as given in M. Bartels, V. Fisikopoulos, M. Weiser, Fast floating-point
+ * filters for robust predicates, BIT Numerical Mathematics 63(2), article 31,
+ * 2023, example 1, https://doi.org/10.1007/s10543-023-00975-x, CC BY 4.0), and
+ * the vertices themselves (midpoints of split tiles, rotated corners) are
+ * rounded by a few ulps of their coordinates, which moves the product by a few
+ * ulps of coordinate * length. The tolerance follows the shape's size and
+ * distance from the origin, so equal lengths and right angles are found at
+ * every scale and false ones only within rounding.
  *
  * @param max_length2 largest squared edge length of the shape
  * @param max_coord2 largest squared distance of a vertex from the origin

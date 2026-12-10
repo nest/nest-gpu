@@ -204,8 +204,13 @@ inline AnyRNG &rank_rng(const RandomManager &rng_manager) {
  * distribution are copies, so a task's firstprivate values are never modified
  * and every call draws with its own distribution object. With `balanced` the
  * bins are distinct: they are the first `batches` steps of a Fisher-Yates
- * shuffle of all bins. The distribution is over tile indexes of type
- * `tileidx_t`, which `std::uniform_int_distribution` accepts directly.
+ * shuffle of all bins (Durstenfeld's in-place form, Communications of the
+ * ACM, 1964). The steps draw one of the equiprobable ordered samples, so the
+ * bins are a uniform subset (Y. Zhang, Exact Online Rank Recycling in Floyd's
+ * Uniform Subset Sampler, arXiv:2607.14302, 2026,
+ * https://arxiv.org/abs/2607.14302, CC BY 4.0). The distribution is over
+ * tile indexes of type `tileidx_t`, which `std::uniform_int_distribution`
+ * accepts directly.
  *
  * @tparam balanced `true` to draw distinct bins (the remainder of a balanced
  * distribution), `false` to draw with repetition
@@ -333,7 +338,11 @@ void batched_draw(std::vector<T> &out, I batches, AnyRNG &rng,
  * index from 0 to `num_threads - 1`, whichever thread runs it. With more bins
  * than draws per thread the drawn bins are recorded and added up; otherwise
  * each thread fills a dense buffer and one taskloop over bin chunks sums the
- * buffers. The integer sums do not depend on the merge order.
+ * buffers. The integer sums do not depend on the merge order. Private
+ * histograms per thread summed at the end ("privatization") avoid contention
+ * on shared bins (S. Ashkiani, A. Davidson, U. Meyer, J. D. Owens, GPU
+ * Multisplit: an extended study of a parallel algorithm, arXiv:1701.01189,
+ * 2017, https://arxiv.org/abs/1701.01189, CC BY 4.0).
  *
  * @tparam global `true` for the thread-synchronized streams, `false` for the
  * thread-specific ones (`thread_rng`)

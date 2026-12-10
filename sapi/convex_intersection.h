@@ -104,11 +104,7 @@ concept SupportFunction =
  * @param direction direction `u` of the query
  * @return a point of A - B farthest along `direction`
  *
- * @par References
- * G. van den Bergen, A Fast and Robust GJK Implementation for Collision
- * Detection of Convex Objects, Journal of Graphics Tools 4(2):7-25, 1999.
- * https://doi.org/10.1080/10867651.1999.10487502
- * @see convex_sets_intersect
+ * @see convex_sets_intersect (references)
  * @ingroup geometry
  */
 template <Coordinate CoordT, SupportFunction<CoordT> SupportA,
@@ -153,11 +149,14 @@ inline CoordT difference_support(const SupportA &support_a,
  * @pre `0 <= margin` (asserted, after the zero-direction check)
  *
  * @par References
- * E. G. Gilbert, D. W. Johnson, S. S. Keerthi, A fast procedure for computing
- * the distance between complex objects in three-dimensional space, IEEE
- * Journal on Robotics and Automation 4(2):193-203, 1988.
- * https://doi.org/10.1109/56.2083, and its boolean form (van den Bergen 1999,
- * see `difference_support`).
+ * GJK is due to Gilbert, Johnson and Keerthi (IEEE Journal on Robotics and
+ * Automation, 1988). The support point of the Minkowski difference, the
+ * boolean collision query and its early stop at a separating direction are
+ * described in L. Montaut, Q. Le Lidec, V. Petrik, J. Sivic, J. Carpentier,
+ * GJK++: Leveraging Acceleration Methods for Faster Collision Detection, IEEE
+ * Transactions on Robotics 40:2564-2581, 2024,
+ * https://doi.org/10.1109/TRO.2024.3386370 (CC BY-ND 4.0 copy:
+ * https://hal.science/hal-04070039).
  * @ingroup geometry
  */
 template <Coordinate CoordT, SupportFunction<CoordT> SupportA,

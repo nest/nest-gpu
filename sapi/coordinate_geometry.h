@@ -642,10 +642,7 @@ inline bool flat_cell(const space_t det, const CellEdges<CoordT> edges) {
  * @param corner the corner the edges start from
  * @return the tolerance, `edge_product_tolerance` of the longest edge and the
  *         corner in 2D, multiplied by the longest edge length in 3D
- * @par References
- * Shewchuk, Adaptive precision floating-point arithmetic and fast robust
- * geometric predicates, Discrete Comput. Geom. 18(3):305-363, 1997,
- * https://doi.org/10.1007/PL00009321
+ * @see edge_product_tolerance (rounding of such products)
  */
 template <Coordinate CoordT>
 space_t cell_tolerance(const CellEdges<CoordT> edges, const CoordT &corner) {
@@ -979,7 +976,9 @@ inline space_t max_difference_norm2(const PointRange &a, const PointRange &b,
  * @pre At least one and at most `D + 1` points (asserted).
  * @par References
  * Welzl, Smallest enclosing disks (balls and ellipsoids), LNCS 555:359-370,
- * 1991, https://doi.org/10.1007/BFb0038202
+ * 1991, https://doi.org/10.1007/BFb0038202, section 3, "Balls" (p. 363): a
+ * sphere in d dimensions is determined by d + 1 points (author copy:
+ * https://people.inf.ethz.ch/emo/PublFiles/SmallEnclDisk_LNCS555_91.pdf)
  */
 template <Coordinate CoordT, typename PointRange>
 CircumscribedRadius<CoordT> smallest_enclosing_ball(const PointRange &points) {
@@ -1256,8 +1255,12 @@ inline CoordT closest_point_on_segment_to_origin(Simplex<CoordT> &simplex) {
  * @param[in,out] simplex the triangle, three vertices (`size_` 3)
  * @return the closest point of the triangle to the origin
  * @par References
- * C. Ericson, Real-Time Collision Detection, Morgan Kaufmann, 2005, section
- * 5.1.5 "Closest Point on Triangle to Point", https://doi.org/10.1201/b14581
+ * The Voronoi-region classification follows Ericson, Real-Time Collision
+ * Detection (2005), section 5.1.5. The closest point of a triangle to a point
+ * is also derived in D. Eberly, Distance Between Point and Triangle in 3D,
+ * Geometric Tools, 2020, by a region analysis of the triangle's parameter
+ * plane (CC BY 4.0):
+ * https://www.geometrictools.com/Documentation/DistancePoint3Triangle3.pdf
  * @see convex_sets_intersect
  */
 template <Coordinate CoordT>
@@ -1345,9 +1348,8 @@ CoordT closest_point_on_triangle_to_origin(Simplex<CoordT> &simplex) {
  * @param[in,out] simplex the tetrahedron, four vertices (`size_` 4)
  * @return the closest point of the tetrahedron to the origin
  * @par References
- * Ericson, Real-Time Collision Detection (reference of
- * `closest_point_on_triangle_to_origin`), section 5.1.6 "Closest Point on
- * Tetrahedron to Point"
+ * The reduction to the faces follows Ericson, Real-Time Collision Detection
+ * (2005), section 5.1.6 (see `closest_point_on_triangle_to_origin`).
  * @see convex_sets_intersect
  */
 Coord3D closest_point_on_tetrahedron_to_origin(Simplex<Coord3D> &simplex);

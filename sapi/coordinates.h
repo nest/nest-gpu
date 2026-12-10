@@ -741,9 +741,10 @@ static_assert(Coordinate<Coord2D> && Coordinate<Coord3D>);
  *
  * A point, a segment, a triangle and, in 3D, a tetrahedron (at most `D + 1`
  * points). A k-simplex is the convex hull of k + 1 affinely independent
- * points (B. Grünbaum, Convex Polytopes, 2nd ed., Graduate Texts in
- * Mathematics, Springer, New York, 2003.
- * https://doi.org/10.1007/978-1-4613-0019-9).
+ * points (S. Boyd, L. Vandenberghe, Convex Optimization, Cambridge University
+ * Press, 2004, section 2.2.4, "Simplexes", eq. (2.7),
+ * https://doi.org/10.1017/CBO9780511804441; free copy at
+ * https://web.stanford.edu/~boyd/cvxbook/).
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @see convex_sets_intersect

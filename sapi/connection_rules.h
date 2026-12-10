@@ -407,12 +407,10 @@ std::size_t generate_probabilistic_connections(
  * @pre `selected_connections` is empty, `0 <= connection_counts`, and with a
  * kernel `connection_probabilities` has one positive entry per candidate
  * @par References
- * Efraimidis and Spirakis, Weighted random sampling with a reservoir,
- * Information Processing Letters 97(5), 2006,
- * https://doi.org/10.1016/j.ipl.2005.11.003
- * (the original algorithm); Efraimidis, Weighted random sampling over data
- * streams, arXiv:1012.0256, 2010, https://arxiv.org/abs/1012.0256 (an openly
- * readable description of the keys and the exponential jumps).
+ * A-ExpJ is due to Efraimidis and Spirakis (Information Processing Letters,
+ * 2006). Its keys and its exponential jump step are given in Wikipedia,
+ * "Reservoir sampling", sections "Algorithm A-Res" and "Algorithm A-ExpJ",
+ * https://en.wikipedia.org/wiki/Reservoir_sampling (CC BY-SA 4.0).
  */
 template <bool allow_multiplicity, bool has_kernel>
 void compute_fixed_connections(

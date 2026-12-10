@@ -1758,8 +1758,8 @@ def max_ratio(ratio: fractions.Fraction) -> fractions.Fraction:
 
 # Offset-row (pointy-top) hexagon lattice: centers sqrt(3) edge_length apart
 # within a row, rows 1.5 edge_length apart, every other row shifted by half
-# a column (sections "Offset coordinates" and, for the spacings, "Hex to
-# pixel"):
+# a column (sections "Coordinate Systems: Offset coordinates" and, for the
+# spacings, "Geometry: Spacing"):
 #   A. Patel, Hexagonal Grids, Red Blob Games, 2013 (updated 2026).
 #   https://www.redblobgames.com/grids/hexagons/
 def hexagon_period_aspect2(nx: int, ny: int) -> fractions.Fraction:

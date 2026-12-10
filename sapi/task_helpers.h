@@ -107,6 +107,15 @@ inline nodeidx_t chunk_target(const nodeidx_t total_weight,
  * negative (all asserted only). The caller guarantees them: the weights are
  * node counts of the local rank. The caller handles zero jobs before the
  * call (`slice_jobs_in_chunks` returns early).
+ *
+ * @par References
+ * Splitting weighted jobs into consecutive blocks so that the heaviest block
+ * is as light as possible is the one-dimensional partitioning problem; the
+ * left-to-right fill up to a weight bound is its "Probe" test. Both are
+ * stated in C. Konrad, Streaming Partitioning of Sequences and Trees, 19th
+ * International Conference on Database Theory (ICDT 2016), LIPIcs 48, article
+ * 13, 2016, https://doi.org/10.4230/LIPIcs.ICDT.2016.13 (CC BY). Here the
+ * bound is the fixed target `chunk_target` rather than a searched optimum.
  * @see get_num_chunks
  */
 std::vector<nodeidx_t> chunk_bounds(const std::vector<nodeidx_t> &weights,
@@ -144,6 +153,15 @@ inline nodeidx_t get_num_chunks() {
  * @pre `0 < num_bins && num_bins <= weights.size()` (asserted only). The
  * caller guarantees it: it handles an empty job list before the call and
  * passes the smaller of the thread count and the job count.
+ *
+ * @par References
+ * The rule is Graham's longest processing time (LPT) heuristic (SIAM Journal
+ * on Applied Mathematics, 1969), with its makespan within `4/3 - 1/(3 m)` of
+ * the optimum on `m` bins, as stated in A. Benoit, L.-C. Canon, R. Elghazi,
+ * P.-C. Heam, An update on the asymptotic optimality of the longest processing
+ * time heuristic, Journal of Scheduling 29(2):125-141, 2026,
+ * https://doi.org/10.1007/s10951-025-00862-z (CC BY 4.0 copy:
+ * https://inria.hal.science/hal-05573804).
  * @see chunk_bounds
  */
 std::vector<std::vector<std::size_t>>
