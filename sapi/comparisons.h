@@ -23,10 +23,38 @@
 #ifndef COMPARISONS_H
 #define COMPARISONS_H
 
+/**
+ * @file comparisons.h
+ * @brief Comparison of the filtered node collections of two ranks.
+ *
+ * Holds `compare_indexed_node_ptr_maps`, which `CommunicationInfo::operator==`
+ * (`mask_containers.h`) uses to compare the filtered nodes of two infos. Only
+ * the tests call that operator, so only they reach this file.
+ *
+ * @ingroup nodes
+ */
+
 #include "node_containers.h"
 #include "sapi_forward_declarations.h"
 
 namespace sapi {
+/**
+ * @brief Whether two filtered node collections hold the same nodes.
+ *
+ * The collections are compared by value, not by address: both have the same
+ * tile indices, each tile has the same leaf indices, and each leaf has the same
+ * number of nodes with equal node index and equal coordinates, in the same
+ * order. The order of the tiles and leaves in the maps does not matter. The
+ * nodes of a leaf are compared element by element, because a leaf holds the
+ * views of its filtered nodes in index order.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param left first collection
+ * @param right second collection
+ * @return whether the two collections are equal
+ * @note Used only by the tests, through `CommunicationInfo::operator==`; the
+ * library itself never calls it.
+ */
 template <Coordinate CoordT>
 bool compare_indexed_node_ptr_maps(
     const FilteredTileNodeCollection<CoordT> &left,

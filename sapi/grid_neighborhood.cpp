@@ -25,6 +25,13 @@
 
 #include "grid_neighborhood.h"
 
+/**
+ * @file grid_neighborhood.cpp
+ * @brief Text description of a `GridNeighborhood`.
+ *
+ * @ingroup grids
+ */
+
 namespace sapi {
 std::string GridNeighborhood::to_string() const {
   assert(has_owners_);

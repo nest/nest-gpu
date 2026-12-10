@@ -20,6 +20,13 @@
  *
  */
 
+/**
+ * @file random_manager.cpp
+ * @brief Construction and initialization of `RandomManager`.
+ *
+ * @ingroup runtime
+ */
+
 #include "random_manager.h"
 #include "numerics.h"
 #include "rng_creators.h"
@@ -38,6 +45,7 @@ RandomManager::RandomManager(const vp_t local_rank, const vp_t num_processes)
   current_creator_ = rng_registry_.get_creator(DEFAULT_RNG_TYPE_).get();
 }
 
+// The seed lists are documented at the declaration in random_manager.h.
 // Re-initialization needs no explicit teardown: the unique_ptr assignments
 // below destroy the previous engines and TAArray::clone re-prepares the
 // per-thread arrays.

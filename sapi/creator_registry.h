@@ -23,6 +23,35 @@
 #ifndef CREATOR_REGISTRY_H
 #define CREATOR_REGISTRY_H
 
+/**
+ * @defgroup registries Registries and creators
+ * @brief String-keyed registries from which masks, functors, generators and
+ * random engines are created by name.
+ *
+ * A `CreatorRegistry<RT>` maps a name to a stateless creator of `RT`. The
+ * spatial manager holds a registry for masks, grid functors (target position
+ * shifts, shifted origins and cached tiles), unary and displacement numeric
+ * functors and connection generators, and the random manager holds one for
+ * random engines (`rng_creators.h`). Each kind registers its creators once and
+ * later looks them up by the name that the caller passes. The names of the
+ * masks, functors, connection rules and random engines are among those that
+ * `CAPI::get_parameter_names` lists for Python. The creator files
+ * themselves (`mask_creators`, `gf*_creators`, `nf_*`, `cg_creators`,
+ * `rng_creators`) stay in the groups of their topics.
+ */
+
+/**
+ * @file creator_registry.h
+ * @brief The string-keyed `CreatorRegistry` that holds creators by name.
+ *
+ * Holds `CreatorRegistry`, a template over the type `RT` that its creators
+ * create. The creators derive from `StateLessCreator<RT>`
+ * (`type_erasure_helpers.h`), so a registry owns one object per name and the
+ * caller picks the `create` overload that takes the parameters of the object.
+ *
+ * @ingroup registries
+ */
+
 #include <algorithm>
 #include <concepts>
 #include <memory>
@@ -35,15 +64,53 @@
 #include "sapi_forward_declarations.h"
 
 namespace sapi {
+/**
+ * @brief Registry that owns one creator of `RT` per name.
+ *
+ * A name identifies a creator uniquely: registering it twice is an error, and
+ * so is looking up a name that was never registered. The registry stores the
+ * creators as `std::unique_ptr` and hands out only references, so it is
+ * movable but its creators are never shared or copied. The names that the
+ * registration sites use come from the constant name tables
+ * (`TILE_SHAPE_NAMES`, `MASK_SHAPE_NAMES`, `CONNECTION_RULE_NAMES`,
+ * the RNG names of `rng_names()` in `api_converters.cpp`, ...), which are the
+ * valid parameter values in Python (see the group description).
+ *
+ * @tparam RT type that the registered creators create
+ * @ingroup registries
+ */
 template <typename RT> class CreatorRegistry {
 public:
+  /**
+   * @brief Registers a new creator of type `CT` under `name`.
+   *
+   * The registry constructs the creator with its default constructor.
+   *
+   * @tparam CT creator type, derived from `StateLessCreator<RT>`
+   * @param[in,out] name name to register; moved into the registry unless it
+   * is already registered
+   * @throws std::invalid_argument if `name` is already registered. The
+   * registry is unchanged then.
+   */
   template <std::derived_from<StateLessCreator<RT>> CT>
   void register_creator(std::string &&name);
 
+  /**
+   * @brief Returns the creator registered under `name`.
+   *
+   * The message of the exception lists the registered names in sorted order,
+   * so it does not depend on the hash order of the registry.
+   *
+   * @param name name of the creator
+   * @return reference to the creator, valid as long as the registry lives
+   * @throws std::invalid_argument if `name` is not registered; the message
+   * holds `name` and all registered names, or says that none is registered.
+   */
   const std::unique_ptr<StateLessCreator<RT>> &
   get_creator(const std::string &name) const;
 
 protected:
+  /** Creators by name. */
   std::unordered_map<std::string, std::unique_ptr<StateLessCreator<RT>>>
       registry_;
 };

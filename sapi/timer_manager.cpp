@@ -25,6 +25,14 @@
 #include "timer_manager.h"
 #include "vp_interface.h"
 
+/**
+ * @file timer_manager.cpp
+ * @brief Conversion of timer registries into maps and text, and the gathering
+ * of the recorded times (`timer_manager.h`).
+ *
+ * @ingroup runtime
+ */
+
 namespace sapi {
 std::unordered_map<std::string, double> TimerRegister::to_map() const {
   std::unordered_map<std::string, double> map;
