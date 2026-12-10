@@ -76,6 +76,15 @@
  * then in the tiles; each first step queues its result in the dimension state
  * and the second step consumes the newest entry.
  *
+ * Whether random numbers were drawn (`SpatialManagerState::rng_used_`) is
+ * tracked here, by the steps, and not by the `RandomManager` that hands out
+ * the engines. The operations it refuses (changing the seed, the engine or
+ * the thread count) must be refused on every rank or on none, or the streams
+ * that every rank shares would diverge. A rank can take part in a step that
+ * draws without drawing itself, for example a rank without tiles when the
+ * nodes are generated, so a flag set by the engines would differ between
+ * ranks. The steps set it on every rank once their arguments were validated.
+ *
  * @ingroup manager
  */
 
