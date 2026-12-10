@@ -84,11 +84,15 @@
 #include <cassert>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <span>
+#include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -135,11 +139,11 @@ template <typename I>
   requires std::integral<std::remove_cvref_t<I>>
 constexpr DISTRIBUTION_MODE get_distribution_mode(const I mode) {
   switch (mode) {
-  case uint8_t(DISTRIBUTION_MODE::FREE):
+  case static_cast<uint8_t>(DISTRIBUTION_MODE::FREE):
     return DISTRIBUTION_MODE::FREE;
-  case uint8_t(DISTRIBUTION_MODE::SQUEEZED):
+  case static_cast<uint8_t>(DISTRIBUTION_MODE::SQUEEZED):
     return DISTRIBUTION_MODE::SQUEEZED;
-  case uint8_t(DISTRIBUTION_MODE::BALANCED):
+  case static_cast<uint8_t>(DISTRIBUTION_MODE::BALANCED):
     return DISTRIBUTION_MODE::BALANCED;
   default:
     throw std::invalid_argument("Invalid distribution mode");

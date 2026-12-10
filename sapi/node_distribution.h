@@ -48,10 +48,15 @@
 #include <array>
 #include <cassert>
 #include <concepts>
+#include <cstddef>
+#include <cstdlib>
+#include <limits>
 #include <numeric>
 #include <random>
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "node_containers.h"
 #include "random_manager.h"

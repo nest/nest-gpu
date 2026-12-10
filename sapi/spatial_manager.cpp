@@ -120,9 +120,10 @@ void throw_if_not_initialized(const SpatialManagerState &manager,
 }
 
 template <Coordinate CoordT>
-split_t initialize_grid_parameters(SpatialManagerState &manager,
-                                   DimensionState<CoordT> &state,
-                                   const GridParameters &grid_parameters) {
+split_t initialize_grid_parameters(
+    SpatialManagerState &manager, DimensionState<CoordT> &state,
+    const std::vector<std::set<tileidx_t>> &rank_tiles_ownership,
+    const GridParameters &grid_parameters) {
   ScopedTimer gpt(manager.rank_timer_registry_, "grid_param_time");
 
   const auto gc = construct_gf_collection<CoordT>(
@@ -155,6 +156,17 @@ split_t initialize_grid_parameters(SpatialManagerState &manager,
         "Too many splits for the tile shape, at most " +
         std::to_string(max_splits<CoordT>(gc.ctc_.shape_)));
 
+  // Node creation counts the leaves of all tiles a rank owns in nodeidx_t;
+  // every rank holds the same ownership, so all ranks throw alike
+  const auto leaves_per_tile =
+      compute_leaves_count<CoordT>(num_splits, gc.ctc_.shape_);
+  for (const auto &owned_tiles : rank_tiles_ownership)
+    if (std::cmp_less(std::numeric_limits<nodeidx_t>::max() / leaves_per_tile,
+                      owned_tiles.size()))
+      throw std::invalid_argument(
+          "Too many leaves on one rank: " + std::to_string(owned_tiles.size()) +
+          " tiles of " + std::to_string(leaves_per_tile) + " leaves");
+
   state.wrap_geometry_ = gc.wrap_geometry();
   state.gc_array_.clone(gc);
 
@@ -169,8 +181,8 @@ void initialize_tile_grid(
   if (is_initialized(manager, state))
     throw std::runtime_error("Cannot generate tile grid more than once");
 
-  const auto num_splits =
-      initialize_grid_parameters(manager, state, grid_parameters);
+  const auto num_splits = initialize_grid_parameters(
+      manager, state, rank_tiles_ownership, grid_parameters);
 
   ScopedTimer ggt(manager.rank_timer_registry_, "grid_generation_time");
 

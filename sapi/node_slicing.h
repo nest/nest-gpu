@@ -43,6 +43,7 @@
 #include <deque>
 #include <limits>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -196,14 +197,15 @@ void check_insert_node_coord_pairs(
  *
  * For each non-empty leaf of the tile that can hold nodes of the source mask
  * (`get_optional_masked_sub_tiles`) it appends one empty output queue to
- * `tiled_coords` and one job that fills it to `jobs`, and the leaf's node
- * count (over all its stored sequences) to `job_weights`. The queues stay at
+ * `tiled_coords` and one job that fills it to `jobs`, and the number of the
+ * leaf's nodes the job takes to `job_weights`: every stored node without a
+ * filter, only those in `filtering_sequence` with one. The queues stay at
  * stable addresses in the deque.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param[in,out] tiled_coords output queues, one appended per job
  * @param[in,out] jobs jobs to run, one appended per non-empty leaf
- * @param[in,out] job_weights node count of each job
+ * @param[in,out] job_weights number of nodes each job takes
  * @param tile_index index of the tile
  * @param filtering_sequence nodes of the population in the tile, or an empty
  * sequence when slicing without a filter
@@ -238,12 +240,20 @@ void collect_slice_jobs(std::deque<FilteringCoordQueue<CoordT>> &tiled_coords,
     if (coord_map_it->empty())
       continue;
 
+    // The job's weight counts the nodes it takes: with a filter, only those
+    // of the filtering sequence
     nodeidx_t leaf_node_count = 0;
     for (const auto &coord_vec : *coord_map_it) {
-      assert(std::cmp_less_equal(coord_vec.size(),
+      assert(!coord_vec.empty() &&
+             std::cmp_less_equal(coord_vec.size(),
                                  std::numeric_limits<nodeidx_t>::max() -
                                      leaf_node_count));
-      leaf_node_count += static_cast<nodeidx_t>(coord_vec.size());
+      const NodeSequence stored_sequence{
+          coord_vec.cbegin()->first, static_cast<nodeidx_t>(coord_vec.size())};
+      leaf_node_count +=
+          filtering_sequence.second < 1
+              ? stored_sequence.second
+              : join_sequences(stored_sequence, filtering_sequence).second;
     }
 
     jobs.emplace_back(&tiled_coords.emplace_back(), &*coord_map_it,
@@ -295,7 +305,7 @@ void slice_leaf_jobs(const std::span<const LeafSliceJob<CoordT>> &jobs,
  * @tparam filtered `true` to take only the nodes of each job's filtering
  * sequence
  * @param jobs jobs to run
- * @param job_weights node count of each job, as long as `jobs`
+ * @param job_weights number of nodes each job takes, as long as `jobs`
  * @param mc_array masks of the threads (each task uses its thread's)
  * @pre Called by a single thread of a parallel region (the tasks are spawned
  * by it); several threads calling it would each slice all jobs.

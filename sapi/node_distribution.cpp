@@ -59,14 +59,16 @@ void claim_node_sequences(const RankNodeSequenceMap &node_sequences_per_rank,
     const auto rank_it = used_node_intervals.find(rank);
     if (rank_it == used_node_intervals.end())
       continue;
-    const auto &[first, count] = node_sequence;
     // Stored intervals are disjoint, so only the last one starting before the
     // end of the sequence can reach into it
-    const auto next = rank_it->second.lower_bound(first + count);
-    if (next != rank_it->second.begin() && first < std::prev(next)->second)
+    const auto next =
+        rank_it->second.lower_bound(node_sequence.first + node_sequence.second);
+    if (next != rank_it->second.begin() &&
+        node_sequence.first < std::prev(next)->second)
       throw std::invalid_argument(
           "Node sequence for rank " + std::to_string(rank) + " (first index " +
-          std::to_string(first) + ", " + std::to_string(count) +
+          std::to_string(node_sequence.first) + ", " +
+          std::to_string(node_sequence.second) +
           " nodes) overlaps the nodes of an earlier population");
   }
 

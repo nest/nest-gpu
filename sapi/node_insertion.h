@@ -50,7 +50,11 @@
  */
 
 #include <cassert>
+#include <cmath>
 #include <cstddef>
+#include <deque>
+#include <limits>
+#include <stdexcept>
 #include <tuple>
 #include <utility>
 

@@ -67,6 +67,11 @@ void grid_parameters_test(ApiTest &t) {
       "too many tiles", [&] { t.generate_grid(own, {65536, 65536}, {1, 1}); },
       "Too many tiles in the grid");
 
+  // 2^30 leaves per tile: the tiles of one rank (at least 2 of 16 with up to
+  // 8 processes) exceed the node index range
+  rejects("too many leaves on one rank", {1, 1}, "rectangle", 15,
+          "Too many leaves on one rank");
+
   t.reset();
   t.expect_no_throw("several splits", [&] {
     t.generate_grid(own, {4, 4}, {1, 1}, "rectangle", 4);

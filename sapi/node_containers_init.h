@@ -40,6 +40,7 @@
 #include <cassert>
 #include <cstddef>
 #include <set>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
