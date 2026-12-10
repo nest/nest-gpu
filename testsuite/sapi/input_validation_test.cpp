@@ -109,6 +109,15 @@ void distribution_test(ApiTest &t) {
   t.expect_throw<std::invalid_argument>(
       "unknown mode", [&] { t.distribute_nodes(100, {}, 7); },
       "Invalid distribution mode");
+  // Both modes are checked before the first step
+  t.expect_no_throw("valid modes",
+                    [&] { t.capi.validate_distribution_modes(0, 2); });
+  t.expect_throw<std::invalid_argument>(
+      "unknown grid mode", [&] { t.capi.validate_distribution_modes(7, 2); },
+      "Invalid distribution mode");
+  t.expect_throw<std::invalid_argument>(
+      "unknown tile mode", [&] { t.capi.validate_distribution_modes(2, 7); },
+      "Invalid distribution mode");
   t.expect_throw<std::invalid_argument>(
       "negative number of nodes", [&] { t.distribute_nodes(-1); },
       "Cannot distribute a negative number of nodes");
@@ -323,6 +332,21 @@ void node_sequences_test(ApiTest &t) {
       "Too many positions to insert");
 }
 
+// The thread count passed to init_omp is range-checked like that of
+// set_max_omp_threads; 0 keeps the current maximum. Without OpenMP nothing is
+// checked.
+void thread_count_test([[maybe_unused]] ApiTest &t) {
+#ifdef HAVE_OMP
+  t.expect_throw<std::invalid_argument>(
+      "negative thread count", [] { init_omp(-1); },
+      "Incorrect number of threads");
+  t.expect_throw<std::invalid_argument>(
+      "too many threads", [] { init_omp((1 << 30) + 1); },
+      "Incorrect number of threads");
+  t.expect_no_throw("current thread count", [] { init_omp(0); });
+#endif
+}
+
 // The largest payload of a rank has to fit one MPI message (int count of
 // 64-bit words). Only the size computation is checked: reaching the runtime
 // rejection needs about 9e8 nodes on one rank.
@@ -352,6 +376,7 @@ int main(int argc, char **argv) {
     connection_parameters_test(t);
     node_sequences_test(t);
     payload_limit_test(t);
+    thread_count_test(t);
     t.reset();
     result = t.result();
   }

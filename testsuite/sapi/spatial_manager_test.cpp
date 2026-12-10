@@ -9,8 +9,8 @@ std::size_t generate_nodes(SpatialManager &spam,
                            std::vector<nodeidx_t> &total_nodes_per_rank,
                            const tileidx_t num_procs,
                            const std::optional<std::set<tileidx_t>> &tiles) {
-  const auto node_counts_per_rank = spam.distribute_nodes_in_grid(
-      100, tiles, uint8_t(DISTRIBUTION_MODE::SQUEEZED));
+  const auto node_counts_per_rank =
+      spam.distribute_nodes_in_grid(100, tiles, DISTRIBUTION_MODE::SQUEEZED);
 
   RankNodeSequenceMap rns_map;
   for (tileidx_t rank = 0; rank < num_procs; ++rank) {
@@ -25,8 +25,7 @@ std::size_t generate_nodes(SpatialManager &spam,
   }
   assert_equal_across_ranks(total_nodes_per_rank);
 
-  return spam.generate_nodes_in_tiles(rns_map,
-                                      uint8_t(DISTRIBUTION_MODE::FREE));
+  return spam.generate_nodes_in_tiles(rns_map, DISTRIBUTION_MODE::FREE);
 }
 
 std::size_t insert_nodes(SpatialManager &spam,

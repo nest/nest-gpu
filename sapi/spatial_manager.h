@@ -251,7 +251,7 @@ public:
    * @throws std::invalid_argument ("Invalid grid dimensions") if `dimensions`
    * is neither 2 nor 3.
    */
-  explicit SpatialManager(const std::size_t dimensions);
+  explicit SpatialManager(const dim_t dimensions);
 
   /**
    * @brief Builds a manager of 2D or 3D grids for the given rank and number of
@@ -265,7 +265,7 @@ public:
    * @throws std::invalid_argument ("Invalid rank R for N processes") if
    * `local_rank` is negative or not below `num_processes`.
    */
-  SpatialManager(const std::size_t dimensions, const vp_t local_rank,
+  SpatialManager(const dim_t dimensions, const vp_t local_rank,
                  const vp_t num_processes);
 
   /** @cond */
@@ -424,26 +424,25 @@ public:
    * The counts are drawn from the streams that are the same on every rank, so
    * all ranks agree, and the result is queued as the pending data of the
    * second step, `generate_nodes_in_tiles`. Every first step is completed by
-   * exactly one second step, also for a population without nodes. The mode is
-   * checked before anything else. Sets `rng_used`, once the arguments passed
-   * their validation.
+   * exactly one second step, also for a population without nodes. Sets
+   * `rng_used`, once the arguments passed their validation.
    *
    * @param num_nodes number of nodes of the population
    * @param target_tiles tiles to distribute the nodes over, or no value for
    * all tiles; requires the squeezed or balanced mode
-   * @param distribution_mode distribution mode of the grid (`DISTRIBUTION_MODE`
-   * as an integer)
+   * @param distribution_mode distribution mode of the grid, a valid mode (the
+   * C API converts and checks it)
    * @return the number of nodes to instantiate in each rank, one entry per
    * process
    * @throws std::runtime_error if the grid is not initialized.
-   * @throws std::invalid_argument if the mode is invalid or the distribution
-   * is rejected (`validate_node_distribution`).
+   * @throws std::invalid_argument if the distribution is rejected
+   * (`validate_node_distribution`).
    * @see generate_nodes_in_tiles
    */
   NodeCountVector distribute_nodes_in_grid(
       const largenodeidx_t num_nodes,
       const std::optional<std::set<tileidx_t>> &target_tiles,
-      const uint8_t distribution_mode);
+      const DISTRIBUTION_MODE distribution_mode);
 
   /**
    * @brief First step of inserting a population: assigns the given positions
@@ -491,22 +490,22 @@ public:
    * caches the sequences as the next population and generates the positions
    * of the nodes of the local rank's leaves in OpenMP tasks. Sets `rng_used`
    * on every rank, also on ranks without tiles, so that the guarded operations
-   * are refused consistently. The mode is checked before anything else.
+   * are refused consistently.
    *
    * @param node_sequences_per_rank node sequence instantiated in each rank
-   * @param distribution_mode distribution mode within a tile
-   * (`DISTRIBUTION_MODE` as an integer)
+   * @param distribution_mode distribution mode within a tile, a valid mode
+   * (the C API converts and checks it)
    * @return the index of the population
    * @throws std::runtime_error if the grid is not initialized.
-   * @throws std::invalid_argument if the mode is invalid, no first step is
-   * pending ("Incorrect node generation data cache"), a sequence does not
-   * match the counts (`consolidate_node_sequences_per_tile_per_rank`) or
-   * reuses node indexes of an earlier population (`claim_node_sequences`).
+   * @throws std::invalid_argument if no first step is pending ("Incorrect node
+   * generation data cache"), a sequence does not match the counts
+   * (`consolidate_node_sequences_per_tile_per_rank`) or reuses node indexes of
+   * an earlier population (`claim_node_sequences`).
    * @see distribute_nodes_in_grid
    */
   std::size_t
   generate_nodes_in_tiles(const RankNodeSequenceMap &node_sequences_per_rank,
-                          const uint8_t distribution_mode);
+                          const DISTRIBUTION_MODE distribution_mode);
 
   /**
    * @brief Second step of inserting a population: places the instantiated
@@ -531,6 +530,30 @@ public:
    */
   std::size_t
   insert_positions_in_tiles(const RankNodeSequenceMap &node_sequences_per_rank);
+
+  /**
+   * @brief Drops the newest pending entry of the first step of generating a
+   * population, for a caller that abandons the procedure.
+   *
+   * A caller that cannot complete `distribute_nodes_in_grid` with
+   * `generate_nodes_in_tiles` (for example because creating its nodes failed)
+   * drops the entry instead, so the next population starts from a clean
+   * queue. A second step that throws leaves its entry, which this drops.
+   *
+   * @return whether an entry was pending (and dropped)
+   */
+  bool discard_pending_node_generation();
+
+  /**
+   * @brief Drops the newest pending entry of the first step of inserting a
+   * population, for a caller that abandons the procedure.
+   *
+   * The counterpart of `discard_pending_node_generation` for
+   * `insert_positions_in_grid` and `insert_positions_in_tiles`.
+   *
+   * @return whether an entry was pending (and dropped)
+   */
+  bool discard_pending_node_insertion();
 
   /**
    * @brief Connects the nodes of a source population to those of a target

@@ -188,8 +188,8 @@ template <typename RT> struct StateLessCreator;
 template <typename RT> class CreatorRegistry;
 
 // Forward declarations, defined in vp_interface.h
-template <typename T> struct OmpLock;
-template <typename T> struct OmpLockGuard;
+struct OmpLock;
+struct OmpLockGuard;
 
 // Forward declaration, defined in thread_aligned_array.h
 template <typename T>

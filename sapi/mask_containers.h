@@ -115,7 +115,7 @@ template <Coordinate CoordT> struct TilePairInfo {
    * Guards `aggregated_leaf_pairs_` while tasks insert leaf pairs; a moved-to
    * lock is a fresh, unlocked lock.
    */
-  OmpLock<CoordT> leaf_pairs_lock_;
+  OmpLock leaf_pairs_lock_;
 
   /** Creates an empty tile pair info. */
   TilePairInfo() noexcept = default;

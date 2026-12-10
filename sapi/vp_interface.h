@@ -56,12 +56,15 @@ namespace sapi {
 /**
  * @brief Initializes MPI if it is not initialized yet.
  *
- * Requests the funneled thread level (only the main thread calls MPI). Does
- * nothing without `HAVE_MPI`. The thread level the MPI library provides is not
- * checked: it may be lower than the requested one.
+ * Requests the funneled thread level: SAPI calls MPI only from the main
+ * thread, also from the master thread of OpenMP regions, which a lower level
+ * does not allow. Does nothing without `HAVE_MPI`, and checks nothing when MPI
+ * was already initialized by the caller.
  *
  * @param[in,out] argc address of the argument count, passed on to MPI
  * @param[in,out] argv address of the argument vector, passed on to MPI
+ * @throws std::runtime_error if the MPI library initializes with a thread
+ * level below `MPI_THREAD_FUNNELED`
  * @see finalize_mpi
  */
 inline void init_mpi([[maybe_unused]] vp_t *const argc,
@@ -72,6 +75,9 @@ inline void init_mpi([[maybe_unused]] vp_t *const argc,
   if (!initialized) {
     vp_t provided_thread_level;
     MPI_Init_thread(argc, argv, MPI_THREAD_FUNNELED, &provided_thread_level);
+    if (provided_thread_level < MPI_THREAD_FUNNELED)
+      throw std::runtime_error(
+          "The MPI library does not provide the funneled thread level");
   }
 #endif
 }
@@ -140,16 +146,18 @@ inline vp_t get_num_mpi_processes() {
  * a team of exactly `get_max_omp_threads()` threads and per-thread arrays
  * always hold one slot per thread. Does nothing without `HAVE_OMP`.
  *
- * @param num_threads number of threads; 0 keeps the current maximum. The
- * value is not range-checked here; `set_max_omp_threads` is the checked entry
- * point.
+ * @param num_threads number of threads, from 1 to 2^30; 0 keeps the current
+ * maximum
  * @throws std::runtime_error if called inside a parallel region
+ * @throws std::invalid_argument if `num_threads` is negative or above 2^30
  * @see set_max_omp_threads
  */
 inline void init_omp(vp_t num_threads = 0) {
 #ifdef HAVE_OMP
   if (omp_in_parallel())
     throw std::runtime_error("Cannot initialize OpenMP in parallel context");
+  if (num_threads < 0 || 1 << 30 < num_threads)
+    throw std::invalid_argument("Incorrect number of threads to set");
   omp_set_dynamic(false);
   if (num_threads == 0)
     num_threads = omp_get_max_threads();
@@ -215,12 +223,11 @@ inline vp_t get_thread_num() {
  * The lock is not copyable and not movable by assignment. Its move
  * constructor creates a fresh, unlocked lock, since an `omp_lock_t` must not
  * be copied bitwise (both copies would destroy it); locks are never moved
- * while held. The template parameter only makes each use a distinct type.
+ * while held.
  *
- * @tparam T tag type, unused
  * @see OmpLockGuard
  */
-template <typename T> struct OmpLock {
+struct OmpLock {
 #ifdef HAVE_OMP
   omp_lock_t lock_{}; /**< OpenMP lock handle */
 #endif
@@ -262,13 +269,13 @@ template <typename T> struct OmpLock {
   void unlock() noexcept;
 };
 
-template <typename T> inline void OmpLock<T>::lock() noexcept {
+inline void OmpLock::lock() noexcept {
 #ifdef HAVE_OMP
   omp_set_lock(&lock_);
 #endif
 }
 
-template <typename T> inline bool OmpLock<T>::try_lock() noexcept {
+inline bool OmpLock::try_lock() noexcept {
 #ifdef HAVE_OMP
   return omp_test_lock(&lock_) != 0;
 #else
@@ -276,7 +283,7 @@ template <typename T> inline bool OmpLock<T>::try_lock() noexcept {
 #endif
 }
 
-template <typename T> inline void OmpLock<T>::unlock() noexcept {
+inline void OmpLock::unlock() noexcept {
 #ifdef HAVE_OMP
   omp_unset_lock(&lock_);
 #endif
@@ -286,18 +293,16 @@ template <typename T> inline void OmpLock<T>::unlock() noexcept {
  * @brief Scope guard that holds an `OmpLock` from construction to destruction.
  *
  * The guard is neither copyable nor movable.
- *
- * @tparam T tag type of the lock
  */
-template <typename T> struct OmpLockGuard {
-  OmpLock<T> &lock_; /**< guarded lock */
+struct OmpLockGuard {
+  OmpLock &lock_; /**< guarded lock */
 
   /**
    * @brief Acquires the lock.
    *
    * @param[in,out] l lock to hold, which must outlive the guard
    */
-  explicit OmpLockGuard(OmpLock<T> &l) noexcept : lock_(l) { lock_.lock(); }
+  explicit OmpLockGuard(OmpLock &l) noexcept : lock_(l) { lock_.lock(); }
 
   /** @cond */
   OmpLockGuard(const OmpLockGuard &) = delete;

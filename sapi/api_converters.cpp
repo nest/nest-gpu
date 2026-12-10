@@ -232,10 +232,10 @@ void copy_to_timer_data_pair_array_from_timer_data_map(
   ctimes.second_.resize(times.thread_times_.size(), gc);
 
   tix = 0;
-  for (const auto &[name, times] : times.thread_times_) {
+  for (const auto &[name, thread_times] : times.thread_times_) {
     const auto thread_arr_pp = &ctimes.second_.array_[tix++];
     copy_to_charray_from_string(thread_arr_pp->first_, name, gc);
-    copy_to_array_from_collection(thread_arr_pp->second_, times, gc);
+    copy_to_array_from_collection(thread_arr_pp->second_, thread_times, gc);
   }
 }
 

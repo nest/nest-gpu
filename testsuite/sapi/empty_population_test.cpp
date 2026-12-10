@@ -83,6 +83,37 @@ void empty_population_test(ApiTest &t, const split_t splits) {
   });
   t.expect(0 < connections, "full to full count");
 }
+// A caller that abandons a population drops its pending first step, after
+// which a second step finds nothing to complete
+void discard_test(ApiTest &t) {
+  t.reset();
+  t.expect_no_throw("grid", [&] { t.generate_valid_grid(); });
+  t.expect(!t.capi.discard_pending_node_generation(), "no generation pending");
+  t.expect(!t.capi.discard_pending_node_insertion(), "no insertion pending");
+
+  t.expect_no_throw("abandoned generation", [&] { t.distribute_nodes(100); });
+  t.expect(t.capi.discard_pending_node_generation(),
+           "pending generation dropped");
+  t.expect_throw<std::invalid_argument>(
+      "generation without a first step",
+      [&] { t.capi.generate_nodes_in_tiles(RankNodeSequenceMap{}, 2); },
+      "Incorrect node generation data cache");
+
+  t.expect_no_throw("abandoned insertion", [&] {
+    const PositionViewStruct no_positions{2, 0, nullptr};
+    t.capi.insert_positions_in_grid(no_positions);
+  });
+  t.expect(t.capi.discard_pending_node_insertion(),
+           "pending insertion dropped");
+  t.expect_throw<std::invalid_argument>(
+      "insertion without a first step",
+      [&] { t.capi.insert_positions_in_tiles(RankNodeSequenceMap{}); },
+      "Incorrect node insertion data cache");
+
+  // The api stays usable
+  t.expect_no_throw("population after the discards",
+                    [&] { t.generate_nodes(100); });
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -92,6 +123,7 @@ int main(int argc, char **argv) {
     ApiTest t;
     for (const split_t splits : {0, 2})
       empty_population_test(t, splits);
+    discard_test(t);
     t.reset();
     result = t.result();
   }

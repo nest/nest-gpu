@@ -287,7 +287,7 @@ public:
     return std::equal(a.begin(), a.end(), b.begin(), b.end());
   }
 
-private:
+protected:
   /**
    * @brief Copies `count` values into the first slots and sets the size.
    *

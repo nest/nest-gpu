@@ -466,7 +466,8 @@ sapi::NodesViewStruct *
 view_node_positions(sapi::OptionalIndex index,
                     const sapi::MPStruct &mask_parameters, bool as_view);
 
-sapi::RemoteConnectionViewPair *view_spatial_connections(std::size_t index);
+sapi::RemoteConnectionViewPair *view_spatial_connections(std::size_t index,
+                                                         bool as_view);
 
 sapi::ConnectionCountsViewStruct *view_connection_counts(std::size_t index,
                                                          bool as_view);

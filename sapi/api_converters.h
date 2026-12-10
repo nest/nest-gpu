@@ -623,8 +623,8 @@ dist_tns_map_to_tns_pair_array(const DistributedTiledNodeSequenceMap &dtns,
  * unspecified order of the maps.
  *
  * @param[out] ctimes pair of arrays to fill
- * @param times the `RecordedTimes` to read, whose `rank_times_` and
- * `thread_times_` maps are copied (not the times of one thread timer)
+ * @param times recorded times, whose `rank_times_` and `thread_times_` maps
+ * are copied
  * @param[in,out] gc collector that owns the new arrays
  */
 void copy_to_timer_data_pair_array_from_timer_data_map(

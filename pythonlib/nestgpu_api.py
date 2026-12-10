@@ -4072,10 +4072,12 @@ def ConnectDistributedFixedIndegree(
 # exception classes. A mismatch between the library and the ctypes mirrors
 # raises RuntimeError at the first spatial call.
 #
-# Results: the library hands results to Python through one shared collector,
-# which free_gc empties as a whole. Every wrapper that gets a result array
-# from the library converts it with _read_result, which releases the collector
-# afterward; results are copied unless a view was requested.
+# Results: the library hands results to Python through two collectors. The
+# temporary one holds what Python copies, and free_gc empties it as a whole:
+# every wrapper that copies a result converts it with _read_result, which
+# releases the collector afterward. The view wrappers ask for views (as_view):
+# the library keeps those, structure and data, in its view collector until
+# free_view_gc, so they convert with _read_view and call no free_gc.
 _nestgpu.get_abi_layout.restype = ctypes.POINTER(ll_sapi.AbiLayoutPairArray)
 _nestgpu.centered_grid_origin.argtypes = (ctypes.POINTER(ll_sapi.GPStruct),)
 _nestgpu.centered_grid_origin.restype = ctypes.POINTER(ll_sapi.SpaceTArray)
@@ -4132,7 +4134,7 @@ _nestgpu.view_node_positions.argtypes = (
 )
 _nestgpu.view_node_positions.restype = ctypes.POINTER(ll_sapi.NodesViewStruct)
 
-_nestgpu.view_spatial_connections.argtypes = (ctypes.c_size_t,)
+_nestgpu.view_spatial_connections.argtypes = (ctypes.c_size_t, ctypes.c_bool)
 _nestgpu.view_spatial_connections.restype = ctypes.POINTER(
     ll_sapi.RemoteConnectionViewPair
 )
@@ -4210,6 +4212,21 @@ def _read_result(ret: typing.Any, convert: typing.Callable) -> typing.Any:
         free_gc()
 
 
+def _read_view(ret: typing.Any, convert: typing.Callable) -> typing.Any:
+    """Check the call that returned the pointer ret and convert what it points
+    to, for calls made with as_view set: the library keeps the result (its
+    structure and data) until free_view_gc, so no free_gc follows a successful
+    call. After a failed call free_gc runs only to clear the library's error
+    state, as every library call does on entry; the failed call left nothing
+    in the temporary collector."""
+    try:
+        _check_error()
+    except ValueError:
+        free_gc()
+        raise
+    return convert(ll_sapi.safe_ptr_deref(ret))
+
+
 @_spatial_call
 def get_parameter_names() -> typing.Dict[str, typing.List[str]]:
     """The names the library accepts, by registry or parameter group (e.g.
@@ -4248,10 +4265,12 @@ def free_gc() -> None:
 @_spatial_call
 def free_view_gc() -> None:
     """Release the data behind view_node_positions, view_connection_counts and
-    view_grid_vertices, which the library keeps until this call: every such
-    view is invalid afterward, all at once, and the data builds up until then,
-    so call it once the views are no longer needed. The get_ functions copy
-    their data and do not use this collector."""
+    view_grid_vertices, and the index tables of view_spatial_connections,
+    which the library keeps until this call: every such view is invalid
+    afterward, all at once (the connection data itself stays until
+    clear_spatial_connections), and the data builds up until then, so call it
+    once the views are no longer needed. The get_ functions copy their data
+    and do not use this collector."""
     ret = _nestgpu.free_view_gc()
     _check_error()
     ll_sapi.check_bool(ret)
@@ -4650,9 +4669,10 @@ def compute_spatial_connections(
 def _view_node_positions(
     sp_node_seq: ll_sapi.SpatialNodeSeq | None, mask_params: dict | None, as_view: bool
 ) -> typing.Any:
-    """The library call shared by get_ and view_node_positions. The caller
-    reads the result with _read_result; as_view keeps the data in the view
-    collector, otherwise the result is released with the rest."""
+    """The library call shared by get_ and view_node_positions. With as_view
+    the library keeps the result in its view collector and the caller reads it
+    with _read_view; otherwise the caller copies it with _read_result, which
+    releases it with the rest."""
     c_opt = ll_sapi.OptionalIndex()
     if sp_node_seq is not None:
         c_opt.first_ = True
@@ -4692,7 +4712,7 @@ def view_node_positions(
     of shapes (nodes,) and (dimensions, nodes) that are read-only zero-copy
     views of library memory, valid until free_view_gc(). Raises RuntimeError
     without NumPy."""
-    return _read_result(
+    return _read_view(
         _view_node_positions(sp_node_seq, mask_params, True),
         ll_sapi.NodesViewStruct.to_np_data,
     )
@@ -4742,7 +4762,7 @@ def get_spatial_connections(
     ValueError for an unknown index and for library errors."""
     _check_conn_index(conn_index)
     return _read_result(
-        _nestgpu.view_spatial_connections(ctypes.c_size_t(conn_index)),
+        _nestgpu.view_spatial_connections(ctypes.c_size_t(conn_index), False),
         lambda pair: (
             ll_sapi.connection_view_pair_array_to_dict(pair.first_),
             ll_sapi.connection_view_pair_array_to_dict(pair.second_),
@@ -4761,10 +4781,12 @@ def view_spatial_connections(
     NumPy arrays that are read-only zero-copy views. The data is the
     library's connection storage of conn_index: it stays valid until
     clear_spatial_connections(conn_index) or a reset of the library, and is
-    not released by free_view_gc. Raises RuntimeError without NumPy."""
+    not released by free_view_gc (which releases only the view's index
+    tables, kept by the library until then). Raises RuntimeError without
+    NumPy."""
     _check_conn_index(conn_index)
-    return _read_result(
-        _nestgpu.view_spatial_connections(ctypes.c_size_t(conn_index)),
+    return _read_view(
+        _nestgpu.view_spatial_connections(ctypes.c_size_t(conn_index), True),
         lambda pair: (
             ll_sapi.connection_view_pair_array_to_np_dict(pair.first_),
             ll_sapi.connection_view_pair_array_to_np_dict(pair.second_),
@@ -4801,7 +4823,7 @@ def view_connection_counts(
     that are read-only zero-copy views of library memory, valid until
     free_view_gc(). Raises RuntimeError without NumPy."""
     _check_conn_index(conn_index)
-    return _read_result(
+    return _read_view(
         _nestgpu.view_connection_counts(ctypes.c_size_t(conn_index), True),
         ll_sapi.ConnectionCountsViewStruct.to_np_data,
     )
@@ -4829,7 +4851,7 @@ def view_grid_vertices() -> tuple:
     tile_vertices, leaf_vertices) that are read-only zero-copy views of
     library memory, valid until free_view_gc(). Raises RuntimeError without
     NumPy."""
-    return _read_result(
+    return _read_view(
         _nestgpu.view_grid_vertices(True), ll_sapi.GridViewStruct.to_np_data
     )
 

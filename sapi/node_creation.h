@@ -44,8 +44,10 @@
  *
  * Every first step is completed by exactly one second step, also when it
  * yields no node: the queued entry is a promise that a second step follows,
- * not a record of what happened. A caller that abandons the protocol consumes
- * the pending entry first with an empty second step.
+ * not a record of what happened. A caller that abandons the protocol drops
+ * the pending entry first (`SpatialManager::discard_pending_node_generation`
+ * and `SpatialManager::discard_pending_node_insertion`), or completes it with
+ * an empty second step when the population may stay recorded.
  *
  * Node indexes are unique per rank across the populations of a grid, since the
  * nodes of a leaf are found again by the index range of their sequence
@@ -70,9 +72,7 @@
  * - the second step, `distribute_node_counts_in_tiles`, which splits the node
  *   sequence of each local tile over its leaves and generates the positions
  *   of each leaf in OpenMP tasks (`LeafCreationJob`, `generate_leaf_jobs`,
- *   `spawn_leaf_job_chunk`);
- * - `get_distribution_mode`, which turns the mode given as an integer into
- *   `DISTRIBUTION_MODE`.
+ *   `spawn_leaf_job_chunk`).
  *
  * The insertion of given positions is in `node_insertion.h`; the drawing of
  * counts is in `node_distribution.h`.
@@ -120,35 +120,6 @@ template <Coordinate CoordT> struct LeafCreationJob {
   nodeidx_t node_count_;     /**< Number of nodes of the share, positive. */
   tileidx_t tile_index_;     /**< Index of the tile holding the leaf. */
 };
-
-/**
- * @brief Converts a distribution mode given as an integer to
- * `DISTRIBUTION_MODE`.
- *
- * Valid values are those of the enumerators `FREE`, `SQUEEZED` and
- * `BALANCED`. The conversion is the validation of the mode: it runs before any
- * parallel region, on data every rank holds.
- *
- * @tparam I integral type of the mode
- * @param mode mode as an integer, such as the one passed through the C API
- * @return the mode
- * @throws std::invalid_argument if `mode` is no valid mode
- * @ingroup nodes
- */
-template <typename I>
-  requires std::integral<std::remove_cvref_t<I>>
-constexpr DISTRIBUTION_MODE get_distribution_mode(const I mode) {
-  switch (mode) {
-  case static_cast<uint8_t>(DISTRIBUTION_MODE::FREE):
-    return DISTRIBUTION_MODE::FREE;
-  case static_cast<uint8_t>(DISTRIBUTION_MODE::SQUEEZED):
-    return DISTRIBUTION_MODE::SQUEEZED;
-  case static_cast<uint8_t>(DISTRIBUTION_MODE::BALANCED):
-    return DISTRIBUTION_MODE::BALANCED;
-  default:
-    throw std::invalid_argument("Invalid distribution mode");
-  }
-}
 
 /**
  * @brief Splits the node count of one tile among the ranks that own the tile
@@ -416,7 +387,7 @@ void validate_node_distribution(
  * count 0; empty for a population without nodes)
  * @throws std::invalid_argument as `validate_node_distribution`
  * @pre The grid is split, the owners are set and the random manager is
- * initialized (asserted); `mode` is valid (asserted; `get_distribution_mode`
+ * initialized (asserted); `mode` is valid (asserted; the C API converts and
  * validates it).
  * @ingroup nodes
  */
@@ -745,8 +716,8 @@ void distribute_node_counts_in_tiles(
  * @param mode distribution mode within a tile
  * @throws std::invalid_argument if `node_seq_per_tile` is empty
  * @pre The grid is split, `grid_node_col` is not empty and the random manager
- * is initialized (asserted); `mode` is valid (asserted;
- * `get_distribution_mode` validates it).
+ * is initialized (asserted); `mode` is valid (asserted; the C API converts
+ * and validates it).
  * @ingroup nodes
  */
 template <Coordinate CoordT>

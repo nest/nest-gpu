@@ -191,11 +191,8 @@ struct ConnectionViewStruct {
  *
  * Mirrored by `ConnectionCountsViewStruct` in `ll_sapi.py`; see
  * `ConnectionCounts`. The two incoming arrays have `incoming_ranks_` entries
- * and the two outgoing ones `outgoing_ranks_`. The pointers have no
- * default: `make_view_from_connection_counts` sets the incoming pair only when
- * the incoming rank count is above 0 and the outgoing pair only when the
- * outgoing count is above 0, so a count of 0 goes with null pointers in a
- * value-initialized view or one made by that converter.
+ * and the two outgoing ones `outgoing_ranks_`; a count of 0 goes with null
+ * pointers.
  */
 struct ConnectionCountsViewStruct {
   /** Partner ranks with incoming connections. */
@@ -203,13 +200,13 @@ struct ConnectionCountsViewStruct {
   /** Partner ranks with outgoing connections. */
   std::size_t outgoing_ranks_ = 0;
   /** Partner ranks that hold the sources of the incoming connections. */
-  const vp_t *source_ranks_;
+  const vp_t *source_ranks_ = nullptr;
   /** Number of incoming connections from each of `source_ranks_`. */
-  const std::size_t *incoming_counts_;
+  const std::size_t *incoming_counts_ = nullptr;
   /** Partner ranks that hold the targets of the outgoing connections. */
-  const vp_t *target_ranks_;
+  const vp_t *target_ranks_ = nullptr;
   /** Number of outgoing connections to each of `target_ranks_`. */
-  const std::size_t *outgoing_counts_;
+  const std::size_t *outgoing_counts_ = nullptr;
 };
 
 /**

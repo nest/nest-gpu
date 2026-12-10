@@ -68,27 +68,30 @@
  * - The collector `view_gc_` is the library's promise that the data it hands
  *   out keeps existing, owned by the library, until it is deleted on
  *   purpose. The content of `CAPI::view_*` called with `as_view` true (the
- *   caller keeps views, not copies) goes there, and no `free_gc` affects it.
+ *   caller keeps views, not copies) goes there with the returned structure,
+ *   and no `free_gc` affects either, so the caller need not call `free_gc`
+ *   after a view.
  *   No `CAPI::free_view_gc` is expected; it clears this cache when the caller
  *   wants to (as does `CAPI::reset`), after which those views must not be
  *   read.
  * - The connections (`CAPI::view_spatial_connections`) are not copied: their
  *   arrays point into the manager's own results, which stay valid until
  *   `CAPI::clear_spatial_connections` or `CAPI::reset`, whatever either
- *   collector does.
+ *   collector does. Only the returned structure and its pointer tables go to
+ *   the collector `as_view` picks.
  *
  * With the two collectors, copies and views can be taken in any order, and
  * the temporary cache of the copies can be emptied without voiding the views.
  * The structure returned by a call (its counts and pointers, built by the
- * converters) is a transfer header that always lives in `gc_`, also for
- * `as_view` true: the caller reads it right away, before the next `free_gc`,
- * and then keeps only the pointers into the data.
+ * converters) is kept by the same collector as the data it points to.
  *
  * Populations are created in two steps, each step named by its action:
  * distributing the node counts over the grid then generating the nodes in the
  * tiles, or inserting the positions in the grid then in the tiles (see the
  * group `nodes`). The first step queues pending data and every first step must
- * be completed by exactly one second step.
+ * be completed by exactly one second step, or dropped by a caller that
+ * abandons the procedure (`CAPI::discard_pending_node_generation`,
+ * `CAPI::discard_pending_node_insertion`).
  */
 
 /**
@@ -230,14 +233,12 @@ struct CAPI {
   void reset();
 
   /**
-   * @brief Releases the temporary transfer cache `gc_`: the copies and every
-   * returned structure.
+   * @brief Releases the temporary transfer cache `gc_`: the copies and the
+   * structures returned with them.
    *
    * Expected once the caller is done copying (a non-binding promise; see the
-   * group `capi`). The data of views made with `as_view` (collector
-   * `view_gc_`) and the connection data of the manager stay valid; only the
-   * returned structures that pointed to them are gone, so their pointers must
-   * be read before.
+   * group `capi`). Views made with `as_view` (collector `view_gc_`) and the
+   * connection data of the manager stay valid.
    */
   void free_gc();
 
@@ -246,9 +247,9 @@ struct CAPI {
    *
    * These are the node positions, connection counts and grid vertices that
    * `view_node_positions`, `view_connection_counts` and `view_grid_vertices`
-   * keep for `as_view`, which the library otherwise keeps until `reset`. No
-   * call is expected (see the group `capi`); after it, views into that data
-   * must not be read.
+   * keep for `as_view`, and the structures every `view_*` call with `as_view`
+   * returned, which the library otherwise keeps until `reset`. No call is
+   * expected (see the group `capi`); after it, those views must not be read.
    */
   void free_view_gc();
 
@@ -379,6 +380,26 @@ struct CAPI {
                           const GPStruct &grid_parameters);
 
   /**
+   * @brief Checks the distribution modes of both steps of generating a
+   * population.
+   *
+   * Called before the first step, so a caller that creates nodes between the
+   * steps creates none for a call the second step would reject. Needs no
+   * grid; the steps themselves still convert their modes.
+   *
+   * @param grid_distribution_mode `DISTRIBUTION_MODE` of the grid level (the
+   * first step) as an integer
+   * @param tile_distribution_mode `DISTRIBUTION_MODE` of the tile level (the
+   * second step) as an integer
+   * @throws std::invalid_argument ("Invalid distribution mode") if either is
+   * no valid mode
+   * @see generate_nodes_in_grid
+   * @see generate_nodes_in_tiles
+   */
+  void validate_distribution_modes(const uint8_t grid_distribution_mode,
+                                   const uint8_t tile_distribution_mode) const;
+
+  /**
    * @brief First step of generating a population: distributes its node
    * counts over the grid.
    *
@@ -431,7 +452,8 @@ struct CAPI {
    * positions that lie outside the grid. The caller instantiates the nodes
    * and then calls `insert_positions_in_tiles`: every call of this function
    * is completed by exactly one such call, also when no position was placed
-   * (a caller that abandons the insertion consumes the entry with an empty
+   * (a caller that abandons the insertion drops the entry with
+   * `discard_pending_node_insertion`, or completes it with an empty
    * `RankNodeSequenceMap`). A position outside the grid is not an error here;
    * it is returned as a leftover. The leftover coordinates are kept by `gc_`
    * with the view structure, so `free_gc` releases both.
@@ -463,6 +485,26 @@ struct CAPI {
    */
   std::size_t
   insert_positions_in_tiles(const RankNodeSequenceMap &node_sequences_per_rank);
+
+  /**
+   * @brief Drops the newest pending first-step entry of generating a
+   * population, for a caller that abandons the procedure.
+   *
+   * @return whether an entry was pending (and dropped)
+   * @throws std::runtime_error if no grid exists
+   * @see SpatialManager::discard_pending_node_generation
+   */
+  bool discard_pending_node_generation();
+
+  /**
+   * @brief Drops the newest pending first-step entry of inserting a
+   * population, for a caller that abandons the procedure.
+   *
+   * @return whether an entry was pending (and dropped)
+   * @throws std::runtime_error if no grid exists
+   * @see SpatialManager::discard_pending_node_insertion
+   */
+  bool discard_pending_node_insertion();
 
   /**
    * @brief Computes the connections between two populations.
@@ -503,7 +545,7 @@ struct CAPI {
    * @param index population to export; unset for all populations
    * @param mask_parameters masks, of which the source mask selects the nodes
    * @param as_view whether the data goes to the view collector
-   * @return the view structure, in `gc_`
+   * @return the view structure, in the collector `as_view` picks
    * @throws std::runtime_error if no grid exists, or for inconsistent node
    * coordinates
    * @throws std::out_of_range for an unknown population index
@@ -520,15 +562,19 @@ struct CAPI {
    * Zero-copy: the connection arrays belong to the manager and stay valid
    * until `clear_spatial_connections` or `reset`, whatever `free_gc` or
    * `free_view_gc` did. The view structures and the pointer tables of each
-   * partition are in `gc_`, so a view must be read before `free_gc`.
+   * partition are kept by `view_gc_` with `as_view` true and by `gc_`
+   * otherwise (the caller copies the connections before `free_gc`).
    *
    * @param index index returned by `compute_spatial_connections`
-   * @return the incoming and the outgoing connections of the local rank
+   * @param as_view whether the view structures go to the view collector
+   * @return the incoming and the outgoing connections of the local rank, in
+   * the collector `as_view` picks
    * @throws std::runtime_error if no grid exists, or if a partition holds no
    * connection
    * @throws std::out_of_range for an unknown index
    */
-  RemoteConnectionViewPair *view_spatial_connections(const std::size_t index);
+  RemoteConnectionViewPair *view_spatial_connections(const std::size_t index,
+                                                     const bool as_view = true);
 
   /**
    * @brief View of the number of connections of a connection call with each
@@ -538,7 +584,7 @@ struct CAPI {
    *
    * @param index index returned by `compute_spatial_connections`
    * @param as_view whether the data goes to the view collector
-   * @return the view structure, in `gc_`
+   * @return the view structure, in the collector `as_view` picks
    * @throws std::runtime_error if no grid exists
    * @throws std::out_of_range for an unknown index
    * @throws std::invalid_argument for inconsistent counts
@@ -553,7 +599,7 @@ struct CAPI {
    * The data is kept like that of `view_node_positions` (see `as_view`).
    *
    * @param as_view whether the data goes to the view collector
-   * @return the view structure, in `gc_`
+   * @return the view structure, in the collector `as_view` picks
    * @throws std::runtime_error if no grid exists, or for an inconsistent
    * export
    * @see SpatialManager::get_grid_vertices
@@ -594,7 +640,7 @@ struct CAPI {
    */
   void clear_spatial_connections(const std::size_t index);
 
-private:
+protected:
   /** Rank of the local process. */
   vp_t local_rank_ = 0;
   /** Number of MPI processes. */
@@ -604,9 +650,9 @@ private:
   /** Stored RNG type name. */
   std::string rng_type_ = DEFAULT_RNG_TYPE_;
 
-  /** Temporary transfer cache: copies and every returned structure. */
+  /** Temporary transfer cache: copies and the structures returned with them. */
   GC gc_;
-  /** Data kept for views made with `as_view`, until cleared on purpose. */
+  /** Views made with `as_view` (data and structures), until cleared. */
   GC view_gc_;
   /** The manager; null until `generate_tile_grid` and after `reset`. */
   std::unique_ptr<SpatialManager> spatial_manager_;

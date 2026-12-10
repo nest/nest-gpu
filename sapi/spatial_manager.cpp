@@ -446,7 +446,7 @@ void initialize_tile_grid(
  * @param target_tiles tiles to distribute the nodes over, or no value for all
  * tiles (the squeezed or balanced mode is required)
  * @param distribution_mode distribution mode over the grid, already validated
- * by `get_distribution_mode`
+ * by the C API
  * @return the number of nodes each rank instantiates
  * @throws std::runtime_error if the grid is not initialized.
  * @throws std::invalid_argument as `validate_node_distribution`.
@@ -603,7 +603,7 @@ insert_positions_in_grid(SpatialManagerState &manager,
  * filled and the newest queued entry consumed
  * @param node_sequences_per_rank node sequence instantiated in each rank
  * @param distribution_mode distribution mode within a tile, already validated
- * by `get_distribution_mode`
+ * by the C API
  * @return the index of the population
  * @throws std::runtime_error if the grid is not initialized.
  * @throws std::invalid_argument ("Incorrect node generation data cache") if no
@@ -635,8 +635,6 @@ generate_nodes_in_tiles(SpatialManagerState &manager,
       manager.cached_distributed_tiled_node_sequences_.emplace_back(
           std::move(dist_tns));
 
-  state.temp_node_generation_data_.pop_front();
-
   nct.stop();
 
   ScopedTimer ngt(manager.rank_timer_registry_, "node_generation_time");
@@ -649,6 +647,10 @@ generate_nodes_in_tiles(SpatialManagerState &manager,
                                     local_tns_it->second, state.tile_grid_,
                                     manager.random_manager_, distribution_mode);
   }
+
+  // Consumed last, as in insert_positions_in_tiles: a step that throws leaves
+  // its entry for the caller to drop
+  state.temp_node_generation_data_.pop_front();
 
   return index;
 }
@@ -722,6 +724,26 @@ insert_positions_in_tiles(SpatialManagerState &manager,
   state.temp_node_insertion_data_.pop_front();
 
   return index;
+}
+
+/**
+ * @brief Drops the newest pending entry of the given first-step queue.
+ *
+ * Step of `SpatialManager::discard_pending_node_generation` and
+ * `SpatialManager::discard_pending_node_insertion`.
+ *
+ * @tparam QueueT type of the queue, a `std::forward_list` of first-step
+ *         entries
+ * @param[in,out] queue the pending entries, newest first
+ * @return whether an entry was pending (and dropped)
+ *
+ * @ingroup manager
+ */
+template <typename QueueT> bool discard_pending_entry(QueueT &queue) {
+  if (queue.empty())
+    return false;
+  queue.pop_front();
+  return true;
 }
 
 /**
@@ -1122,16 +1144,16 @@ GridVertexMap get_grid_vertices(SpatialManagerState &manager,
  * assert it.
  *
  * @param dimensions number of dimensions
- * @return `dimensions` as `dim_t`
+ * @return `dimensions`
  * @throws std::invalid_argument ("Invalid grid dimensions") if it is neither
  * 2 nor 3.
  *
  * @ingroup manager
  */
-dim_t validated_dimensions(const std::size_t dimensions) {
+dim_t validated_dimensions(const dim_t dimensions) {
   if (dimensions != 2 && dimensions != 3)
     throw std::invalid_argument("Invalid grid dimensions");
-  return static_cast<dim_t>(dimensions);
+  return dimensions;
 }
 
 /**
@@ -1169,14 +1191,14 @@ void SpatialManagerState::throw_if_rng_used(const char *const operation) const {
                              " after random numbers were drawn");
 }
 
-SpatialManager::SpatialManager(const std::size_t dimensions)
+SpatialManager::SpatialManager(const dim_t dimensions)
     : dimensions_(validated_dimensions(dimensions)),
       dimension_state_(make_dimension_state(dimensions_)) {
   state_.initialize_managers();
 }
 
-SpatialManager::SpatialManager(const std::size_t dimensions,
-                               const vp_t local_rank, const vp_t num_processes)
+SpatialManager::SpatialManager(const dim_t dimensions, const vp_t local_rank,
+                               const vp_t num_processes)
     : dimensions_(validated_dimensions(dimensions)),
       state_(local_rank, num_processes),
       dimension_state_(make_dimension_state(dimensions_)) {
@@ -1287,11 +1309,10 @@ void SpatialManager::initialize_tile_grid(
 NodeCountVector SpatialManager::distribute_nodes_in_grid(
     const largenodeidx_t num_nodes,
     const std::optional<std::set<tileidx_t>> &target_tiles,
-    const uint8_t distribution_mode) {
-  const auto mode = get_distribution_mode(distribution_mode);
+    const DISTRIBUTION_MODE distribution_mode) {
   return _dispatch([&](auto &state) {
     return impl::distribute_nodes_in_grid(state_, state, num_nodes,
-                                          target_tiles, mode);
+                                          target_tiles, distribution_mode);
   });
 }
 
@@ -1306,11 +1327,10 @@ SpatialManager::insert_positions_in_grid(
 
 std::size_t SpatialManager::generate_nodes_in_tiles(
     const RankNodeSequenceMap &node_sequences_per_rank,
-    const uint8_t distribution_mode) {
-  const auto mode = get_distribution_mode(distribution_mode);
+    const DISTRIBUTION_MODE distribution_mode) {
   return _dispatch([&](auto &state) {
     return impl::generate_nodes_in_tiles(state_, state, node_sequences_per_rank,
-                                         mode);
+                                         distribution_mode);
   });
 }
 
@@ -1319,6 +1339,18 @@ std::size_t SpatialManager::insert_positions_in_tiles(
   return _dispatch([&](auto &state) {
     return impl::insert_positions_in_tiles(state_, state,
                                            node_sequences_per_rank);
+  });
+}
+
+bool SpatialManager::discard_pending_node_generation() {
+  return _dispatch([](auto &state) {
+    return impl::discard_pending_entry(state.temp_node_generation_data_);
+  });
+}
+
+bool SpatialManager::discard_pending_node_insertion() {
+  return _dispatch([](auto &state) {
+    return impl::discard_pending_entry(state.temp_node_insertion_data_);
   });
 }
 

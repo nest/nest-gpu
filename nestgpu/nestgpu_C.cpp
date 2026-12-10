@@ -1891,23 +1891,35 @@ sapi::PairT<bool, sapi::SpatialNodeSequence> generate_nodes_in_grid(
     uint8_t grid_distribution_mode, uint8_t tile_distribution_mode) {
   sapi::PairT<bool, sapi::SpatialNodeSequence> pair;
   BEGIN_ERR_PROP {
+    // Checked before the first step, so no node is created for a call the
+    // second step would reject
+    capi.validate_distribution_modes(grid_distribution_mode,
+                                     tile_distribution_mode);
+
     const auto nodes_per_rank = capi.generate_nodes_in_grid(
         num_nodes, target_tiles, grid_distribution_mode);
 
-    const auto rank_map =
-        update_node_counts_per_rank(nodes_per_rank, model_name, num_ports);
+    // Every first step is completed by exactly one second step: on an error
+    // in between, the pending entry is dropped before the error propagates
+    try {
+      const auto rank_map =
+          update_node_counts_per_rank(nodes_per_rank, model_name, num_ports);
 
-    if (const auto search = rank_map.find(capi.get_rank());
-        search != rank_map.end()) {
-      pair.second_.second_ = search->second.first;
-      pair.second_.third_ = search->second.second;
-    } else {
-      pair.second_.second_ = -1;
-      pair.second_.third_ = -1;
+      if (const auto search = rank_map.find(capi.get_rank());
+          search != rank_map.end()) {
+        pair.second_.second_ = search->second.first;
+        pair.second_.third_ = search->second.second;
+      } else {
+        pair.second_.second_ = -1;
+        pair.second_.third_ = -1;
+      }
+
+      pair.second_.first_ =
+          capi.generate_nodes_in_tiles(rank_map, tile_distribution_mode);
+    } catch (...) {
+      capi.discard_pending_node_generation();
+      throw;
     }
-
-    pair.second_.first_ =
-        capi.generate_nodes_in_tiles(rank_map, tile_distribution_mode);
 
     pair.first_ = true;
     return pair;
@@ -1934,19 +1946,26 @@ insert_positions_in_grid(const sapi::CharArray &model_name,
       throw std::runtime_error("Failed to insert any provided node position");
     }
 
-    const auto rank_map =
-        update_node_counts_per_rank(nodes_per_rank, model_name, num_ports);
+    // Every first step is completed by exactly one second step: on an error
+    // in between, the pending entry is dropped before the error propagates
+    try {
+      const auto rank_map =
+          update_node_counts_per_rank(nodes_per_rank, model_name, num_ports);
 
-    if (const auto search = rank_map.find(capi.get_rank());
-        search != rank_map.end()) {
-      triplet.second_.second_ = search->second.first;
-      triplet.second_.third_ = search->second.second;
-    } else {
-      triplet.second_.second_ = -1;
-      triplet.second_.third_ = -1;
+      if (const auto search = rank_map.find(capi.get_rank());
+          search != rank_map.end()) {
+        triplet.second_.second_ = search->second.first;
+        triplet.second_.third_ = search->second.second;
+      } else {
+        triplet.second_.second_ = -1;
+        triplet.second_.third_ = -1;
+      }
+
+      triplet.second_.first_ = capi.insert_positions_in_tiles(rank_map);
+    } catch (...) {
+      capi.discard_pending_node_insertion();
+      throw;
     }
-
-    triplet.second_.first_ = capi.insert_positions_in_tiles(rank_map);
 
     triplet.first_ = true;
     triplet.third_ = leftovers;
@@ -2035,8 +2054,9 @@ view_node_positions(sapi::OptionalIndex index,
   return nullptr;
 }
 
-sapi::RemoteConnectionViewPair *view_spatial_connections(std::size_t index) {
-  BEGIN_ERR_PROP { return capi.view_spatial_connections(index); }
+sapi::RemoteConnectionViewPair *view_spatial_connections(std::size_t index,
+                                                         bool as_view) {
+  BEGIN_ERR_PROP { return capi.view_spatial_connections(index, as_view); }
   END_ERR_PROP
   return nullptr;
 }

@@ -77,7 +77,7 @@ public:
 
   void stop();
 
-private:
+protected:
   StopWatch *watch_;
 };
 

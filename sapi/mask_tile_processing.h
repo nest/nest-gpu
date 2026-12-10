@@ -201,7 +201,7 @@ void insert_overlapping_leaf_pairs(
   if (overlapping_pairs.empty())
     return;
 
-  OmpLockGuard<CoordT> g(tpi.leaf_pairs_lock_);
+  OmpLockGuard g(tpi.leaf_pairs_lock_);
   for (const auto &[local_leaf, remote_leaf] : overlapping_pairs)
     tpi.aggregated_leaf_pairs_[local_leaf][remote_leaf] |= 1 << image_index;
 }
@@ -268,7 +268,7 @@ void insert_leaf_tiles_within_range(
         inverted_source_target ? pool.index_ : driver.index_;
     const auto remote_leaf =
         inverted_source_target ? driver.index_ : pool.index_;
-    OmpLockGuard<CoordT> g(tpi.leaf_pairs_lock_);
+    OmpLockGuard g(tpi.leaf_pairs_lock_);
     tpi.aggregated_leaf_pairs_[local_leaf][remote_leaf] |= 1 << image_index;
   } else {
     assert(0 < splits);
@@ -422,7 +422,7 @@ void tile_pair_overlap(TilePairInfo<CoordT> &tpi,
 
 #pragma omp taskgroup
   {
-    OmpLockGuard<CoordT> g(driver_tile_pos.tile_lock_);
+    OmpLockGuard g(driver_tile_pos.tile_lock_);
     driver_tile_pos.tile_.split(splits, false);
   }
 
@@ -438,7 +438,7 @@ void tile_pair_overlap(TilePairInfo<CoordT> &tpi,
 
     // Build the moved blueprints once per pool position
     {
-      OmpLockGuard<CoordT> g(pool_tile_pos.image_lock_);
+      OmpLockGuard g(pool_tile_pos.image_lock_);
       if (pool_tile_pos.shifted_blueprints_.empty())
         shift_blueprints(pool_tile_pos.shifted_blueprints_,
                          mask_collection->blueprint_,
@@ -460,7 +460,7 @@ void tile_pair_overlap(TilePairInfo<CoordT> &tpi,
       if (!pool_split) {
 #pragma omp taskgroup
         {
-          OmpLockGuard<CoordT> g(pool_tile_pos.tile_lock_);
+          OmpLockGuard g(pool_tile_pos.tile_lock_);
           pool_tile_pos.tile_.split(splits, false);
         }
         pool_split = true;
@@ -491,7 +491,7 @@ void tile_pair_overlap(TilePairInfo<CoordT> &tpi,
 
 #pragma omp taskgroup
     {
-      OmpLockGuard<CoordT> g(pool_tile_pos.tile_lock_);
+      OmpLockGuard g(pool_tile_pos.tile_lock_);
       pool_tile_pos.tile_.split(splits, false);
     }
 

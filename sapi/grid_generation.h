@@ -105,7 +105,7 @@ template <Coordinate CoordT> struct DimensionalNavigator {
    */
   std::pair<GridPosition<CoordT>, bool> get_pos_and_advance();
 
-private:
+protected:
   /** Whether positions remain; `false` before `initialize` and at the end. */
   bool next_ = false;
 

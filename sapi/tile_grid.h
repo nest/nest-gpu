@@ -49,6 +49,7 @@
 #include "grid_containers.h"
 #include "mask.h"
 #include "sapi_forward_declarations.h"
+#include "vp_interface.h"
 
 namespace sapi {
 /**
@@ -86,7 +87,7 @@ template <Coordinate CoordT> struct TilePosition {
   mutable Tile<CoordT> tile_;
 
   /** Lock held while `tile_` is split, which can last a whole tree split. */
-  mutable OmpLock<CoordT> tile_lock_;
+  mutable OmpLock tile_lock_;
 
   /**
    * Displacement from `tile_` to each of its edge-wrap images, so the image is
@@ -112,7 +113,7 @@ template <Coordinate CoordT> struct TilePosition {
    * Lock that guards the build of `shifted_blueprints_`. It is separate from
    * `tile_lock_`, which is held for whole lazy tree splits.
    */
-  mutable OmpLock<CoordT> image_lock_;
+  mutable OmpLock image_lock_;
 
   /**
    * Tile indices of the neighbors without edge wrap. Sorted and free of

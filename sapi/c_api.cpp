@@ -20,10 +20,22 @@
  *
  */
 
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <set>
 #include <span>
+#include <stdexcept>
+#include <type_traits>
+#include <utility>
+#include <vector>
 
 #include "api_converters.h"
 #include "c_api.h"
+#include "enum_store.h"
 #include "grid_centering.h"
 #include "spatial_manager.h"
 
@@ -36,7 +48,9 @@
  * (`spatial_manager.h`) and the converters of `api_converters.h`; the spatial
  * infrastructure, including the connection loops, is compiled in
  * `spatial_manager.cpp`. Each entry point converts its C arguments, calls the
- * manager and wraps the result in a structure kept by a garbage collector;
+ * manager and wraps the result in a structure kept by a garbage collector
+ * (distribution modes are converted here, by the file-local
+ * `get_distribution_mode`);
  * the exceptions of the converters and the manager propagate to the C layer
  * (see the group `capi`). The members are documented in `c_api.h`.
  *
@@ -44,6 +58,38 @@
  */
 
 namespace sapi {
+namespace {
+/**
+ * @brief Converts a distribution mode given as an integer to
+ * `DISTRIBUTION_MODE`.
+ *
+ * Valid values are those of the enumerators `FREE`, `SQUEEZED` and
+ * `BALANCED`. The conversion is the validation of the mode: the C API runs
+ * it before the manager sees the mode, before any parallel region and on data
+ * every rank holds.
+ *
+ * @tparam I integral type of the mode
+ * @param mode mode as an integer, such as the one passed through the C API
+ * @return the mode
+ * @throws std::invalid_argument if `mode` is no valid mode
+ * @ingroup capi
+ */
+template <typename I>
+  requires std::integral<std::remove_cvref_t<I>>
+constexpr DISTRIBUTION_MODE get_distribution_mode(const I mode) {
+  switch (mode) {
+  case static_cast<uint8_t>(DISTRIBUTION_MODE::FREE):
+    return DISTRIBUTION_MODE::FREE;
+  case static_cast<uint8_t>(DISTRIBUTION_MODE::SQUEEZED):
+    return DISTRIBUTION_MODE::SQUEEZED;
+  case static_cast<uint8_t>(DISTRIBUTION_MODE::BALANCED):
+    return DISTRIBUTION_MODE::BALANCED;
+  default:
+    throw std::invalid_argument("Invalid distribution mode");
+  }
+}
+} // namespace
+
 CAPI::CAPI(CAPI &&) noexcept = default;
 CAPI::~CAPI() noexcept = default;
 
@@ -157,10 +203,17 @@ void CAPI::generate_tile_grid(const NestedTileIdxArray &rank_tiles_ownership,
     throw std::runtime_error(
         "Cannot initialize spatial grid more than once without resetting api");
 
+  // The manager checks the dimension count itself; only a count dim_t cannot
+  // hold is rejected here, before it would be narrowed
+  if (std::cmp_less(std::numeric_limits<dim_t>::max(),
+                    grid_parameters.grid_dimensions_.size_))
+    throw std::invalid_argument("Invalid grid dimensions");
+
   // Configured and initialized locally, so a failure at any point leaves the
   // api without a manager and the original exception propagates unchanged.
   auto manager = std::make_unique<SpatialManager>(
-      grid_parameters.grid_dimensions_.size_, local_rank_, num_processes_);
+      static_cast<dim_t>(grid_parameters.grid_dimensions_.size_), local_rank_,
+      num_processes_);
 
   if (seed_ != DEFAULT_BASE_SEED_)
     manager->set_rng_seed(seed_);
@@ -181,6 +234,13 @@ SpatialManager &CAPI::_manager() const {
   return *spatial_manager_;
 }
 
+void CAPI::validate_distribution_modes(
+    const uint8_t grid_distribution_mode,
+    const uint8_t tile_distribution_mode) const {
+  get_distribution_mode(grid_distribution_mode);
+  get_distribution_mode(tile_distribution_mode);
+}
+
 NodeCountVector CAPI::generate_nodes_in_grid(const largenodeidx_t num_nodes,
                                              const TileIdxArray &target_tiles,
                                              const uint8_t distribution_mode) {
@@ -190,14 +250,15 @@ NodeCountVector CAPI::generate_nodes_in_grid(const largenodeidx_t num_nodes,
   if (target_tiles.size_ > 0)
     set.emplace(array_to_set(target_tiles));
 
-  return manager.distribute_nodes_in_grid(num_nodes, set, distribution_mode);
+  return manager.distribute_nodes_in_grid(
+      num_nodes, set, get_distribution_mode(distribution_mode));
 }
 
 std::size_t CAPI::generate_nodes_in_tiles(
     const RankNodeSequenceMap &node_sequences_per_rank,
     const uint8_t distribution_mode) {
-  return _manager().generate_nodes_in_tiles(node_sequences_per_rank,
-                                            distribution_mode);
+  return _manager().generate_nodes_in_tiles(
+      node_sequences_per_rank, get_distribution_mode(distribution_mode));
 }
 
 std::pair<NodeCountVector, PositionViewStruct *>
@@ -226,6 +287,14 @@ std::size_t CAPI::insert_positions_in_tiles(
   return _manager().insert_positions_in_tiles(node_sequences_per_rank);
 }
 
+bool CAPI::discard_pending_node_generation() {
+  return _manager().discard_pending_node_generation();
+}
+
+bool CAPI::discard_pending_node_insertion() {
+  return _manager().discard_pending_node_insertion();
+}
+
 std::pair<std::size_t, const DistributedConnectionInfo *>
 CAPI::compute_spatial_connections(const std::size_t source_index,
                                   const std::size_t target_index,
@@ -247,34 +316,43 @@ NodesViewStruct *CAPI::view_node_positions(const OptionalIndex &index,
 
   auto uptr = std::make_unique<IndexedNodeCoordinates>(
       manager.get_nodes(opt_idx, mpstruct_to_mask_params(mask_parameters)));
-  const auto ptr = uptr.get();
-  (as_view ? view_gc_ : gc_).collect(std::move(uptr));
+  // The data is collected only once its view is built, so a failed view
+  // leaves only its empty view structure behind, not the data
+  auto &collector = as_view ? view_gc_ : gc_;
+  const auto view = make_view_from_indexed_node_coords(*uptr, collector);
+  collector.collect(std::move(uptr));
 
-  return make_view_from_indexed_node_coords(*ptr, gc_);
+  return view;
 }
 
 RemoteConnectionViewPair *
-CAPI::view_spatial_connections(const std::size_t index) {
+CAPI::view_spatial_connections(const std::size_t index, const bool as_view) {
   return make_view_from_distributed_connection_info(
-      _manager().get_connection_map(index), gc_);
+      _manager().get_connection_map(index), as_view ? view_gc_ : gc_);
 }
 
 ConnectionCountsViewStruct *
 CAPI::view_connection_counts(const std::size_t index, const bool as_view) {
   auto uptr = std::make_unique<ConnectionCounts>(
       _manager().get_connection_counts(index));
-  const auto ptr = uptr.get();
-  (as_view ? view_gc_ : gc_).collect(std::move(uptr));
+  // The data is collected only once its view is built, so a failed view
+  // leaves only its empty view structure behind, not the data
+  auto &collector = as_view ? view_gc_ : gc_;
+  const auto view = make_view_from_connection_counts(*uptr, collector);
+  collector.collect(std::move(uptr));
 
-  return make_view_from_connection_counts(*ptr, gc_);
+  return view;
 }
 
 GridViewStruct *CAPI::view_grid_vertices(const bool as_view) {
   auto uptr = std::make_unique<GridVertexMap>(_manager().get_grid_vertices());
-  const auto ptr = uptr.get();
-  (as_view ? view_gc_ : gc_).collect(std::move(uptr));
+  // The data is collected only once its view is built, so a failed view
+  // leaves only its empty view structure behind, not the data
+  auto &collector = as_view ? view_gc_ : gc_;
+  const auto view = make_view_from_grid_vertex_map(*uptr, collector);
+  collector.collect(std::move(uptr));
 
-  return make_view_from_grid_vertex_map(*ptr, gc_);
+  return view;
 }
 
 TiledNodeSequencePairArray *
