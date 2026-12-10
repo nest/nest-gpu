@@ -43,8 +43,12 @@
 
 #include <cassert>
 #include <chrono>
+#include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "thread_aligned_array.h"
 

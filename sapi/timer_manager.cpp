@@ -21,6 +21,10 @@
  */
 
 #include <cstddef>
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 #include "timer_manager.h"
 #include "vp_interface.h"
