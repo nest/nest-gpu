@@ -31,6 +31,15 @@
 
 #include "task_helpers.h"
 
+/**
+ * @file task_helpers.cpp
+ * @brief Definitions of `chunk_bounds` and `balance_into_bins`.
+ *
+ * Declared and documented in `task_helpers.h`.
+ *
+ * @ingroup runtime
+ */
+
 namespace sapi {
 std::vector<nodeidx_t> chunk_bounds(const std::vector<nodeidx_t> &weights,
                                     const nodeidx_t num_chunks) {

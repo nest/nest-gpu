@@ -33,9 +33,30 @@
 #include "enum_store.h"
 #include "timer_manager.h"
 
+/**
+ * @file api_converters.cpp
+ * @brief Definitions of the converters declared in `api_converters.h`, the
+ * parameter-name table and the ABI layout table.
+ *
+ * The converters that are not templates and not simple one-liners live here;
+ * their contracts are documented at their declarations. This file also holds
+ * the two tables the C API builds on every call and Python reads once and
+ * caches: the registry names (`generate_param_name_pair_array`) and the ABI
+ * layout of every boundary type (`generate_abi_layout_pair_array`, built by
+ * `describe_layout` overloads from `SAPI_ABI_FIELD` entries).
+ *
+ * @ingroup capi
+ */
+
 namespace sapi {
-// One ABI layout entry per path: the type name, then ".<field index>" per
-// structure field and "*" per pointer level
+/**
+ * @brief Entries of the ABI layout table, before they are copied to C arrays.
+ *
+ * Each entry is a path and its numbers. The path is a type name, then
+ * `.<field index>` per structure field and `*` per pointer level. The numbers
+ * are the `ABI_KIND`, `sizeof` and `alignof`, followed by the `offsetof` of
+ * each field for a structure.
+ */
 typedef std::vector<std::pair<std::string, std::vector<std::size_t>>>
     AbiLayoutEntries;
 
@@ -219,11 +240,20 @@ void copy_to_timer_data_pair_array_from_timer_data_map(
 }
 
 namespace {
+/** @brief One registry of the parameter-name table: its key and its names. */
 struct ParamNamesEntry {
+  /** Key of the registry. */
   const char *key_;
+  /** Names the registry accepts. */
   std::span<const char *const> names_;
 };
 
+/**
+ * @brief Names of the random engines of the configured RNG width.
+ *
+ * @return `RNG_NAMES_32BIT` when `rng_bits_t` is 32 bits wide, otherwise
+ * `RNG_NAMES_64BIT`
+ */
 constexpr std::span<const char *const> rng_names() {
   if constexpr (std::is_same_v<rng_bits_t, uint32_t>)
     return RNG_NAMES_32BIT;
@@ -231,6 +261,7 @@ constexpr std::span<const char *const> rng_names() {
     return RNG_NAMES_64BIT;
 }
 
+/** @brief Registries exported by `generate_param_name_pair_array`. */
 constexpr std::array PARAM_NAMES_TABLE{
     ParamNamesEntry{"tile_shapes", TILE_SHAPE_NAMES},
     ParamNamesEntry{"mask_shapes", MASK_SHAPE_NAMES},
@@ -241,6 +272,13 @@ constexpr std::array PARAM_NAMES_TABLE{
     ParamNamesEntry{"random_generators", rng_names()},
 };
 
+/**
+ * @brief Writes a registry's key and names into a pair of C arrays.
+ *
+ * @param[out] pair key and names to fill
+ * @param entry registry to copy
+ * @param[in,out] gc collector that owns the new arrays
+ */
 void fill_names(PairT<CharArray, NestedCharArray> &pair,
                 const ParamNamesEntry &entry, GC &gc) {
   copy_to_charray_from_string(pair.first_, entry.key_, gc);
@@ -261,15 +299,21 @@ ParameterNamesPairArray *generate_param_name_pair_array(GC &gc) {
 }
 
 namespace {
-// The layout of every type that crosses the C boundary is described down to
-// its scalars, so ll_sapi.py can compare each of its ctypes mirrors (sizes,
-// alignments, field offsets, integer signedness) with what the compiler chose.
-// offsetof needs standard-layout structures.
-//
-// A field is described by its offset and its type. offsetof needs the field
-// name as text, which no function can take, so the macro pastes the name into
-// both offsetof(S, f) and the member pointer &S::f, whose type carries the
-// field type for describe_structure to deduce.
+/**
+ * @def SAPI_ABI_FIELD
+ * @brief Describes one field of a boundary structure by its offset and type.
+ *
+ * The layout of every type that crosses the C boundary is described down to
+ * its scalars, so `ll_sapi.py` can compare each of its ctypes mirrors (sizes,
+ * alignments, field offsets, integer signedness) with what the compiler
+ * chose. `offsetof` needs the field name as text, which no function can take,
+ * so a macro pastes the name into both `offsetof(S, f)` and the member pointer
+ * `&S::f`, whose type carries the field type for `describe_structure` to
+ * deduce. `offsetof` also requires standard-layout structures.
+ *
+ * @param S structure type
+ * @param f field name
+ */
 #define SAPI_ABI_FIELD(S, f)                                                   \
   std::pair { offsetof(S, f), &S::f }
 
@@ -306,6 +350,13 @@ void describe_layout(AbiLayoutEntries &entries, const std::string &path,
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                      std::type_identity<CPStruct>);
 
+/**
+ * @brief The `ABI_KIND` of an arithmetic type.
+ *
+ * @tparam T arithmetic type
+ * @return `BOOLEAN` for `bool`, `CHARACTER` for `char`, `FLOATING_POINT` for
+ * floating-point types, otherwise `SIGNED_INTEGER` or `UNSIGNED_INTEGER`
+ */
 template <typename T> constexpr ABI_KIND scalar_kind() {
   if constexpr (std::is_same_v<T, bool>)
     return ABI_KIND::BOOLEAN;
@@ -319,6 +370,15 @@ template <typename T> constexpr ABI_KIND scalar_kind() {
     return ABI_KIND::UNSIGNED_INTEGER;
 }
 
+/**
+ * @brief Adds the entry of a scalar: its `ABI_KIND`, `sizeof` and `alignof`.
+ *
+ * Overload of `describe_layout` for arithmetic types.
+ *
+ * @tparam T arithmetic type
+ * @param[in,out] entries table to extend
+ * @param path path of the entry
+ */
 template <typename T>
   requires std::is_arithmetic_v<T>
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
@@ -328,6 +388,16 @@ void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                                                 sizeof(T), alignof(T)});
 }
 
+/**
+ * @brief Adds the entry of a pointer, then the entries of its pointee.
+ *
+ * Overload of `describe_layout` for pointers. The pointee's path is `path`
+ * followed by `*`, and its type has `const` and `volatile` removed.
+ *
+ * @tparam T pointee type
+ * @param[in,out] entries table to extend
+ * @param path path of the pointer
+ */
 template <typename T>
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                      std::type_identity<T *>) {
@@ -338,14 +408,28 @@ void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                   std::type_identity<std::remove_cv_t<T>>{});
 }
 
-// The structure entry first, then each field in declaration order. Fs is
-// deduced from the member pointers, one type per field. fields.first...
-// expands the offsets into the entry, and the comma fold describes each field
-// type left to right, so index++ numbers the paths in declaration order.
+/**
+ * @brief Adds the entry of a structure, then the entries of its fields.
+ *
+ * The structure entry (`ABI_KIND::STRUCTURE`, `sizeof`, `alignof` and the
+ * field offsets) comes first, then each field in declaration order under the
+ * path `<path>.<field index>`. The fields are given as `SAPI_ABI_FIELD`
+ * entries. Listing every field of the structure in declaration order is a
+ * convention kept by hand; `describe_structure` does not check it.
+ *
+ * @tparam S structure type, which must have standard layout
+ * @tparam Fs field types, deduced from the member pointers
+ * @param[in,out] entries table to extend
+ * @param path path of the structure
+ * @param fields offset and member pointer of each field
+ */
 template <typename S, typename... Fs>
 void describe_structure(AbiLayoutEntries &entries, const std::string &path,
                         const std::pair<std::size_t, Fs S::*> &...fields) {
   static_assert(std::is_standard_layout_v<S>);
+  // fields.first... expands the offsets into the entry, and the comma fold
+  // describes each field type left to right, so index++ numbers the paths in
+  // declaration order
   entries.emplace_back(
       path, std::vector<std::size_t>{std::size_t(ABI_KIND::STRUCTURE),
                                      sizeof(S), alignof(S), fields.first...});
@@ -355,6 +439,16 @@ void describe_structure(AbiLayoutEntries &entries, const std::string &path,
    ...);
 }
 
+/**
+ * @brief Adds the entries of a `PairT` and its two fields.
+ *
+ * Overload of `describe_layout`.
+ *
+ * @tparam L type of the first field
+ * @tparam R type of the second field
+ * @param[in,out] entries table to extend
+ * @param path path of the pair
+ */
 template <typename L, typename R>
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                      std::type_identity<PairT<L, R>>) {
@@ -364,6 +458,17 @@ void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                         SAPI_ABI_FIELD(S, second_));
 }
 
+/**
+ * @brief Adds the entries of a `TripletT` and its three fields.
+ *
+ * Overload of `describe_layout`.
+ *
+ * @tparam T0 type of the first field
+ * @tparam T1 type of the second field
+ * @tparam T2 type of the third field
+ * @param[in,out] entries table to extend
+ * @param path path of the triplet
+ */
 template <typename T0, typename T1, typename T2>
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                      std::type_identity<TripletT<T0, T1, T2>>) {
@@ -372,6 +477,15 @@ void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                         SAPI_ABI_FIELD(S, second_), SAPI_ABI_FIELD(S, third_));
 }
 
+/**
+ * @brief Adds the entries of an `ArrayT` and its size and pointer fields.
+ *
+ * Overload of `describe_layout`.
+ *
+ * @tparam T element type
+ * @param[in,out] entries table to extend
+ * @param path path of the array
+ */
 template <typename T>
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                      std::type_identity<ArrayT<T>>) {
@@ -379,6 +493,14 @@ void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                                 SAPI_ABI_FIELD(ArrayT<T>, array_));
 }
 
+/**
+ * @brief Adds the entries of `NodesViewStruct` and its fields.
+ *
+ * Overload of `describe_layout`.
+ *
+ * @param[in,out] entries table to extend
+ * @param path path of the structure
+ */
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                      std::type_identity<NodesViewStruct>) {
   describe_structure<NodesViewStruct>(
@@ -388,6 +510,14 @@ void describe_layout(AbiLayoutEntries &entries, const std::string &path,
       SAPI_ABI_FIELD(NodesViewStruct, coordinates_));
 }
 
+/**
+ * @brief Adds the entries of `PositionViewStruct` and its fields.
+ *
+ * Overload of `describe_layout`.
+ *
+ * @param[in,out] entries table to extend
+ * @param path path of the structure
+ */
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                      std::type_identity<PositionViewStruct>) {
   describe_structure<PositionViewStruct>(
@@ -396,6 +526,14 @@ void describe_layout(AbiLayoutEntries &entries, const std::string &path,
       SAPI_ABI_FIELD(PositionViewStruct, coordinates_));
 }
 
+/**
+ * @brief Adds the entries of `ConnectionViewStruct` and its fields.
+ *
+ * Overload of `describe_layout`.
+ *
+ * @param[in,out] entries table to extend
+ * @param path path of the structure
+ */
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                      std::type_identity<ConnectionViewStruct>) {
   describe_structure<ConnectionViewStruct>(
@@ -407,6 +545,14 @@ void describe_layout(AbiLayoutEntries &entries, const std::string &path,
       SAPI_ABI_FIELD(ConnectionViewStruct, delays_));
 }
 
+/**
+ * @brief Adds the entries of `ConnectionCountsViewStruct` and its fields.
+ *
+ * Overload of `describe_layout`.
+ *
+ * @param[in,out] entries table to extend
+ * @param path path of the structure
+ */
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                      std::type_identity<ConnectionCountsViewStruct>) {
   describe_structure<ConnectionCountsViewStruct>(
@@ -419,6 +565,14 @@ void describe_layout(AbiLayoutEntries &entries, const std::string &path,
       SAPI_ABI_FIELD(ConnectionCountsViewStruct, outgoing_counts_));
 }
 
+/**
+ * @brief Adds the entries of `GridViewStruct` and its fields.
+ *
+ * Overload of `describe_layout`.
+ *
+ * @param[in,out] entries table to extend
+ * @param path path of the structure
+ */
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                      std::type_identity<GridViewStruct>) {
   describe_structure<GridViewStruct>(
@@ -432,6 +586,14 @@ void describe_layout(AbiLayoutEntries &entries, const std::string &path,
       SAPI_ABI_FIELD(GridViewStruct, leaf_vertices_));
 }
 
+/**
+ * @brief Adds the entries of `GPStruct` and its fields.
+ *
+ * Overload of `describe_layout`.
+ *
+ * @param[in,out] entries table to extend
+ * @param path path of the structure
+ */
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                      std::type_identity<GPStruct>) {
   describe_structure<GPStruct>(
@@ -446,6 +608,14 @@ void describe_layout(AbiLayoutEntries &entries, const std::string &path,
       SAPI_ABI_FIELD(GPStruct, expected_nodes_per_leaf_));
 }
 
+/**
+ * @brief Adds the entries of `MPStruct` and its fields.
+ *
+ * Overload of `describe_layout`.
+ *
+ * @param[in,out] entries table to extend
+ * @param path path of the structure
+ */
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                      std::type_identity<MPStruct>) {
   describe_structure<MPStruct>(entries, path,
@@ -462,6 +632,14 @@ void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                                SAPI_ABI_FIELD(MPStruct, target_mask_offset_));
 }
 
+/**
+ * @brief Adds the entries of `CPStruct` and its fields.
+ *
+ * Overload of `describe_layout`.
+ *
+ * @param[in,out] entries table to extend
+ * @param path path of the structure
+ */
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                      std::type_identity<CPStruct>) {
   describe_structure<CPStruct>(
@@ -488,6 +666,13 @@ void describe_layout(AbiLayoutEntries &entries, const std::string &path,
 
 #undef SAPI_ABI_FIELD
 
+/**
+ * @brief Adds the entries of a boundary type under its name.
+ *
+ * @tparam T type to describe
+ * @param[in,out] entries table to extend
+ * @param name type name used as the path of the entry
+ */
 template <typename T>
 void add_layout(AbiLayoutEntries &entries, const char *const name) {
   describe_layout(entries, name, std::type_identity<T>{});

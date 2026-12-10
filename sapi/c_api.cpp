@@ -27,12 +27,30 @@
 #include "grid_centering.h"
 #include "spatial_manager.h"
 
+/**
+ * @file c_api.cpp
+ * @brief Definitions of `CAPI`: the configuration, the guarded forwarding to
+ * the spatial manager and the conversions to the C structures.
+ *
+ * Holds the ABI layer only. It sees the declarations of `SpatialManager`
+ * (`spatial_manager.h`) and the converters of `api_converters.h`; the spatial
+ * infrastructure, including the connection loops, is compiled in
+ * `spatial_manager.cpp`. Each entry point converts its C arguments, calls the
+ * manager and wraps the result in a structure kept by a garbage collector;
+ * the exceptions of the converters and the manager propagate to the C layer
+ * (see the group `capi`). The members are documented in `c_api.h`.
+ *
+ * @ingroup capi
+ */
+
 namespace sapi {
-// Defined here, where SpatialManager is complete (spatial_manager_ is a
-// unique_ptr to it)
 CAPI::CAPI(CAPI &&) noexcept = default;
 CAPI::~CAPI() noexcept = default;
 
+/**
+ * @brief Whether OpenMP still has to be initialized: cleared by the first
+ * `CAPI` constructed in the process.
+ */
 static bool INIT_OMP_ONCE = true;
 
 CAPI::CAPI() {
@@ -42,8 +60,6 @@ CAPI::CAPI() {
   }
 }
 
-// Python reads both tables once and caches them, so they are built per call
-// and released with the other results by free_gc()
 ParameterNamesPairArray *CAPI::get_parameter_names() {
   return generate_param_name_pair_array(gc_);
 }
