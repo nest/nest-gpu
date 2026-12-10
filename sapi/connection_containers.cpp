@@ -20,6 +20,19 @@
  *
  */
 
+/**
+ * @file connection_containers.cpp
+ * @brief Definitions of the connection containers: filling the arrays of a
+ * partition and consolidating the connection blocks of a rank pair into
+ * partitions.
+ *
+ * The declarations and their documentation are in `connection_containers.h`;
+ * this file documents only its file-local helpers. The terms connection block,
+ * pivot, partition and connection bounds are defined in that file's block.
+ *
+ * @ingroup connections
+ */
+
 #include <bit>
 #include <cassert>
 #include <deque>
@@ -74,6 +87,25 @@ RankConnectionInfo::build_connection_map() const {
 }
 
 namespace {
+/**
+ * @brief Writes the connections of one block through the four array iterators
+ * and widens the bounds by their indexes.
+ *
+ * The block's index (`pivot`) is the source and a connection info's index the
+ * target, or the other way round with `inverted_pivot`. The pivot is added to
+ * the bounds once, the info indexes one by one.
+ *
+ * @tparam inverted_pivot whether the pivot is the target instead of the source
+ * @param[in,out] source_it write position in the source array, advanced past
+ * the block
+ * @param[in,out] target_it write position in the target array, advanced
+ * @param[in,out] weight_it write position in the weight array, advanced
+ * @param[in,out] delay_it write position in the delay array, advanced
+ * @param conn_vec the connection infos of the block
+ * @param pivot index of the block
+ * @param[in,out] bounds bounds to widen
+ * @pre each array has room for `conn_vec.size()` entries after its iterator
+ */
 template <bool inverted_pivot>
 void copy_to_connection_vector(std::vector<conn_index_t>::iterator &source_it,
                                std::vector<conn_index_t>::iterator &target_it,
@@ -105,6 +137,25 @@ void copy_to_connection_vector(std::vector<conn_index_t>::iterator &source_it,
   }
 }
 
+/**
+ * @brief Writes the connections of every non-empty block of a task through the
+ * four array iterators, in block order.
+ *
+ * Overload for the blocks of a task: it calls the overload for one block on
+ * each block that has connections.
+ *
+ * @tparam inverted_pivot whether a block's index is the target instead of the
+ * source
+ * @param[in,out] source_it write position in the source array, advanced past
+ * the blocks
+ * @param[in,out] target_it write position in the target array, advanced
+ * @param[in,out] weight_it write position in the weight array, advanced
+ * @param[in,out] delay_it write position in the delay array, advanced
+ * @param proc_bloc the blocks of one connection task
+ * @param[in,out] bounds bounds to widen
+ * @pre each array has room for all the connections of `proc_bloc` after its
+ * iterator
+ */
 template <bool inverted_pivot>
 void copy_to_connection_vector(std::vector<conn_index_t>::iterator &source_it,
                                std::vector<conn_index_t>::iterator &target_it,
@@ -156,9 +207,21 @@ void ConnectionVectors::copy_from_procedural_connections(
 }
 
 namespace {
-// Adds a connection to partition p_index. Partition numbers are produced in
-// order (a pivot's or source index's k-th connection goes to partition k), so
-// p_index is at most the current number of partitions.
+/**
+ * @brief Appends a connection to a partition, creating the partition when it
+ * is the next one.
+ *
+ * Partition numbers are produced in order (the `k`-th connection of a pivot or
+ * of a source index goes to partition `k`), so `p_index` is at most the
+ * current number of partitions.
+ *
+ * @param[in,out] procedural_partitions the partitions, each a deque of (pivot
+ * index, connection info) pairs
+ * @param p_index number of the partition to append to
+ * @param pivot index of the connection's block
+ * @param conn the connection info
+ * @pre `0 <= p_index <= procedural_partitions.size()` (asserted)
+ */
 inline void
 add_to_partition(std::deque<std::deque<std::pair<conn_index_t, ConnectionInfo>>>
                      &procedural_partitions,
@@ -173,6 +236,27 @@ add_to_partition(std::deque<std::deque<std::pair<conn_index_t, ConnectionInfo>>>
                                                                         conn);
 }
 
+/**
+ * @brief Distributes the connections of all blocks over partitions and
+ * releases the blocks.
+ *
+ * Without `inverted_pivot` the `k`-th connection of each block goes to
+ * partition `k` (a local counter per block). With it, the `k`-th occurrence of
+ * each source index goes to partition `k`, counted over all the blocks in the
+ * order they are walked, which is the order of `procedural_connections`. A
+ * partition therefore holds no source index twice, and the repeated pairs that
+ * multiplicity produces fall in different partitions. Each block is cleared
+ * as soon as it has been copied, and the outer buffer is released with a swap
+ * (the member stays alive after the call, so `clear` would keep its
+ * capacity).
+ *
+ * @tparam inverted_pivot whether a block's index is the target instead of the
+ * source
+ * @param[in,out] procedural_connections the blocks of each connection task;
+ * released
+ * @return the partitions, each a deque of (pivot index, connection info) pairs
+ * in the order the connections were walked
+ */
 template <bool inverted_pivot>
 std::deque<std::deque<std::pair<conn_index_t, ConnectionInfo>>>
 generate_connection_partitions(
@@ -215,6 +299,22 @@ generate_connection_partitions(
   return procedural_partitions;
 }
 
+/**
+ * @brief Splits the connections of a rank pair into partitions and stores them
+ * as `ConnectionVectors`.
+ *
+ * Distributes the connections with `generate_connection_partitions`, resizes
+ * `consolidated_partitions` to the number of partitions and fills the arrays
+ * and bounds of each partition in parallel, one OpenMP `taskloop` task per
+ * thread.
+ *
+ * @tparam inverted_pivot whether a block's index is the target instead of the
+ * source
+ * @param[in,out] procedural_connections the blocks of each connection task;
+ * released
+ * @param[out] consolidated_partitions one `ConnectionVectors` per partition
+ * @pre `consolidated_partitions` is empty
+ */
 template <bool inverted_pivot>
 void consolidate_partitions(
     std::vector<ProceduralConnectivityBlocks> &procedural_connections,

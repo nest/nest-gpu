@@ -73,6 +73,8 @@
  *   significant first, with the fan-out of each level as its radix. The prefix
  *   of a split is the leaf index digits above it. The fan-out of each level of
  *   a shape is given by `get_possible_sub_tile_branches`.
+ * - The driver and pool tiles named by the distance test between two tiles
+ *   are defined in `spatial_communication.h`.
  *
  * @ingroup tiles
  */

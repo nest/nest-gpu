@@ -69,7 +69,8 @@
  *   without an origin: its anchor and bounding disk are offsets from the
  *   driver node, and the two-argument methods take the driver from their
  *   arguments and test `b - (a + anchor_)` for the candidate `b` and the driver
- *   `a`.
+ *   `a`. Driver nodes and tiles, and pool nodes and tiles, are defined in
+ *   `spatial_communication.h`.
  * - **Source mask and target mask**: optional masks that restrict which nodes
  *   may be connection sources or targets. They are built with an origin, so
  *   their anchor and bounding disk are absolute positions (origin + offset),

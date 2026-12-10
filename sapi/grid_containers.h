@@ -46,6 +46,8 @@
  *   (`IMAGE_SHIFTS`), so a tile has `max_tile_images` images including
  *   itself; `WrapGeometry` holds the periods and `TilePosition`
  *   (`tile_grid.h`) the images.
+ * - The driver and pool tiles, to which the offsets of `WrapGeometry` apply
+ *   (see its doc), are defined in `spatial_communication.h`.
  *
  * @ingroup grids
  */

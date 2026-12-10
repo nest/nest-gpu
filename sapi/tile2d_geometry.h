@@ -34,7 +34,8 @@
  * dimension-agnostic dispatchers of `tile_geometry.h` forward to these
  * functions (the 3D counterparts are in `tile3d_geometry.*`). The terms tile,
  * leaf, sub-tile, split level, partition, prefix, helper vectors and helper
- * scalars are defined in `tile_geometry.h`.
+ * scalars are defined in `tile_geometry.h`, the driver and pool tiles in
+ * `spatial_communication.h`.
  *
  * Terms used in this file:
  * - A cell is the region spanned at one vertex by the two edge vectors that

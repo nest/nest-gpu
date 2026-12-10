@@ -52,7 +52,9 @@
  * queries they call (`tiles_within_mask_range`, `source_overlap`,
  * `target_overlap`, `blueprint_overlap`) are defined by `Mask` (`mask.h`) and
  * `MaskCollection` (`mask_collection.h`); the results are stored in the
- * containers of `mask_containers.h`. There is no `try`, `catch` or `throw` in
+ * containers of `mask_containers.h`. The driver and pool tiles of the tile
+ * pairs, and the two sides of `compute_distributed_tile_overlap`, are defined
+ * in `spatial_communication.h`. There is no `try`, `catch` or `throw` in
  * the OpenMP regions and tasks of this file: inputs are validated by the
  * callers before the regions, and only asserts state what the validation
  * established.

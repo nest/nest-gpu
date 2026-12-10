@@ -25,9 +25,40 @@
 #include "creator_registry.h"
 #include "type_erasure_helpers.h"
 
+/**
+ * @file cg_creators.cpp
+ * @brief The connection generator creator and the registration of the four
+ * connection rules.
+ *
+ * One state-less creator template (`BaseGCCreator`) serves all rules: a rule
+ * differs only by the `CONNECTION_RULE` value it sets, so the registry maps
+ * each name of `CONNECTION_RULE_NAMES` (`pairwise_bernoulli`,
+ * `pairwise_poisson`, `fixed_indegree`, `fixed_outdegree`) to the creator of
+ * its rule. The creators expect no parameters (`create()` without parameter
+ * vectors); the degree, the flags and the functors are set on the generator
+ * afterward. The rules are documented in `ConnectionGenerator`; the fixed
+ * degrees are drawn per rank pair, so the requested degree is reached only
+ * with one MPI process.
+ *
+ * @ingroup connections
+ */
+
 namespace sapi {
+/**
+ * @brief Creator of the connection generator of one rule.
+ *
+ * @tparam method the connection rule of the created generators
+ *
+ * @ingroup connections
+ */
 template <CONNECTION_RULE method>
 struct BaseGCCreator final : public StateLessCreator<ConnectionGenerator> {
+  /**
+   * @brief Creates a generator that has only its rule set.
+   *
+   * @return the connection generator, with `rule_` equal to `method` and every
+   * other member at its default
+   */
   ConnectionGenerator create() const override {
     ConnectionGenerator cg;
     cg.rule_ = method;

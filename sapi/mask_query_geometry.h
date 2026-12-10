@@ -92,7 +92,8 @@
  * cheap accept that the tests start with (`anchor_in_tile`); the generic
  * tile tests of `mask.h` assume neither convexity nor an anchor in the mask. A
  * test on a tile pair works on the displacement set `B - A`, with `A`
- * the driver tile and `B` the pool tile, which is convex and connected.
+ * the driver tile and `B` the pool tile, which is convex and connected (the
+ * driver and pool tiles and nodes are defined in `spatial_communication.h`).
  *
  * The edge wrap reach tests (`bounding_disk_within_wrap` for every shape,
  * `ball_blueprint_within_wrap` for balls) decide whether the -1, 0, +1 period

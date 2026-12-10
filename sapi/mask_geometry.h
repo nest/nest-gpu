@@ -37,7 +37,8 @@
  * initializers whose parameters differ by dimension). The dispatchers are
  * called by the methods of `Mask` (`mask.h`), which defines the terms used here
  * (mask, anchor, bounding disk, helper vectors and scalars, source and target
- * mask, blueprint). They cover four kinds of query:
+ * mask, blueprint; the driver and pool tiles and nodes are defined in
+ * `spatial_communication.h`). They cover four kinds of query:
  * - the initializer, `initialize_mask_helpers`;
  * - the node tests, `coord_in_mask`, with the non-convex shapes behind
  *   `coord_in_nonconvex_mask`;

@@ -29,12 +29,13 @@
  * mask of one connection call, and the function that builds it.
  *
  * The terms anchor, bounding disk, blueprint, source mask, target mask, node
- * test and tile filters are defined in `mask.h`. The collection forwards its
- * queries to the `Mask` methods, so the connection code asks for "the
- * blueprint overlap of two nodes" or "the source overlap of a tile" without
- * naming the mask. A mask that was not created has the shape `NULL_MS` and
- * is reported by the `has_*` queries. Each thread works on its own copy of the
- * collection, held in a thread-aligned array.
+ * test and tile filters are defined in `mask.h`, the driver and pool nodes and
+ * tiles that its queries name in `spatial_communication.h`. The collection
+ * forwards its queries to the `Mask` methods, so the connection code asks for
+ * "the blueprint overlap of two nodes" or "the source overlap of a tile"
+ * without naming the mask. A mask that was not created has the shape `NULL_MS`
+ * and is reported by the `has_*` queries. Each thread works on its own copy of
+ * the collection, held in a thread-aligned array.
  *
  * @ingroup masks
  */

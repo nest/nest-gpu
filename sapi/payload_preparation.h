@@ -23,6 +23,43 @@
 #ifndef PAYLOAD_PREPARATION_H
 #define PAYLOAD_PREPARATION_H
 
+/**
+ * @file payload_preparation.h
+ * @brief The payload that carries the selected nodes of a rank pair as one MPI
+ * message: its sizes, its header fields, and its composition from and
+ * reconstruction into the node views of `CommunicationInfo`.
+ *
+ * A payload is a flat array of 64-bit words, `data_payload_` of
+ * `CommunicationInfo`, sent with `MPI_UINT64_T`, made of a header and a
+ * content:
+ * - The *header* holds 32-bit fields, two per word with the first field in the
+ *   high half (`header_write`, `header_read`); an odd number of fields leaves
+ *   the low half of the last word zero. The fields, in order, are the header
+ *   length in words, the content length in words and the number of tiles;
+ *   then, for each tile, its tile index and its number of leaves; for each
+ *   leaf of the tile, its leaf index and its number of nodes; and, for each
+ *   node of the leaf, its node index. The tiles, the leaves of a tile and the
+ *   nodes of a leaf follow one another depth first.
+ * - The *content* holds, for each node in the order of the header, its
+ *   coordinates, one word per dimension (`CoordT::D`), the values bit-cast to
+ *   64-bit integers (`bit_copy_to_vec`).
+ *
+ * A payload with no node is the minimal header of two words (header length 2,
+ * content length 0, zero tiles). It is still sent, so the partner knows that
+ * nothing is coming. The tile, leaf and node indexes are 32 bits wide. A
+ * payload is one message with an `int` count of words, so it must fit
+ * `std::numeric_limits<int32_t>::max()` words (`fits_message` of
+ * `PayloadSizes`), which `validate_spatial_connections`
+ * (`spatial_communication.h`) checks for the largest payload every rank can
+ * send before anything is sent. The order of tiles and leaves is that of the
+ * sender's maps and carries no meaning; the order of the nodes of a leaf is
+ * kept. The terms tile index, leaf and leaf index are defined in
+ * `tile_geometry.h`, node index in `node_containers.h`, and the exchange in
+ * `spatial_communication.h`.
+ *
+ * @ingroup communication
+ */
+
 #include <cassert>
 #include <limits>
 #include <stdexcept>
@@ -33,6 +70,23 @@
 #include "sapi_forward_declarations.h"
 
 namespace sapi {
+/**
+ * @brief Writes one 32-bit field of a payload header.
+ *
+ * Fields are written in order, one index after the other. An even `index`
+ * starts a new word with the field in the high half and the low half zero, an
+ * odd `index` completes that word with the field in the low half and advances
+ * `payload_it` to the next word.
+ *
+ * @param[in,out] payload_it position of the word that holds the field; advanced
+ *        after an odd `index`
+ * @param item value of the field, which must fit 32 bits
+ * @param index position of the field in the header, counted from 0
+ * @pre The fields before `index` have been written (the odd case adds to the
+ * word that the previous field started).
+ * @see header_read
+ * @ingroup communication
+ */
 inline void header_write(std::vector<uint64_t>::iterator &payload_it,
                          const uint64_t item, const int32_t index) {
   if (evenTix(index)) {
@@ -42,6 +96,20 @@ inline void header_write(std::vector<uint64_t>::iterator &payload_it,
   }
 }
 
+/**
+ * @brief Reads one 32-bit field of a payload header.
+ *
+ * The inverse of `header_write`: an even `index` reads the high half of the
+ * word, an odd `index` the low half and advances `payload_it` to the next word.
+ *
+ * @param[in,out] payload_it position of the word that holds the field; advanced
+ *        after an odd `index`
+ * @param index position of the field in the header, counted from 0
+ * @return the field, as a signed 32-bit integer
+ * @pre The fields before `index` have been read, in order.
+ * @see header_write
+ * @ingroup communication
+ */
 inline int32_t header_read(std::vector<uint64_t>::const_iterator &payload_it,
                            const int32_t index) {
   if (evenTix(index)) {
@@ -52,20 +120,50 @@ inline int32_t header_read(std::vector<uint64_t>::const_iterator &payload_it,
   }
 }
 
-// Payload sizes: a header of 32-bit fields (3 fixed, 2 per tile, 2 per leaf,
-// 1 per node) packed two per uint64_t word, then D coordinates per node.
-// Computed in int64_t, so they cannot overflow for int32_t counts.
+/**
+ * @brief The sizes of a payload: its header fields, its header words and its
+ * content words.
+ *
+ * Computed in 64-bit integers, so they cannot overflow for 32-bit counts.
+ *
+ * @ingroup communication
+ */
 struct PayloadSizes {
+  /** 32-bit header fields: 3 fixed, 2 per tile, 2 per leaf and 1 per node. */
   int64_t header_fields_;
-  int64_t header_words_;
-  int64_t content_words_;
 
+  int64_t header_words_;  /**< Header words, two fields per word. */
+  int64_t content_words_; /**< Content words, `D` per node. */
+
+  /**
+   * @brief Whether the payload fits one MPI message.
+   *
+   * A message has an `int` count of words, so the header and the content
+   * together must not exceed `std::numeric_limits<int32_t>::max()` words.
+   *
+   * @return whether `header_words_ + content_words_` fits
+   */
   bool fits_message() const {
     return header_words_ + content_words_ <=
            std::numeric_limits<int32_t>::max();
   }
 };
 
+/**
+ * @brief Computes the sizes of the payload of a number of tiles, leaves and
+ * nodes.
+ *
+ * There are `3 + 2 * (tiles + leaves) + nodes` header fields, packed two per
+ * word (an odd count rounds up), and `nodes * dimensions` content words.
+ *
+ * @param tiles number of tiles in the payload
+ * @param leaves number of leaves, over all the tiles
+ * @param nodes number of nodes, over all the leaves
+ * @param dimensions coordinates per node (`CoordT::D`)
+ * @return the sizes
+ * @see prepare_data_payload
+ * @ingroup communication
+ */
 inline PayloadSizes payload_sizes(const int64_t tiles, const int64_t leaves,
                                   const int64_t nodes, const dim_t dimensions) {
   const int64_t header_fields = 3 + 2 * (tiles + leaves) + nodes;
@@ -74,6 +172,28 @@ inline PayloadSizes payload_sizes(const int64_t tiles, const int64_t leaves,
           .content_words_ = nodes * dimensions};
 }
 
+/**
+ * @brief Composes the payload of the nodes a rank sends to a partner rank.
+ *
+ * Sizes `comm_info.data_payload_` from `tile_set_info` and writes into it the
+ * header and the content of `comm_info.filtered_coords_`, tile by tile, leaf by
+ * leaf and node by node (the layout is described in the file description). The
+ * nodes of the views are copied, so the payload does not depend on the node
+ * storage afterwards. With no tile in `filtered_coords_`, the payload is the
+ * minimal header.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param[in,out] comm_info the nodes to send, as views by tile and leaf; its
+ *        payload is resized and written
+ * @param tile_set_info the number of tiles, leaves and nodes of
+ *        `comm_info.filtered_coords_`
+ * @pre The counts of `tile_set_info` are those of `comm_info.filtered_coords_`,
+ * whose tiles and leaves hold at least one node each, and the payload fits one
+ * MPI message (asserted; `validate_spatial_connections` checks the bound
+ * before the call).
+ * @see reconstruct_received_info
+ * @ingroup communication
+ */
 template <Coordinate CoordT>
 void prepare_data_payload(CommunicationInfo<CoordT> &comm_info,
                           const TileSetInfo<CoordT> &tile_set_info) {
@@ -84,7 +204,7 @@ void prepare_data_payload(CommunicationInfo<CoordT> &comm_info,
                     tile_set_info.total_node_count_, CoordT::D);
 
   // A payload is one MPI message with an int count; the largest one is
-  // checked in compute_distributed_spatial_connections
+  // checked in validate_spatial_connections
   assert(sizes.fits_message());
 
   [[maybe_unused]] const int32_t _32bit_header_size =
@@ -153,6 +273,33 @@ void prepare_data_payload(CommunicationInfo<CoordT> &comm_info,
          content_writing_pos == content_writing_end);
 }
 
+/**
+ * @brief Rebuilds the nodes of a received payload into node views.
+ *
+ * The inverse of `prepare_data_payload`: reads the header and the content of
+ * `comm_info.data_payload_` and fills `comm_info.filtered_coords_` by tile and
+ * leaf, adds the number of received leaves to
+ * `comm_info.total_received_num_leaves_`, and stores the nodes as
+ * `(node index, coordinate)` pairs in `remote_cache`, one vector per leaf,
+ * which the views point to. A payload of the two-word minimal header, which
+ * holds no node, only clears the payload (two words). After a reconstruction
+ * that read nodes, the payload is released with
+ * `std::vector<uint64_t>().swap`, since `clear` would keep its capacity through
+ * the connection generation.
+ *
+ * The payload comes from a partner rank running the same library and is read in
+ * an OpenMP task, where nothing may throw: its consistency (lengths, counts,
+ * the end of header and content) is asserted, not validated.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param[in,out] comm_info the received payload, and the views built from it
+ * @param[out] remote_cache storage of the received coordinates, viewed by
+ *        `comm_info.filtered_coords_`
+ * @pre `comm_info.filtered_coords_` and `remote_cache` are empty, and the
+ * payload has at least the two words of the minimal header (asserted).
+ * @see prepare_data_payload
+ * @ingroup communication
+ */
 template <Coordinate CoordT>
 void reconstruct_received_info(CommunicationInfo<CoordT> &comm_info,
                                RemoteIndexedCoordCache<CoordT> &remote_cache) {

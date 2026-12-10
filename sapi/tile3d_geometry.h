@@ -31,7 +31,8 @@
  * This file is part of the dimension-aware layer of the tile code (see
  * `tile.h` for the dimension-agnostic `Tile` and `tile_geometry.h` for the
  * dispatchers that forward to this file). It holds everything specific to 3D
- * tiles; `tile2d_geometry.h` is its 2D counterpart.
+ * tiles; `tile2d_geometry.h` is its 2D counterpart. The driver and pool tiles
+ * of the tile pair tests are defined in `spatial_communication.h`.
  *
  * 3D tiles are right prisms: the box, the triangular prism and the hexagonal
  * prism, whose faces are the 2D rectangle, triangle and hexagon. A tile

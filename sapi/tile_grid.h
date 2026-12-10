@@ -31,7 +31,8 @@
  * edge-wrap images, and `TileGrid`, the array of positions with the grid
  * dimensions and the bounding-box tree. A grid is built in `grid_generation.h`
  * and its tiles are split by `split_tiles_in_grid`. The terms root tile, split,
- * leaf and leaf index are defined in `tile_geometry.h`.
+ * leaf and leaf index are defined in `tile_geometry.h`, the driver and pool
+ * tiles in `spatial_communication.h`.
  *
  * @ingroup tiles
  */
