@@ -654,7 +654,7 @@ EVEN_AXIS_SHAPES = {
 def tile_size_from_lengths(tile_type: str, lengths: list) -> float:
     """The area (2D) or volume (3D) of one tile from the side lengths
     centered_grid_params returns, by the shape's formula: checks the layout's
-    arithmetic without building a grid (sapi_test.py measures built tiles)"""
+    arithmetic without building a grid (sapi_unit_test.py measures built tiles)"""
     if tile_type in ("triangle", "triangular_prism"):
         triangle_area = lengths[0] * lengths[1] / 2
         return triangle_area * (lengths[2] if tile_type == "triangular_prism" else 1)
