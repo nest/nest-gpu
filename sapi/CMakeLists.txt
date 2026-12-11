@@ -23,15 +23,15 @@ node_slicing.h
 tile_geometry.h
 api_converters.h
 mask_containers.h
-split_tree.h
 grid_generation.h
 sapi_config.h
-tile_geometry.cpp
+sapi_forward_declarations.h
 tile2d_geometry.h
 timer_manager.h
 connection_containers.h
 creator_registry.h
 c_api.cpp
+grid_centering.h
 mask_geometry.h
 comparisons.h
 bounding_box.h
@@ -45,10 +45,11 @@ timer_manager.cpp
 gf_creators.h
 numerics.h
 gf2d_geometry.h
+gf2d_lattice.h
+gf3d_geometry.h
 node_insertion.h
 node_creation.h
 grid_functors.h
-split_tree.cpp
 numeric_functors.cpp
 node_containers.h
 numeric_functors.h
@@ -56,8 +57,13 @@ nf_creators.h
 cg_creators.h
 spatial_communication.h
 connection_generator.h
+dispatch.h
+task_helpers.h
 thread_aligned_array.h
+task_helpers.cpp
 tile2d_geometry.cpp
+tile3d_geometry.h
+tile3d_geometry.cpp
 type_erasure_helpers.h
 CMakeLists.txt
 grid_neighborhood.h
@@ -69,6 +75,8 @@ cg_creators.cpp
 tile.h
 connection_containers.cpp
 mask2d_geometry.h
+mask3d_geometry.h
+mask_query_geometry.h
 random_manager.h
 tile_grid.h
 enum_store.h
@@ -84,15 +92,18 @@ payload_preparation.h
 coordinates.h
 gf_collection.h
 rng_creators.h
-node_slicing.cpp
 api_containers.h
 mask_node_processing.h
 vp_interface.h
 mask2d_geometry.cpp
+mask3d_geometry.cpp
 algebraic_functors.h
 mask.h
-gf_creators.cpp
+gf3d_creators.cpp
+gf2d_creators.cpp
 coordinate_geometry.h
+convex_intersection.h
+inplace_vector.h
 spatial_containers.h
 mask_tile_processing.h
 api_converters.cpp
@@ -102,6 +113,25 @@ spatial_manager.cpp
 
 add_library( sapi_kernel STATIC ${sapi_kernel_sources} )
 set_target_properties( sapi_kernel PROPERTIES POSITION_INDEPENDENT_CODE ON )
+# Every function starts on a cache line: the timing of the connection loops
+# then no longer depends on where unrelated code changes shift them (up to 5%
+# measured otherwise)
+target_compile_options( sapi_kernel PRIVATE -falign-functions=64 )
+
+# GCC's inlining limits (GCC-only parameters): the per-pair connection loops
+# rely on inlining their helpers and mask tests (24-50% slower when a helper
+# is called). The per-callee limit (max-inline-insns-single, default 200)
+# outlined find_minimal_displacement, and the unit-wide budget
+# (inline-unit-growth, default 40%, a share of each translation unit's size)
+# outlined almost_equal and tile-level mask tests as units changed. Both are
+# set to 4x GCC 15.2's defaults: 120/600 already kept every per-pair helper
+# inlined (checked 2026-12-03), the rest is slack for future growth. Other GCC
+# versions estimate sizes differently: after a compiler change, recheck the
+# per-pair functions for calls (objdump -dr).
+if ( CMAKE_CXX_COMPILER_ID STREQUAL "GNU" )
+  target_compile_options( sapi_kernel PRIVATE --param=inline-unit-growth=160
+    --param=max-inline-insns-single=800 )
+endif ()
 
 if ( with-static-libc )
     target_link_options( sapi_kernel PUBLIC -static-libstdc++ -static-libgcc )

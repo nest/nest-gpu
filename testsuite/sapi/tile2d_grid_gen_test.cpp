@@ -1,3 +1,32 @@
+/*
+ *  tile2d_grid_gen_test.cpp
+ *
+ *  This file is part of NEST GPU.
+ *
+ *  Copyright (C) 2021 The NEST Initiative
+ *
+ *  NEST GPU is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 of the License, or
+ *  (at your option) any later version.
+ *
+ *  NEST GPU is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+// Checks generated 2D tile grids for rectangle, triangle and hexagon tiles,
+// several rotations, sizes and side lengths down to 1e-7: tile origins match
+// the lattice, the eight edge-wrap images sit at the expected positions,
+// neighborhoods are reciprocal, and neighbors share the expected number of
+// vertices.
+
+#include <array>
 #include <cstdio>
 
 #include "coordinate_geometry.h"
@@ -16,6 +45,31 @@ using namespace sapi;
 constexpr const auto *const rectangle_str = "rectangle";
 constexpr const auto *const triangle_str = "triangle";
 constexpr const auto *const hexagon_str = "hexagon";
+
+// The edge-wrap image of a tile: the tile translated by the displacement (the
+// grid stores the displacements only)
+Tile<Coord2D> image_tile(const Tile<Coord2D> &tile,
+                         const Coord2D &displacement) {
+  TileVertices<Coord2D> vertices;
+  for (const auto &v : tile.vertices_)
+    vertices.push_back(v + displacement);
+  return Tile<Coord2D>(
+      tile.shape_,
+      construct_circumscribed_radius(tile.c_radius_.origin_ + displacement,
+                                     tile.c_radius_.radius2_),
+      vertices);
+}
+
+// Whether two tile origins are the same lattice point: within a tolerance
+// scaled to the side length and the coordinates. Distinct images are at least
+// a side length apart, and the library and the test may round the same origin
+// differently (FMA contraction at their inlined call sites), so an absolute
+// almost_equal near 0 is too strict.
+bool same_origin(const Coord2D &a, const Coord2D &b,
+                 const space_t side_length) {
+  const space_t tolerance = 1e-12 * (side_length + std::sqrt(vector_norm2(a)));
+  return distance2(a, b) <= tolerance * tolerance;
+}
 
 vertidx_t vertex_matches(const Tile<Coord2D> &source,
                          const Tile<Coord2D> &target) {
@@ -78,7 +132,7 @@ void test_grid(TAArray<GFCollection<Coord2D>> &gc_array,
                const CreatorRegistry<CachedTileCreator<Coord2D>> &ctcr,
                const tileidx_t width, const tileidx_t height,
                const std::string tile_shape, const space_t side_length,
-               const angle_t tile_rotation) {
+               const space_t tile_rotation) {
   for (const bool double_height : {true, false}) {
     if (double_height && tile_shape == hexagon_str)
       continue;
@@ -98,27 +152,27 @@ void test_grid(TAArray<GFCollection<Coord2D>> &gc_array,
       const bool even_s_row = evenTix(s_row);
       assert(s_pos == gc.compute_index({s_col, s_row}));
       const auto s_tile_pos = tile_grid.positions_.cbegin() + s_pos;
-      assert(s_tile_pos->position_[0] == s_col &&
-             s_tile_pos->position_[1] == s_row &&
-             s_tile_pos->tile_.c_radius_.origin_ ==
-                 gc.shift_origin({s_col, s_row}, {even_s_col, even_s_row}));
+      assert(
+          s_tile_pos->position_[0] == s_col &&
+          s_tile_pos->position_[1] == s_row &&
+          same_origin(s_tile_pos->tile_.c_radius_.origin_,
+                      gc.shift_origin({s_col, s_row}, {even_s_col, even_s_row}),
+                      side_length));
 
       test_images(side_length, tile_rotation, s_tile_pos->tile_,
                   s_tile_pos->position_, tile_shape, gc.grid_origin_,
                   double_height);
 
-      assert(s_tile_pos->tile_images_.size() == 9 &&
-             s_tile_pos->image_displacements_.size() == 9 &&
-             s_tile_pos->tile_images_.cbegin()->shape_ == TILE_SHAPE::NULL_TS &&
+      assert(s_tile_pos->image_displacements_.size() == 9 &&
              s_tile_pos->image_displacements_.cbegin()->is_null());
 
-      auto image_it = s_tile_pos->tile_images_.cbegin() + 1;
       auto displacement_it = s_tile_pos->image_displacements_.cbegin() + 1;
 
       for (shift_t idx = 1; idx < 9; ++idx) {
-        assert(image_it->shape_ != TILE_SHAPE::NULL_TS &&
-               *displacement_it == (image_it->c_radius_.origin_ -
-                                    s_tile_pos->tile_.c_radius_.origin_));
+        // Single-tile triangle and hexagon faces (no edge wrap) can have
+        // zero displacements: the shifted position is the partner tile at
+        // the same origin
+        const auto image = image_tile(s_tile_pos->tile_, *displacement_it);
 
         shift_t equivalent_images = 0;
         bool found_correct_pos = false;
@@ -133,23 +187,24 @@ void test_grid(TAArray<GFCollection<Coord2D>> &gc_array,
                            s_tile_pos->position_[1] + height_shift * height};
               const auto test_origin = gc.shift_origin(
                   image_pos, {evenTix(image_pos[0]), evenTix(image_pos[1])});
-              found_correct_pos = image_it->c_radius_.origin_ == test_origin;
+              found_correct_pos = same_origin(image.c_radius_.origin_,
+                                              test_origin, side_length);
               equivalent_images += found_correct_pos;
             } else {
               const auto test_origin = gc.shift_origin(
                   {s_tile_pos->position_[0] + width_shift * width,
                    s_tile_pos->position_[1] + height_shift * height},
                   {evenTix(image_pos[0]), evenTix(image_pos[1])});
-              equivalent_images += image_it->c_radius_.origin_ == test_origin;
+              equivalent_images += same_origin(image.c_radius_.origin_,
+                                               test_origin, side_length);
             }
           }
         }
         assert(equivalent_images == 1);
 
-        test_images(side_length, tile_rotation, *image_it, image_pos,
-                    tile_shape, gc.grid_origin_, double_height);
+        test_images(side_length, tile_rotation, image, image_pos, tile_shape,
+                    gc.grid_origin_, double_height);
 
-        ++image_it;
         ++displacement_it;
       }
 
@@ -177,13 +232,11 @@ void test_grid(TAArray<GFCollection<Coord2D>> &gc_array,
           // Test vertex overlap
           vertidx_t max_overlaps = 0;
           if (test_edge_wrappings)
-            for (const auto &shifted_image : n_tile_pos->tile_images_)
+            for (const auto &displacement : n_tile_pos->image_displacements_)
               max_overlaps = std::max(
                   max_overlaps,
                   vertex_matches(s_tile_pos->tile_,
-                                 shifted_image.shape_ != TILE_SHAPE::NULL_TS
-                                     ? shifted_image
-                                     : n_tile_pos->tile_));
+                                 image_tile(n_tile_pos->tile_, displacement)));
           else
             max_overlaps = vertex_matches(s_tile_pos->tile_, n_tile_pos->tile_);
 
@@ -220,13 +273,13 @@ int main() {
   initialize_soc_registry(socr);
   initialize_ctc_registry(ctcr);
 
-  for (const auto &tile_shape : {rectangle_str, triangle_str, hexagon_str}) {
-    for (angle_t tile_rotation = 0; tile_rotation <= 360; tile_rotation += 15) {
-      if ((tile_shape == rectangle_str && tile_rotation % 45 != 0) ||
-          (tile_shape == triangle_str && tile_rotation % 180 != 0) ||
-          (tile_shape == hexagon_str && tile_rotation % 30 != 0))
-        continue;
+  // Quarter turns (exact), angles the former per-shape rules allowed (30, 45,
+  // 180) and others; grid_rotation_test checks every quarter degree
+  constexpr std::array<space_t, 10> tile_rotations{0,  1,   30,  37,  45,
+                                                   90, 133, 180, 271, 359};
 
+  for (const auto &tile_shape : {rectangle_str, triangle_str, hexagon_str}) {
+    for (const space_t tile_rotation : tile_rotations) {
       for (tileidx_t width = 1; width <= 10; ++width) {
         for (tileidx_t height = 1; height <= 10; ++height) {
           if (((((height + width) > 2) && width % 2 != 0) &&

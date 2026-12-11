@@ -1,3 +1,30 @@
+/*
+ *  tiles2d_test.cpp
+ *
+ *  This file is part of NEST GPU.
+ *
+ *  Copyright (C) 2021 The NEST Initiative
+ *
+ *  NEST GPU is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 of the License, or
+ *  (at your option) any later version.
+ *
+ *  NEST GPU is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+// Checks 2D tiles: compute_minimal_splits gives enough splits for the leaf
+// node expectation of each shape, and tiles of every shape, size, position and
+// rotation split recursively keep every vertex inside its tile, its parent
+// and their circumscribed disks, and have leaf indexes only on leaves.
+
 #include "coordinate_geometry.h"
 #include "vp_interface.h"
 
@@ -14,7 +41,7 @@ void test_num_splits() {
              leaf_expectation += 10) {
           const double num_nodes = (1 << shift_nodes) + 1;
           const double num_tiles = (1 << shift_tiles) + 1;
-          const auto num_splits = compute_minimal_splits(
+          const auto num_splits = compute_minimal_splits<Coord2D>(
               num_nodes, num_tiles, leaf_expectation, tile_type);
 
           switch (tile_type) {
@@ -55,7 +82,7 @@ int main() {
   init_omp();
   test_num_splits();
   Tile<Coord2D> tiles[7];
-  for (const angle_t rotation : {0, 90, 180, 270}) {
+  for (const space_t rotation : {0, 90, 180, 270}) {
     for (const auto &x_step : {-1, 0, 1}) {
       for (const auto &y_step : {-1, 0, 1}) {
         for (const auto &radius : {0.00001, 1.}) {
@@ -136,8 +163,13 @@ int main() {
                             vertex - parent_tile->c_radius_.origin_);
                         const auto sub_disp = construct_displacement(
                             vertex - subtile->c_radius_.origin_);
-                        assert(almost_equal(subtile->c_radius_.radius2_,
-                                            sub_disp.distance2_));
+                        // Obtuse triangle tiles hold their apex inside
+                        // their smallest enclosing disk, not on its boundary;
+                        // the other vertices lie on the tile circle
+                        assert(subtile->shape_ == TILE_SHAPE::TRIANGLE
+                                   ? subtile->c_radius_.disp_in_radius(sub_disp)
+                                   : almost_equal(subtile->c_radius_.radius2_,
+                                                  sub_disp.distance2_));
                         assert(parent_tile->c_radius_.disp_in_radius(par_disp));
                         assert(parent_tile->coord_in_tile(vertex));
                         assert(subtile->coord_in_tile(vertex));

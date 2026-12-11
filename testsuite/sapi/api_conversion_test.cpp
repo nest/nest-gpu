@@ -1,3 +1,35 @@
+/*
+ *  api_conversion_test.cpp
+ *
+ *  This file is part of NEST GPU.
+ *
+ *  Copyright (C) 2021 The NEST Initiative
+ *
+ *  NEST GPU is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 of the License, or
+ *  (at your option) any later version.
+ *
+ *  NEST GPU is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+// Round trips between C++ containers and their C ABI mirrors: strings, nested
+// arrays, grid, mask and connection parameter structs, timer data, tiled node
+// sequences, node position and rank connection views, and the exported
+// parameter names against the name lists. Serial.
+
+#include <cstdio>
+#include <cstdlib>
+#include <iterator>
+#include <type_traits>
+
 #include "api_converters.h"
 #include "enum_store.h"
 #include "test_helpers.h"
@@ -403,34 +435,28 @@ void rci_view_test(GC &gc) {
   }
 }
 
+// Every entry of a name array, so appended names are covered without edits
+template <std::size_t N>
+std::vector<std::string> all_names(const char *const (&names)[N]) {
+  return {std::begin(names), std::end(names)};
+}
+
+// The exported table holds every name of each list (checked also under NDEBUG)
 void test_parameter_names(GC &gc) {
   std::unordered_map<std::string, std::vector<std::string>> names;
 
-  names["tile_shapes"] = {TILE_SHAPE_NAMES[0], TILE_SHAPE_NAMES[1],
-                          TILE_SHAPE_NAMES[2]};
-  names["mask_shapes"] = {MASK_SHAPE_NAMES[0], MASK_SHAPE_NAMES[1],
-                          MASK_SHAPE_NAMES[2], MASK_SHAPE_NAMES[3]};
-  names["distribution_modes"] = {DISTRIBUTION_MODE_NAMES[0],
-                                 DISTRIBUTION_MODE_NAMES[1],
-                                 DISTRIBUTION_MODE_NAMES[2]};
-  names["connection_rules"] = {
-      CONNECTION_RULE_NAMES[0], CONNECTION_RULE_NAMES[1],
-      CONNECTION_RULE_NAMES[2], CONNECTION_RULE_NAMES[3]};
-  names["unary_functions"] = {UNARY_FUNCTION_NAMES[0], UNARY_FUNCTION_NAMES[1],
-                              UNARY_FUNCTION_NAMES[2], UNARY_FUNCTION_NAMES[3],
-                              UNARY_FUNCTION_NAMES[4], UNARY_FUNCTION_NAMES[5],
-                              UNARY_FUNCTION_NAMES[6], UNARY_FUNCTION_NAMES[7],
-                              UNARY_FUNCTION_NAMES[8], UNARY_FUNCTION_NAMES[9]};
-  names["displacement_functions"] = {
-      DISPLACEMENT_FUNCTION_NAMES[0], DISPLACEMENT_FUNCTION_NAMES[1],
-      DISPLACEMENT_FUNCTION_NAMES[2], DISPLACEMENT_FUNCTION_NAMES[3],
-      DISPLACEMENT_FUNCTION_NAMES[4], DISPLACEMENT_FUNCTION_NAMES[5],
-      DISPLACEMENT_FUNCTION_NAMES[6], DISPLACEMENT_FUNCTION_NAMES[7],
-  };
-  names["random_generators"] = {RNG_NAMES_32BIT[0], RNG_NAMES_32BIT[1]};
+  names["tile_shapes"] = all_names(TILE_SHAPE_NAMES);
+  names["mask_shapes"] = all_names(MASK_SHAPE_NAMES);
+  names["distribution_modes"] = all_names(DISTRIBUTION_MODE_NAMES);
+  names["connection_rules"] = all_names(CONNECTION_RULE_NAMES);
+  names["unary_functions"] = all_names(UNARY_FUNCTION_NAMES);
+  names["displacement_functions"] = all_names(DISPLACEMENT_FUNCTION_NAMES);
+  if constexpr (std::is_same_v<rng_bits_t, uint32_t>)
+    names["random_generators"] = all_names(RNG_NAMES_32BIT);
+  else
+    names["random_generators"] = all_names(RNG_NAMES_64BIT);
 
-  ParameterNamesPairArray pnpa;
-  generate_param_name_pair_array(pnpa, gc);
+  const auto &pnpa = *generate_param_name_pair_array(gc);
 
   std::unordered_map<std::string, std::vector<std::string>> test;
 
@@ -440,7 +466,10 @@ void test_parameter_names(GC &gc) {
         nested_charray_to_string_vector(entry.second_);
   }
 
-  assert(names == test);
+  if (names != test) {
+    std::fprintf(stderr, "exported parameter names differ from the lists\n");
+    std::abort();
+  }
 }
 
 void test_conn_counts(GC &gc) {
@@ -478,6 +507,7 @@ int main() {
   dtns_test(gc);
   rci_test(gc);
   positions_view_test(gc);
+  test_parameter_names(gc);
 
   return 0;
 }

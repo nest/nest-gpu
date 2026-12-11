@@ -24,6 +24,15 @@
 #include "creator_registry.h"
 #include "type_erasure_helpers.h"
 
+/**
+ * @file numeric_functors.cpp
+ * @brief Construction of a numeric functor from registry names.
+ *
+ * Defines `construct_numeric_functor`, documented in `numeric_functors.h`.
+ *
+ * @ingroup functors
+ */
+
 namespace sapi {
 NumericFunctor
 construct_numeric_functor(const std::string &df_name,

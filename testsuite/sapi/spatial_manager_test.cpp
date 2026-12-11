@@ -1,3 +1,31 @@
+/*
+ *  spatial_manager_test.cpp
+ *
+ *  This file is part of NEST GPU.
+ *
+ *  Copyright (C) 2021 The NEST Initiative
+ *
+ *  NEST GPU is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 of the License, or
+ *  (at your option) any later version.
+ *
+ *  NEST GPU is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+// Runs the spatial manager on a hexagon grid, two tiles per rank: generates
+// two node populations (all tiles, then every second tile), inserts explicit
+// positions, computes connections for every population pair, and queries
+// nodes with circular and parallelogram masks and the grid vertices. Checks
+// that the connection counts agree with the connection maps.
+
 #include <cstdio>
 
 #include "spatial_manager.h"
@@ -5,7 +33,7 @@
 
 using namespace sapi;
 
-std::size_t generate_nodes(SpatialManager<Coord2D> &spam,
+std::size_t generate_nodes(SpatialManager &spam,
                            std::vector<nodeidx_t> &total_nodes_per_rank,
                            const tileidx_t num_procs,
                            const std::optional<std::set<tileidx_t>> &tiles) {
@@ -28,12 +56,12 @@ std::size_t generate_nodes(SpatialManager<Coord2D> &spam,
   return spam.generate_nodes_in_tiles(rns_map, DISTRIBUTION_MODE::FREE);
 }
 
-std::size_t insert_nodes(SpatialManager<Coord2D> &spam,
+std::size_t insert_nodes(SpatialManager &spam,
                          std::vector<nodeidx_t> &total_nodes_per_rank,
                          const tileidx_t num_procs,
                          const std::vector<space_t> &anycoord_vec) {
-  const auto [node_counts_per_rank, leftovers] = spam.insert_positions_in_grid(
-      2, anycoord_vec.size(), anycoord_vec.data());
+  const auto [node_counts_per_rank, leftovers] =
+      spam.insert_positions_in_grid(2, anycoord_vec);
 
   assert(!leftovers.empty());
 
@@ -64,7 +92,7 @@ int main(int argc, char **argv) {
   for (tileidx_t rank = 0; rank < num_procs; ++rank)
     rank_ownership[rank] = {rank, num_procs + rank};
 
-  SpatialManager<Coord2D> spam;
+  SpatialManager spam(2);
   spam.update_num_threads();
   spam.set_rng_seed(12345u);
 
@@ -128,7 +156,7 @@ int main(int argc, char **argv) {
 
   mp.source_mask_name_ = "parallelogram";
   mp.source_mask_origin_ = {0, 0};
-  mp.source_mask_params_ = {0, 1, 0.25, 0.75};
+  mp.source_mask_params_ = {-0.125, 0.125, 0.125, 0.875};
 
   spam.get_nodes({dist_tns_idx1}, mp);
 

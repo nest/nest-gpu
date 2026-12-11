@@ -23,716 +23,653 @@
 #ifndef SPATIAL_MANAGER_H
 #define SPATIAL_MANAGER_H
 
-#include <numeric>
+/**
+ * @defgroup manager Spatial manager
+ * @brief The manager that runs the pipeline of a spatial layer: the tile grid,
+ * its populations, the connection calls and their results.
+ *
+ * One `SpatialManager` holds one layer, in 2D or in 3D, chosen by its
+ * `dimensions` argument (2 or 3, otherwise it throws); the C API
+ * (`CAPI::generate_tile_grid`) builds it for the dimension of the grid it is
+ * given, and a reset of the API destroys it with all it holds. The calls
+ * follow the pipeline:
+ * - `initialize_tile_grid` generates the tile grid, assigns the tiles to their
+ *   owning ranks and splits them; the calls that create or read nodes,
+ *   connections and vertices need it first and throw `std::runtime_error`
+ *   ("Spatial grid not initialized") before it, while the random settings,
+ *   the timers and the cached results can be used without it;
+ * - a population of nodes is created in two steps, naming the action of each:
+ *   distributing the node counts over the grid
+ *   (`distribute_nodes_in_grid`) and then generating the nodes in the tiles
+ *   (`generate_nodes_in_tiles`), or inserting given positions in the grid
+ *   (`insert_positions_in_grid`) and then inserting them in the tiles
+ *   (`insert_positions_in_tiles`). Every first step is completed by exactly
+ *   one second step, which returns the index of the population;
+ * - `compute_spatial_connections` connects two populations by index with the
+ *   masks and the rule of the call, and returns the index of the connection
+ *   map and a pointer to it;
+ * - `get_nodes` and `get_grid_vertices` export the nodes and the tile
+ *   vertices of the local rank.
+ *
+ * The manager keeps what the calls produce, so that the caller refers to it by
+ * index: the node sequences of each population
+ * (`get_distributed_node_sequence`) and the connection map of each connection
+ * call (`get_connection_map`, `get_connection_counts`,
+ * `clear_connection_map`).
+ *
+ * Manager functionality dependent on user input is guarded behind a validation
+ * step: in the first function that has enough context to check them (tile
+ * indexes where the number of tiles and the ownership are known, split counts
+ * where the tile shape is known), before any random number is drawn and before
+ * any OpenMP region opens, from data every rank holds, so that all ranks throw
+ * the same exception. Inside regions only asserts remain: no `throw`, `try` or
+ * `catch`, because an exception that escapes a structured block ends the
+ * program. The calls that draw random numbers set `rng_used` only once their
+ * validation passed, so a rejected call leaves the random settings open; from
+ * then on the operations that reset the random streams (the seed, the type and
+ * the number of threads) are refused.
+ *
+ * Results are reproducible for the same number of MPI processes and threads
+ * per process, as the pipeline draws from streams seeded per rank and thread;
+ * only the multiset of connections is reproducible, not their order.
+ */
 
-#include "cg_creators.h"
-#include "connection_rules.h"
-#include "coordinate_geometry.h"
-#include "gf2d_geometry.h"
-#include "gf_creators.h"
-#include "grid_generation.h"
-#include "mask2d_geometry.h"
-#include "mask_collection.h"
-#include "mask_creators.h"
-#include "nf_creators.h"
-#include "node_containers_init.h"
-#include "node_creation.h"
-#include "node_insertion.h"
-#include "node_slicing.h"
-#include "payload_preparation.h"
-#include "spatial_communication.h"
+/**
+ * @file spatial_manager.h
+ * @brief Declaration of `SpatialManager`, the object that runs the pipeline
+ * of a spatial layer, and `SpatialManagerState`, its dimension-independent
+ * members.
+ *
+ * `SpatialManager` is the interface of the group `manager` and the object the
+ * C API (`c_api.h`) holds. Its members that do not depend on the number of
+ * dimensions are in `SpatialManagerState`; the members that do (the tile grid,
+ * the node collections, the creator registries, the mask and connection
+ * generator arrays) are in a `DimensionState<CoordT>` that only
+ * `spatial_manager.cpp` defines, reached through the `BaseDimensionState`
+ * interface, so the spatial infrastructure is compiled there and nowhere else.
+ * The terms of the pipeline (tiles, populations, masks, driver and pool nodes)
+ * are defined in `tile_geometry.h`, `node_containers.h`, `mask.h` and
+ * `spatial_communication.h`.
+ *
+ * @ingroup manager
+ */
+
+#include <cstddef>
+#include <deque>
+#include <memory>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "connection_containers.h"
+#include "enum_store.h"
+#include "grid_neighborhood.h"
+#include "node_containers.h"
+#include "random_manager.h"
 #include "spatial_containers.h"
+#include "timer_manager.h"
 
 namespace sapi {
-class BaseSpatialManager {
+/**
+ * @brief The members of the manager that do not depend on the dimensions of
+ * the grid: the timers and random streams, the tile ownership, and what the
+ * calls cache.
+ *
+ * The dimension-dependent members are in the `DimensionState<CoordT>` that
+ * `spatial_manager.cpp` defines. The pipeline steps there take both. The
+ * struct holds no tile grid or node coordinates: it holds the results the
+ * caller refers to by index (node sequences, connection maps), the record of
+ * used node indexes and the guard of the random settings.
+ *
+ * @ingroup manager
+ */
+struct SpatialManagerState {
+  /**
+   * @brief Builds the state with the rank and the number of processes of MPI.
+   *
+   * The random manager and the grid neighborhood query MPI when it is
+   * available and take rank 0 of 1 process otherwise. Call
+   * `initialize_managers` before the first use.
+   */
+  SpatialManagerState() = default;
+
+  /**
+   * @brief Builds the state for the given local rank and number of processes.
+   *
+   * Call `initialize_managers` before the first use.
+   *
+   * @param local_rank rank of the local process
+   * @param num_processes number of processes
+   * @throws std::invalid_argument if `local_rank` is negative or not below
+   * `num_processes`.
+   */
+  SpatialManagerState(const vp_t local_rank, const vp_t num_processes);
+
+  /** @cond */
+  // Owns its managers and caches, which are never copied
+  SpatialManagerState(const SpatialManagerState &) = delete;
+  /** @endcond */
+
+  /** Move constructor, defaulted. */
+  SpatialManagerState(SpatialManagerState &&) noexcept = default;
+
+  /** Destroys the state. */
+  ~SpatialManagerState() noexcept = default;
+
+  /** @cond */
+  // See the copy constructor
+  SpatialManagerState &operator=(const SpatialManagerState &) = delete;
+  // The random manager has const members and cannot be move-assigned
+  SpatialManagerState &operator=(SpatialManagerState &&) = delete;
+  /** @endcond */
+
+  /** Timers of the manager, per rank and per thread. */
+  TimerManager timer_manager_;
+  /** Random streams of the manager (seeded per rank and thread). */
+  RandomManager random_manager_;
+  /**
+   * Whether random numbers were drawn, which refuses the operations that
+   * reset the streams (see `throw_if_rng_used`). The steps that draw (the
+   * distribution of node counts, which draws nothing for a population without
+   * nodes but still sets it, the generation of nodes, the insertion of placed
+   * positions and the connection calls) set it after their arguments were
+   * validated. An insertion that places no position leaves it unset.
+   */
+  bool rng_used_ = false;
+  /** Tile ownership of every rank and the rank neighborhoods it implies. */
+  GridNeighborhood grid_neighborhood_;
+  /**
+   * Node sequences of the populations, by rank and tile, in creation order:
+   * the index of a population is its position. A deque, so references stay
+   * valid when a population is added.
+   */
+  std::deque<DistributedTiledNodeSequenceMap>
+      cached_distributed_tiled_node_sequences_;
+  /**
+   * Connection maps of the connection calls, in call order: the index of a
+   * call is its position. A deque, so the pointers handed out stay valid when
+   * a call is added; a cleared map keeps its position.
+   */
+  std::deque<DistributedConnectionInfo> cached_connection_maps_;
+  /**
+   * Node index intervals of the populations of this grid, by rank, to reject
+   * a population that reuses indexes of an earlier one (a reset starts a new
+   * manager and with it an empty record).
+   *
+   * Each leaf keeps the coordinates of all populations of the grid together
+   * and finds a population again by the index range of its node sequence, so
+   * a reused index would silently merge two populations in views and
+   * connections. `claim_node_sequences` checks and records the intervals.
+   */
+  RankNodeIntervals used_node_intervals_;
+  /** Timer registry of the local rank, owned by `timer_manager_`. */
+  TimerRegister *rank_timer_registry_ = nullptr;
+
+  /**
+   * @brief Initializes the timers and the random streams for the current
+   * number of threads, and fetches the timer registry of the local rank.
+   *
+   * The timers start anew, and the random streams, including the counters of
+   * the rank-paired seeds, are seeded again from the current seed and type.
+   */
+  void initialize_managers();
+
+  /**
+   * @brief Refuses an operation that would reset the random streams once
+   * random numbers were drawn.
+   *
+   * Such operations may be called freely before any random number is drawn.
+   *
+   * @param operation what was attempted, in the words of the message ("set the
+   * RNG seed")
+   * @throws std::runtime_error ("Cannot <operation> after random numbers were
+   * drawn") if `rng_used_` is set.
+   */
+  void throw_if_rng_used(const char *const operation) const;
+};
+
+// The members that depend on the dimensions (tile grid, node collections,
+// registries, mask and connection arrays). DimensionState<CoordT> is defined
+// in spatial_manager.cpp only, so the spatial infrastructure is compiled
+// there and nowhere else.
+struct BaseDimensionState;
+
+/**
+ * @brief Runs the pipeline of a spatial layer, in 2D or in 3D: the tile grid,
+ * its populations of nodes and the connection calls, and keeps their results.
+ *
+ * The group description lists the calls in pipeline order. The constructor
+ * selects the dimension: a `DimensionState<Coord2D>` or a
+ * `DimensionState<Coord3D>` is built behind `BaseDimensionState`, and every
+ * call forwards to the matching instantiation of the pipeline step
+ * (`_dispatch`). The class is neither copyable nor movable.
+ *
+ * Threading premise: MPI and OpenMP are configured outside the manager. The
+ * constructor takes the local rank and the number of processes, and the
+ * manager queries the current OpenMP thread count when it builds its
+ * per-thread data. Whoever changes the thread count checks `rng_used` first
+ * and calls `update_num_threads` afterwards (`CAPI::set_num_threads` does
+ * both); the thread count must not change once random numbers were drawn.
+ *
+ * References and pointers to the cached results stay valid until the manager
+ * is destroyed; only `clear_connection_map` empties a connection map.
+ *
+ * @ingroup manager
+ */
+class SpatialManager {
 public:
-  BaseSpatialManager() noexcept = default;
-  BaseSpatialManager(const BaseSpatialManager &) = delete;
-  BaseSpatialManager(BaseSpatialManager &&) noexcept = default;
-  virtual ~BaseSpatialManager() noexcept = default;
+  /**
+   * @brief Builds a manager of 2D or 3D grids; the rank and the number of
+   * processes come from MPI (rank 0 of 1 without MPI).
+   *
+   * @param dimensions number of dimensions of the grid, 2 or 3
+   * @throws std::invalid_argument ("Invalid grid dimensions") if `dimensions`
+   * is neither 2 nor 3.
+   */
+  explicit SpatialManager(const dim_t dimensions);
 
-  BaseSpatialManager(const vp_t local_rank, const vp_t num_processes) noexcept;
+  /**
+   * @brief Builds a manager of 2D or 3D grids for the given rank and number of
+   * processes.
+   *
+   * @param dimensions number of dimensions of the grid, 2 or 3
+   * @param local_rank rank of the local process
+   * @param num_processes number of processes
+   * @throws std::invalid_argument ("Invalid grid dimensions") if `dimensions`
+   * is neither 2 nor 3.
+   * @throws std::invalid_argument ("Invalid rank R for N processes") if
+   * `local_rank` is negative or not below `num_processes`.
+   */
+  SpatialManager(const dim_t dimensions, const vp_t local_rank,
+                 const vp_t num_processes);
 
-  BaseSpatialManager &operator=(const BaseSpatialManager &) = delete;
-  BaseSpatialManager &operator=(BaseSpatialManager &&) = delete;
+  /** @cond */
+  // The cached results are handed out by pointer and reference and the C API
+  // holds the manager by address: it is neither copied nor moved
+  SpatialManager(const SpatialManager &) = delete;
+  SpatialManager(SpatialManager &&) = delete;
+  /** @endcond */
 
+  /** @brief Destroys the manager and the state of its dimension. */
+  ~SpatialManager() noexcept;
+
+  /** @cond */
+  // See the copy constructor
+  SpatialManager &operator=(const SpatialManager &) = delete;
+  SpatialManager &operator=(SpatialManager &&) = delete;
+  /** @endcond */
+
+  /**
+   * @brief Sets the seed of the random streams and reseeds them.
+   *
+   * @param seed base seed of every stream
+   * @throws std::runtime_error if random numbers were drawn (`rng_used`).
+   * @see SpatialManagerState::throw_if_rng_used
+   */
   void set_rng_seed(const rng_seed_t seed);
 
+  /**
+   * @brief Sets the type of the random number generator of the streams and
+   * reseeds them.
+   *
+   * @param name registered name of the generator
+   * @throws std::runtime_error if random numbers were drawn (`rng_used`).
+   * @throws std::invalid_argument if the name is not registered (the random
+   * manager checks it).
+   * @see SpatialManagerState::throw_if_rng_used
+   */
   void set_rng_type(const std::string &name);
 
+  /**
+   * @brief Whether random numbers were drawn.
+   *
+   * Code that configures OpenMP checks this before changing the thread count.
+   *
+   * @return the guard of the random settings, see `throw_if_rng_used`
+   */
+  bool rng_used() const noexcept;
+
+  /**
+   * @brief Node sequences of a population, by rank and tile.
+   *
+   * @param index index of the population, as returned by the second step of
+   * its creation
+   * @return the sequences of every rank, valid until the manager is destroyed
+   * @throws std::out_of_range if no such population exists.
+   */
   const DistributedTiledNodeSequenceMap &
   get_distributed_node_sequence(const std::size_t index) const;
 
+  /**
+   * @brief Connections of a connection call, by partner rank.
+   *
+   * @param index index of the connection call, as returned by
+   * `compute_spatial_connections`
+   * @return the connection map, valid until the manager is destroyed; empty
+   * after `clear_connection_map`
+   * @throws std::out_of_range if no such call exists.
+   */
   const DistributedConnectionInfo &
   get_connection_map(const std::size_t index) const;
 
+  /**
+   * @brief Number of connections of a connection call with each partner rank.
+   *
+   * @param index index of the connection call
+   * @return the partner ranks of the incoming and of the outgoing connections
+   * with their counts (`total_generated_connections_`), in the unspecified
+   * order of the maps
+   * @throws std::out_of_range if no such call exists.
+   */
   ConnectionCounts get_connection_counts(const std::size_t index);
 
+  /**
+   * @brief Times recorded by the timers of the manager.
+   *
+   * @return the times of the local rank and of each thread, by timer name
+   */
   RecordedTimes get_timer_data() const;
 
+  /**
+   * @brief Empties the connection map of a connection call, which releases its
+   * connections.
+   *
+   * The map keeps its index, and the views of it are no longer valid.
+   *
+   * @param index index of the connection call
+   * @throws std::out_of_range if no such call exists.
+   */
   void clear_connection_map(const std::size_t index);
 
-  virtual bool is_initialized() const = 0;
+  /**
+   * @brief Whether `initialize_tile_grid` has completed.
+   *
+   * @return whether the tile grid exists; a rank that owns no tile also counts
+   * as initialized
+   */
+  bool is_initialized() const;
 
-  virtual void update_num_threads() = 0;
+  /**
+   * @brief Resizes the per-thread data to the current OpenMP thread count.
+   *
+   * Call it after the thread count changed. The per-thread arrays of the
+   * dimension state are prepared again, and the timers and the random streams
+   * are initialized again (`SpatialManagerState::initialize_managers`): the
+   * recorded times are lost and the streams restart from their seeds.
+   *
+   * @throws std::runtime_error if random numbers were drawn (`rng_used`), when
+   * the thread count must not change.
+   */
+  void update_num_threads();
 
-  virtual void
-  initialize_tile_grid(std::vector<std::set<tileidx_t>> &&rank_tiles_ownership,
-                       const GridParameters &grid_parameters) = 0;
-
-  virtual NodeCountVector distribute_nodes_in_grid(
-      const largenodeidx_t num_nodes,
-      const std::optional<std::set<tileidx_t>> &target_tiles,
-      const DISTRIBUTION_MODE distribution_mode) = 0;
-
-  virtual std::pair<NodeCountVector, std::vector<space_t>>
-  insert_positions_in_grid(const dim_t dimensions,
-                           const std::size_t coord_count,
-                           const space_t *const coordinates) = 0;
-
-  virtual std::size_t
-  generate_nodes_in_tiles(const RankNodeSequenceMap &node_sequences_per_rank,
-                          const DISTRIBUTION_MODE distribution_mode) = 0;
-
-  virtual std::size_t insert_positions_in_tiles(
-      const RankNodeSequenceMap &node_sequences_per_rank) = 0;
-
-  virtual std::pair<std::size_t, DistributedConnectionInfo *>
-  compute_spatial_connections(
-      const std::size_t source_index, const std::size_t target_index,
-      const MaskParameters &mask_parameters,
-      const ConnectionParameters &connection_parameters) = 0;
-
-  virtual IndexedNodeCoordinates
-  get_nodes(const std::optional<std::size_t> &index,
-            const MaskParameters &mask_parameters) = 0;
-
-  virtual GridVertexMap get_grid_vertices() = 0;
-
-protected:
-  TimerManager timer_manager_;
-  RandomManager random_manager_;
-  GridNeighborhood grid_neighborhood_;
-  std::deque<DistributedTiledNodeSequenceMap>
-      cached_distributed_tiled_node_sequences_;
-  std::deque<DistributedConnectionInfo> cached_connection_maps_;
-};
-
-inline void BaseSpatialManager::set_rng_seed(const rng_seed_t seed) {
-  random_manager_.set_rng_seed(seed);
-}
-
-inline void BaseSpatialManager::set_rng_type(const std::string &name) {
-  random_manager_.set_rng_type(name);
-}
-
-inline const DistributedTiledNodeSequenceMap &
-BaseSpatialManager::get_distributed_node_sequence(
-    const std::size_t index) const {
-  return cached_distributed_tiled_node_sequences_.at(index);
-}
-
-inline const DistributedConnectionInfo &
-BaseSpatialManager::get_connection_map(const std::size_t index) const {
-  return cached_connection_maps_.at(index);
-}
-
-inline RecordedTimes BaseSpatialManager::get_timer_data() const {
-  return timer_manager_.get_times();
-}
-
-inline void BaseSpatialManager::clear_connection_map(const std::size_t index) {
-  cached_connection_maps_.at(index).clear();
-}
-
-template <typename CoordT>
-class SpatialManager final : public BaseSpatialManager {
-public:
-  SpatialManager();
-  SpatialManager(const SpatialManager &) = delete;
-  SpatialManager(SpatialManager &&) noexcept = default;
-
-  SpatialManager(const vp_t local_rank, const vp_t num_processes);
-
-  SpatialManager &operator=(const SpatialManager &) = delete;
-  SpatialManager &operator=(SpatialManager &&) = delete;
-
-  bool is_initialized() const override;
-
-  void update_num_threads() override;
-
+  /**
+   * @brief Generates the tile grid, assigns its tiles to their owning ranks
+   * and splits them.
+   *
+   * The steps, each timed in the timers of the local rank: the grid functors
+   * are built and validated from `grid_parameters` and the number of splits is
+   * fixed (`compute_splits_` asks for the minimal splits for the expected
+   * nodes), the tiles are generated and given their owners, the tiles of the
+   * local rank and their neighbors are split, and the node collection of the
+   * local rank is initialized. Every rank generates the whole grid and holds
+   * the same ownership. Everything that does not need the grid is checked
+   * before it is generated: the grid functors (names, sizes and angles,
+   * `std::invalid_argument`), the number of tiles, the number of splits for
+   * the tile shape, and the number of leaves a rank can own. The ownership
+   * (one set of tile indexes per rank, each index within the grid) is checked
+   * once the grid exists, before any ownership is recorded.
+   *
+   * @param[in,out] rank_tiles_ownership tiles owned by each rank, one set per
+   * rank; a tile may have several owners, which share its nodes, and a rank
+   * may own none (moved from once the grid is generated)
+   * @param grid_parameters origin, tile shape and size, extent and splits of
+   * the grid
+   * @throws std::runtime_error ("Cannot generate tile grid more than once") if
+   * the grid exists.
+   * @throws std::invalid_argument if the grid parameters are invalid, the grid
+   * has too many tiles, a tile has too many splits for its shape, a rank would
+   * own too many leaves to count their nodes, the ownership is not defined
+   * for every rank, or it holds a tile index outside the grid.
+   */
   void
   initialize_tile_grid(std::vector<std::set<tileidx_t>> &&rank_tiles_ownership,
-                       const GridParameters &grid_parameters) override;
+                       const GridParameters &grid_parameters);
 
+  /**
+   * @brief First step of generating a population: distributes its nodes over
+   * the tiles of the grid and returns how many nodes each rank instantiates.
+   *
+   * The counts are drawn from the streams that are the same on every rank, so
+   * all ranks agree, and the result is queued as the pending data of the
+   * second step, `generate_nodes_in_tiles`. Every first step is completed by
+   * exactly one second step, also for a population without nodes. Sets
+   * `rng_used`, once the arguments passed their validation.
+   *
+   * @param num_nodes number of nodes of the population
+   * @param target_tiles tiles to distribute the nodes over, or no value for
+   * all tiles; requires the squeezed or balanced mode
+   * @param distribution_mode distribution mode of the grid, a valid mode (the
+   * C API converts and checks it)
+   * @return the number of nodes to instantiate in each rank, one entry per
+   * process
+   * @throws std::runtime_error if the grid is not initialized.
+   * @throws std::invalid_argument if the distribution is rejected
+   * (`validate_node_distribution`).
+   * @see generate_nodes_in_tiles
+   */
   NodeCountVector distribute_nodes_in_grid(
       const largenodeidx_t num_nodes,
       const std::optional<std::set<tileidx_t>> &target_tiles,
-      const DISTRIBUTION_MODE distribution_mode) override;
+      const DISTRIBUTION_MODE distribution_mode);
 
+  /**
+   * @brief First step of inserting a population: assigns the given positions
+   * to the tiles of the grid and returns how many nodes each rank
+   * instantiates.
+   *
+   * Every rank tests every position against the whole grid, so with the same
+   * positions on every rank the counts and the leftovers are identical. A
+   * position that lies in no tile is not an error: it is returned as a
+   * leftover, in its original order, and the caller decides what to do with it.
+   * The placed positions are queued as the pending data of the second step,
+   * `insert_positions_in_tiles`, also when none was placed or none was given:
+   * every first step is completed by exactly one second step. A caller that
+   * abandons the protocol, as the NEST GPU wrapper does when every position
+   * lies outside the grid, consumes the pending entry with
+   * `insert_positions_in_tiles` and an empty map first (the wrapper then
+   * rejects an insertion that places no position, also an empty one, with
+   * "Failed to insert any provided node position"). Sets `rng_used` only when a
+   * position was placed, since random numbers are drawn only to share the
+   * positions of a tile among its owners.
+   *
+   * @param dimensions number of coordinates per position, which has to be the
+   * dimension of the grid
+   * @param coordinates the positions, each stored as its coordinates one after
+   * the other (x, y, then z)
+   * @return the number of nodes to instantiate in each rank (one entry per
+   * process), and the leftover positions in the layout of `coordinates`
+   * @throws std::runtime_error if the grid is not initialized.
+   * @throws std::invalid_argument ("Invalid positions to insert") if
+   * `dimensions` differs from the grid's or the number of values is not a
+   * multiple of it, or if there are too many positions for the node counts.
+   * @see insert_positions_in_tiles
+   */
   std::pair<NodeCountVector, std::vector<space_t>>
   insert_positions_in_grid(const dim_t dimensions,
-                           const std::size_t coord_count,
-                           const space_t *const coordinates) override;
+                           const std::span<const space_t> &coordinates);
 
+  /**
+   * @brief Second step of generating a population: places the instantiated
+   * nodes in the tiles and generates their positions.
+   *
+   * Consumes the newest pending entry of `distribute_nodes_in_grid`, matches
+   * the node sequences against its counts, records their node indexes as used
+   * (node indexes are unique per rank across the populations of the grid),
+   * caches the sequences as the next population and generates the positions
+   * of the nodes of the local rank's leaves in OpenMP tasks. Sets `rng_used`
+   * on every rank, also on ranks without tiles, so that the guarded operations
+   * are refused consistently.
+   *
+   * @param node_sequences_per_rank node sequence instantiated in each rank
+   * @param distribution_mode distribution mode within a tile, a valid mode
+   * (the C API converts and checks it)
+   * @return the index of the population
+   * @throws std::runtime_error if the grid is not initialized.
+   * @throws std::invalid_argument if no first step is pending ("Incorrect node
+   * generation data cache"), a sequence does not match the counts
+   * (`consolidate_node_sequences_per_tile_per_rank`) or reuses node indexes of
+   * an earlier population (`claim_node_sequences`).
+   * @see distribute_nodes_in_grid
+   */
   std::size_t
   generate_nodes_in_tiles(const RankNodeSequenceMap &node_sequences_per_rank,
-                          const DISTRIBUTION_MODE distribution_mode) override;
+                          const DISTRIBUTION_MODE distribution_mode);
 
-  std::size_t insert_positions_in_tiles(
-      const RankNodeSequenceMap &node_sequences_per_rank) override;
+  /**
+   * @brief Second step of inserting a population: places the instantiated
+   * nodes with their given positions in the tiles.
+   *
+   * Consumes the newest pending entry of `insert_positions_in_grid`, matches
+   * the node sequences against its counts, records their node indexes as used
+   * (node indexes are unique per rank across the populations of the grid),
+   * caches the sequences as the next population and stores the positions in
+   * the leaves of the local rank's tiles. An empty map completes an insertion
+   * that placed nothing and yields an empty population that can be viewed and
+   * connected.
+   *
+   * @param node_sequences_per_rank node sequence instantiated in each rank
+   * @return the index of the population
+   * @throws std::runtime_error if the grid is not initialized.
+   * @throws std::invalid_argument if no first step is pending ("Incorrect node
+   * insertion data cache"), a sequence does not match the counts
+   * (`consolidate_node_sequences_per_tile_per_rank`) or reuses node indexes of
+   * an earlier population (`claim_node_sequences`).
+   * @see insert_positions_in_grid
+   */
+  std::size_t
+  insert_positions_in_tiles(const RankNodeSequenceMap &node_sequences_per_rank);
 
-  std::pair<std::size_t, DistributedConnectionInfo *>
+  /**
+   * @brief Drops the newest pending entry of the first step of generating a
+   * population, for a caller that abandons the procedure.
+   *
+   * A caller that cannot complete `distribute_nodes_in_grid` with
+   * `generate_nodes_in_tiles` (for example because creating its nodes failed)
+   * drops the entry instead, so the next population starts from a clean
+   * queue. A second step that throws leaves its entry, which this drops.
+   *
+   * @return whether an entry was pending (and dropped)
+   */
+  bool discard_pending_node_generation();
+
+  /**
+   * @brief Drops the newest pending entry of the first step of inserting a
+   * population, for a caller that abandons the procedure.
+   *
+   * The counterpart of `discard_pending_node_generation` for
+   * `insert_positions_in_grid` and `insert_positions_in_tiles`.
+   *
+   * @return whether an entry was pending (and dropped)
+   */
+  bool discard_pending_node_insertion();
+
+  /**
+   * @brief Connects the nodes of a source population to those of a target
+   * population with the masks, rule and functors of the call.
+   *
+   * Builds the masks and the connection generator of the call from the
+   * parameters (the creators are looked up by name), validates the edge-wrap
+   * request against the grid, and computes the connections of the local rank
+   * with every partner rank, exchanging the nodes the pairs need
+   * (`compute_distributed_spatial_connections`). The result is cached as the
+   * next connection map; the per-call masks and generators are released when
+   * the call succeeds. Sets `rng_used` once the call succeeded.
+   *
+   * With edge wrap the layer is a torus and each pair is considered once, with
+   * the minimal displacement among its images that lie in the mask: a pair
+   * gets at most one connection draw, and the weight, the delay and the
+   * probability use that shortest displacement. The check of the blueprint
+   * against the period of the grid is described at
+   * `impl::compute_spatial_connections` in `spatial_manager.cpp`.
+   *
+   * @param source_index index of the source population
+   * @param target_index index of the target population
+   * @param mask_parameters blueprint, source and target masks
+   * @param connection_parameters rule, degrees, weight, delay and probability
+   * functors, and the edge-wrap and neighborhood flags
+   * @return the index of the connection map and a pointer to it, valid until
+   * the manager is destroyed
+   * @throws std::runtime_error if the grid is not initialized.
+   * @throws std::out_of_range if a population does not exist.
+   * @throws std::invalid_argument if the masks, the rule or the functors are
+   * invalid, edge wrap is requested on a grid that cannot wrap or for a
+   * blueprint that reaches too far for the period of the grid, or the
+   * connection call is rejected before it starts
+   * (`compute_distributed_spatial_connections`).
+   */
+  std::pair<std::size_t, const DistributedConnectionInfo *>
   compute_spatial_connections(
       const std::size_t source_index, const std::size_t target_index,
       const MaskParameters &mask_parameters,
-      const ConnectionParameters &connection_parameters) override;
+      const ConnectionParameters &connection_parameters);
 
-  IndexedNodeCoordinates
-  get_nodes(const std::optional<std::size_t> &index,
-            const MaskParameters &mask_parameters) override;
+  /**
+   * @brief Exports the nodes of the local rank that lie in the source mask,
+   * optionally of one population.
+   *
+   * @param index index of the population, or no value for all nodes the local
+   * rank holds
+   * @param mask_parameters masks; the source mask selects the nodes (all nodes
+   * without one), the blueprint and target mask are built but not used
+   * @return the node indexes and positions, default (no node) when none
+   * qualifies
+   * @throws std::runtime_error if the grid is not initialized.
+   * @throws std::out_of_range if the population does not exist.
+   * @throws std::invalid_argument if the masks are invalid.
+   */
+  IndexedNodeCoordinates get_nodes(const std::optional<std::size_t> &index,
+                                   const MaskParameters &mask_parameters);
 
-  GridVertexMap get_grid_vertices() override;
+  /**
+   * @brief Exports the vertices of the tiles the local rank owns and of their
+   * leaves.
+   *
+   * @return the vertices, with only the dimensions set when the local rank
+   * owns no tile
+   * @throws std::runtime_error if the grid is not initialized, or if the
+   * export is inconsistent with the grid.
+   */
+  GridVertexMap get_grid_vertices();
 
 protected:
-  TileGrid<CoordT> tile_grid_;
-  GridNodeCollection<CoordT> grid_collection_;
-  CreatorRegistry<UnaryFunctor> uf_registry_;
-  CreatorRegistry<Mask<CoordT>> mk_registry_;
-  CreatorRegistry<DisplacementFunctor> df_registry_;
-  CreatorRegistry<ConnectionGenerator> cg_registry_;
-  CreatorRegistry<CachedTileCreator<CoordT>> ctc_registry_;
-  CreatorRegistry<GridTargetPositionShifts<CoordT>> gsc_registry_;
-  CreatorRegistry<ShiftedOriginCreator<CoordT>> soc_registry_;
-  TAArray<GFCollection<CoordT>> gc_array_;
-  TAArray<MaskCollection<CoordT>> mc_array_;
-  TAArray<ConnectionGenerator> cg_array_;
-  TimerRegister *rank_timer_registry_;
+  dim_t dimensions_; /**< Number of dimensions of the grid, 2 or 3. */
+  /** The members that do not depend on the dimensions. */
+  SpatialManagerState state_;
+  /**
+   * The members that depend on the dimensions: a `DimensionState<Coord2D>`
+   * for 2 dimensions, a `DimensionState<Coord3D>` for 3.
+   */
+  std::unique_ptr<BaseDimensionState> dimension_state_;
 
-  // Temporaries for distribution/insertion of nodes in tiles
-  // after getting rank node sequences
-  std::forward_list<RankTileIdxNodeCountPairs> temp_node_generation_data_;
-  std::forward_list<std::pair<RankTileIdxNodeCountPairs, TiledCoordMap<CoordT>>>
-      temp_node_insertion_data_;
+  /**
+   * @brief Calls `function` with the dimension state cast to its type.
+   *
+   * @tparam FunctionT callable that takes a `DimensionState<Coord2D> &` or a
+   * `DimensionState<Coord3D> &` (a generic lambda; const references in the
+   * const overload); its result is the result of the call
+   * @param function the callable
+   * @return what `function` returns
+   * @pre `dimensions_` is 2 or 3, which the constructor ensured (asserted).
+   */
+  template <typename FunctionT> decltype(auto) _dispatch(FunctionT &&function);
 
-  void _initialize_registers();
-
-  split_t _initialize_grid_parameters(const GridParameters &grid_parameters);
-
-  void _initialize_mask_parameters(const MaskParameters &mask_parameters);
-
-  void _initialize_connection_parameters(
-      const ConnectionParameters &connection_parameters);
+  /** @copydoc _dispatch(FunctionT &&) */
+  template <typename FunctionT>
+  decltype(auto) _dispatch(FunctionT &&function) const;
 };
-
-template <typename CoordT>
-SpatialManager<CoordT>::SpatialManager() : BaseSpatialManager() {
-  _initialize_registers();
-  timer_manager_.initialize();
-  random_manager_.initialize();
-  rank_timer_registry_ = timer_manager_.get_rank_registry();
-}
-
-template <typename CoordT>
-SpatialManager<CoordT>::SpatialManager(const vp_t local_rank,
-                                       const vp_t num_processes)
-    : BaseSpatialManager(local_rank, num_processes) {
-  _initialize_registers();
-  timer_manager_.initialize();
-  random_manager_.initialize();
-  rank_timer_registry_ = timer_manager_.get_rank_registry();
-}
-
-template <typename CoordT>
-inline void SpatialManager<CoordT>::_initialize_registers() {
-  initialize_mk_registry(mk_registry_);
-  initialize_uf_registry(uf_registry_);
-  initialize_df_registry(df_registry_);
-  initialize_cg_registry(cg_registry_);
-  initialize_gsc_registry(gsc_registry_);
-  initialize_soc_registry(soc_registry_);
-  initialize_ctc_registry(ctc_registry_);
-}
-
-template <typename CoordT>
-inline bool SpatialManager<CoordT>::is_initialized() const {
-  assert(tile_grid_.has_split_ == grid_neighborhood_.has_owners_ &&
-         grid_neighborhood_.has_owners_ == !grid_collection_.empty());
-  return tile_grid_.has_split_ && grid_neighborhood_.has_owners_ &&
-         !grid_collection_.empty();
-}
-
-template <typename CoordT>
-inline void SpatialManager<CoordT>::update_num_threads() {
-  gc_array_.prepare();
-  mc_array_.prepare();
-  cg_array_.prepare();
-  timer_manager_.initialize();
-  random_manager_.initialize();
-  rank_timer_registry_ = timer_manager_.get_rank_registry();
-}
-
-template <typename CoordT>
-split_t SpatialManager<CoordT>::_initialize_grid_parameters(
-    const GridParameters &grid_parameters) {
-  const auto gpt = rank_timer_registry_->get_register_timer("grid_param_time");
-  gpt->start();
-
-  const auto gc = construct_gf_collection<CoordT>(
-      grid_parameters.grid_origin_, grid_parameters.grid_dimensions_,
-      grid_parameters.tile_type_, grid_parameters.tile_side_lengths_,
-      grid_parameters.tile_angular_offsets_, gsc_registry_, soc_registry_,
-      ctc_registry_);
-
-  const auto num_splits =
-      grid_parameters.compute_splits_
-          ? compute_minimal_splits(
-                grid_parameters.expected_total_nodes_,
-                std::accumulate(gc.grid_dimensions_.cbegin(),
-                                gc.grid_dimensions_.cend(), 1,
-                                std::multiplies<tileidx_t>{}),
-                grid_parameters.expected_nodes_per_leaf_, gc.ctc_.shape_)
-          : grid_parameters.num_splits_;
-
-  gc_array_.clone(gc);
-
-  gpt->stop();
-
-  return num_splits;
-}
-
-template <typename CoordT>
-void SpatialManager<CoordT>::initialize_tile_grid(
-    std::vector<std::set<tileidx_t>> &&rank_tiles_ownership,
-    const GridParameters &grid_parameters) {
-  if (is_initialized())
-    throw std::runtime_error("Cannot generate tile grid more than once");
-
-  const auto num_splits = _initialize_grid_parameters(grid_parameters);
-
-  const auto ggt =
-      rank_timer_registry_->get_register_timer("grid_generation_time");
-  ggt->start();
-
-  tile_grid_ = generate_tile_grid(gc_array_);
-
-  ggt->stop();
-
-  const auto got =
-      rank_timer_registry_->get_register_timer("grid_ownership_time");
-  got->start();
-
-  grid_neighborhood_.set_tile_ownership(std::move(rank_tiles_ownership),
-                                        tile_grid_);
-
-  got->stop();
-
-  const auto gst =
-      rank_timer_registry_->get_register_timer("grid_splitting_time");
-  gst->start();
-
-  split_tiles_in_grid(tile_grid_, *grid_neighborhood_.locally_owned_tiles_,
-                      num_splits);
-
-  gst->stop();
-
-  const auto gnt =
-      rank_timer_registry_->get_register_timer("grid_node_collections_time");
-  gnt->start();
-
-  initialize_local_grid_node_collection(
-      grid_collection_, *grid_neighborhood_.locally_owned_tiles_, tile_grid_);
-
-  gnt->stop();
-
-  const auto ct = rank_timer_registry_->get_register_timer("cleanup_time");
-  ct->start();
-
-  gc_array_.clear();
-
-  ct->stop();
-}
-
-template <typename CoordT>
-NodeCountVector SpatialManager<CoordT>::distribute_nodes_in_grid(
-    const largenodeidx_t num_nodes,
-    const std::optional<std::set<tileidx_t>> &target_tiles,
-    const DISTRIBUTION_MODE distribution_mode) {
-  const auto ndt =
-      rank_timer_registry_->get_register_timer("node_distribution_time");
-  ndt->start();
-
-  if (!is_initialized())
-    throw std::runtime_error("Spatial grid not initialized");
-
-  auto [node_counts_per_rank, tiled_node_counts_per_rank] =
-      distribute_node_counts_in_grid(num_nodes, target_tiles, tile_grid_,
-                                     grid_neighborhood_, random_manager_,
-                                     distribution_mode);
-
-  temp_node_generation_data_.emplace_front(
-      std::move(tiled_node_counts_per_rank));
-
-  ndt->stop();
-
-  return node_counts_per_rank;
-}
-
-template <typename CoordT>
-std::pair<NodeCountVector, std::vector<space_t>>
-SpatialManager<CoordT>::insert_positions_in_grid(
-    const dim_t dimensions, const std::size_t coord_count,
-    const space_t *const coordinates) {
-  const auto nit =
-      rank_timer_registry_->get_register_timer("node_insertion_time");
-  nit->start();
-
-  if (!is_initialized())
-    throw std::runtime_error("Spatial grid not initialized");
-
-  if (dimensions != CoordT::D || coord_count % CoordT::D != 0 ||
-      coordinates == nullptr)
-    throw std::invalid_argument("Invalid positions to insert");
-
-  std::deque<CoordT> coords;
-  coords.resize(coord_count / CoordT::D);
-  for (std::size_t index = 0; index < coord_count; index += CoordT::D) {
-    auto &coord = coords[index / CoordT::D];
-    coord.x_ = coordinates[index];
-    coord.y_ = coordinates[index + 1];
-
-    if constexpr (std::is_same_v<CoordT, Coord3D>) {
-      coord.z_ = coordinates[index + 2];
-    }
-  }
-
-  auto [node_counts_per_rank, tiled_node_counts_per_rank, tiled_coord_map] =
-      insert_node_positions_in_grid(coords, tile_grid_, grid_neighborhood_,
-                                    random_manager_);
-
-  temp_node_insertion_data_.emplace_front(std::make_pair(
-      std::move(tiled_node_counts_per_rank), std::move(tiled_coord_map)));
-
-  std::vector<space_t> leftovers(coords.size() * CoordT::D);
-  auto lt_it = leftovers.begin();
-  while (!coords.empty()) {
-    auto coord = coords.front();
-    coords.pop_front();
-    coord.copy_to_vec(lt_it);
-  }
-
-  nit->stop();
-
-  return std::make_pair(std::move(node_counts_per_rank), std::move(leftovers));
-}
-
-template <typename CoordT>
-std::size_t SpatialManager<CoordT>::generate_nodes_in_tiles(
-    const RankNodeSequenceMap &node_sequences_per_rank,
-    const DISTRIBUTION_MODE distribution_mode) {
-  const auto nct =
-      rank_timer_registry_->get_register_timer("node_consolidation_time");
-  nct->start();
-
-  if (!is_initialized())
-    throw std::runtime_error("Spatial grid not initialized");
-
-  if (temp_node_generation_data_.empty())
-    throw std::invalid_argument("Incorrect node generation data cache");
-
-  const auto index = cached_distributed_tiled_node_sequences_.size();
-  const auto &ref = cached_distributed_tiled_node_sequences_.emplace_back(
-      consolidate_node_sequences_per_tile_per_rank(
-          node_sequences_per_rank, temp_node_generation_data_.front()));
-
-  temp_node_generation_data_.pop_front();
-
-  nct->stop();
-
-  const auto ngt =
-      rank_timer_registry_->get_register_timer("node_generation_time");
-  ngt->start();
-
-  if (const auto local_tns_it = ref.find(grid_neighborhood_.local_rank_);
-      local_tns_it != ref.end()) {
-    distribute_node_counts_in_tiles(grid_collection_, local_tns_it->second,
-                                    tile_grid_, random_manager_,
-                                    distribution_mode);
-  }
-
-  ngt->stop();
-
-  return index;
-}
-
-template <typename CoordT>
-std::size_t SpatialManager<CoordT>::insert_positions_in_tiles(
-    const RankNodeSequenceMap &node_sequences_per_rank) {
-  const auto nct =
-      rank_timer_registry_->get_register_timer("node_consolidation_time");
-  nct->start();
-
-  if (!is_initialized())
-    throw std::runtime_error("Spatial grid not initialized");
-
-  if (temp_node_insertion_data_.empty())
-    throw std::invalid_argument("Incorrect node insertion data cache");
-
-  const auto index = cached_distributed_tiled_node_sequences_.size();
-  const auto &ref = cached_distributed_tiled_node_sequences_.emplace_back(
-      consolidate_node_sequences_per_tile_per_rank(
-          node_sequences_per_rank, temp_node_insertion_data_.front().first));
-
-  nct->stop();
-
-  const auto ngt =
-      rank_timer_registry_->get_register_timer("node_insertion_time");
-  ngt->start();
-
-  if (const auto local_tns_it = ref.find(grid_neighborhood_.local_rank_);
-      local_tns_it != ref.end())
-    insert_node_positions_in_tiles(temp_node_insertion_data_.front().second,
-                                   grid_collection_, local_tns_it->second,
-                                   tile_grid_);
-  else if (!temp_node_insertion_data_.front().second.empty())
-    throw std::runtime_error("Corrupted tiled coords map cache");
-
-  temp_node_insertion_data_.pop_front();
-
-  ngt->stop();
-
-  return index;
-}
-
-template <typename CoordT>
-void SpatialManager<CoordT>::_initialize_mask_parameters(
-    const MaskParameters &mask_parameters) {
-  const auto mpt = rank_timer_registry_->get_register_timer("mask_param_time");
-  mpt->start();
-
-  const auto mask_collection = create_mask_collection<CoordT>(
-      mask_parameters.mask_blueprint_name_,
-      mask_parameters.mask_blueprint_params_,
-      mask_parameters.mask_blueprint_offset_, mask_parameters.source_mask_name_,
-      mask_parameters.source_mask_origin_, mask_parameters.source_mask_params_,
-      mask_parameters.source_mask_offset_, mask_parameters.target_mask_name_,
-      mask_parameters.target_mask_origin_, mask_parameters.target_mask_params_,
-      mask_parameters.target_mask_offset_, mk_registry_);
-
-  mc_array_.clone(mask_collection);
-
-  mpt->stop();
-}
-
-template <typename CoordT>
-void SpatialManager<CoordT>::_initialize_connection_parameters(
-    const ConnectionParameters &connection_parameters) {
-  const auto cpt = rank_timer_registry_->get_register_timer("conn_param_time");
-  cpt->start();
-
-  auto cg = cg_registry_.get_creator(connection_parameters.rule_)->create();
-  cg.connection_counts_ = connection_parameters.connection_counts_;
-  cg.partition_connections_ = connection_parameters.partition_connections_;
-  cg.allow_self_connections_ = connection_parameters.allow_self_connections_;
-  cg.allow_multiplicity_ = connection_parameters.allow_multiplicity_;
-
-  cg.numeric_functors_.weight_functor_ = construct_numeric_functor(
-      connection_parameters.weight_df_name_,
-      connection_parameters.weight_df_params_, df_registry_,
-      connection_parameters.weight_ufs_names_,
-      connection_parameters.weight_ufs_params_, uf_registry_);
-
-  cg.numeric_functors_.delay_functor_ = construct_numeric_functor(
-      connection_parameters.delay_df_name_,
-      connection_parameters.delay_df_params_, df_registry_,
-      connection_parameters.delay_ufs_names_,
-      connection_parameters.delay_ufs_params_, uf_registry_);
-
-  cg.numeric_functors_.probability_functor_ = construct_numeric_functor(
-      connection_parameters.prob_df_name_,
-      connection_parameters.prob_df_params_, df_registry_,
-      connection_parameters.prob_ufs_names_,
-      connection_parameters.prob_ufs_params_, uf_registry_);
-
-  if (!cg.check_parameters())
-    throw std::invalid_argument("Invalid connection parameters");
-
-  cg_array_.clone(cg);
-
-  cpt->stop();
-}
-
-template <typename CoordT>
-std::pair<std::size_t, DistributedConnectionInfo *>
-SpatialManager<CoordT>::compute_spatial_connections(
-    const std::size_t source_index, const std::size_t target_index,
-    const MaskParameters &mask_parameters,
-    const ConnectionParameters &connection_parameters) {
-  const auto sct =
-      rank_timer_registry_->get_register_timer("spatial_conn_time");
-  sct->start();
-
-  if (!is_initialized())
-    throw std::runtime_error("Spatial grid not initialized");
-
-  _initialize_mask_parameters(mask_parameters);
-  _initialize_connection_parameters(connection_parameters);
-
-  const auto index = cached_connection_maps_.size();
-  const auto connection_map = &cached_connection_maps_.emplace_back(
-      compute_distributed_spatial_connections(
-          cached_distributed_tiled_node_sequences_.at(source_index),
-          cached_distributed_tiled_node_sequences_.at(target_index), tile_grid_,
-          grid_neighborhood_, grid_collection_, mc_array_, cg_array_,
-          random_manager_, timer_manager_, connection_parameters.edge_wrap_,
-          connection_parameters.only_neighborhood_));
-
-  sct->stop();
-
-  const auto ct = rank_timer_registry_->get_register_timer("cleanup_time");
-  ct->start();
-
-  mc_array_.clear();
-  cg_array_.clear();
-
-  ct->stop();
-
-  return std::make_pair(index, connection_map);
-}
-
-template <typename CoordT>
-IndexedNodeCoordinates
-SpatialManager<CoordT>::get_nodes(const std::optional<std::size_t> &index,
-                                  const MaskParameters &mask_parameters) {
-  const auto sst =
-      rank_timer_registry_->get_register_timer("spatial_slicing_time");
-  sst->start();
-
-  if (!is_initialized())
-    throw std::runtime_error("Spatial grid not initialized");
-
-  DistributedTiledNodeSequenceMap *dist_tns = nullptr;
-
-  if (index.has_value()) {
-    dist_tns = &cached_distributed_tiled_node_sequences_.at(index.value());
-  }
-
-  _initialize_mask_parameters(mask_parameters);
-
-  const auto slice = slice_tiled_node_maps(
-      dist_tns, tile_grid_, grid_neighborhood_, grid_collection_, mc_array_);
-
-  sst->stop();
-
-  const auto sct =
-      rank_timer_registry_->get_register_timer("slice_conversion_time");
-  sct->start();
-
-  IndexedNodeCoordinates res;
-
-  std::size_t total_size = 0;
-  for (const auto &leaf_nodes : slice)
-    total_size += leaf_nodes.size();
-
-  if (0 < total_size) {
-    res.dimensions_ = CoordT::D;
-    res.indexes_.resize(total_size);
-    res.coordinates_.resize(CoordT::D * total_size);
-
-    std::size_t index = 0;
-    for (const auto &leaf_nodes : slice) {
-      for (const auto &coord_view : leaf_nodes) {
-        res.indexes_[index] = coord_view->first;
-        res.coordinates_[index] = coord_view->second.x_;
-        res.coordinates_[index + total_size] = coord_view->second.y_;
-
-        if constexpr (std::is_same_v<CoordT, Coord3D>) {
-          res.coordinates_[index + 2 * total_size] = coord_view->second.z_;
-        }
-        ++index;
-      }
-    }
-  }
-
-  sct->stop();
-
-  const auto ct = rank_timer_registry_->get_register_timer("cleanup_time");
-  ct->start();
-
-  mc_array_.clear();
-
-  ct->stop();
-
-  return res;
-}
-
-template <typename CoordT>
-GridVertexMap SpatialManager<CoordT>::get_grid_vertices() {
-  const auto gvt = rank_timer_registry_->get_register_timer("grid_vertex_time");
-  gvt->start();
-
-  if (!is_initialized())
-    throw std::runtime_error("Spatial grid not initialized");
-
-  GridVertexMap grid_vertices;
-  grid_vertices.dimensions_ = CoordT::D;
-
-  const auto &locally_owned_tiles = *grid_neighborhood_.locally_owned_tiles_;
-  if (!locally_owned_tiles.empty()) {
-    const auto pos_begin = tile_grid_.positions_.cbegin();
-    auto owned_pos = pos_begin + *locally_owned_tiles.cbegin();
-    grid_vertices.num_tiles_ = locally_owned_tiles.size();
-    grid_vertices.leaves_per_tile_ = owned_pos->tile_.leaf_tiles_.size();
-    grid_vertices.vertices_per_tile_ = owned_pos->tile_.vertices_.size();
-    grid_vertices.vertices_per_leaf_ =
-        (*owned_pos->tile_.leaf_tiles_.cbegin())->vertices_.size();
-
-    const auto total_tile_size = grid_vertices.num_tiles_ *
-                                 grid_vertices.vertices_per_tile_ *
-                                 grid_vertices.dimensions_;
-    const auto total_leaf_size =
-        grid_vertices.num_tiles_ * grid_vertices.leaves_per_tile_ *
-        grid_vertices.vertices_per_leaf_ * grid_vertices.dimensions_;
-
-    if ((0 < total_leaf_size) != (0 < total_tile_size))
-      throw std::runtime_error(
-          "Error computing vertex vectors during grid vertices export");
-
-    if (0 < total_tile_size) {
-      grid_vertices.tile_indexes_.resize(grid_vertices.num_tiles_);
-      grid_vertices.tile_vertices_.resize(total_tile_size);
-      grid_vertices.leaf_vertices_.resize(total_leaf_size);
-      auto ti_it = grid_vertices.tile_indexes_.begin();
-      auto tv_it = grid_vertices.tile_vertices_.begin();
-      auto lv_it = grid_vertices.leaf_vertices_.begin();
-
-      for (const auto &owned_tile : locally_owned_tiles) {
-        (*ti_it++) = owned_tile;
-        owned_pos = pos_begin + owned_tile;
-
-        for (const auto &vertex : owned_pos->tile_.vertices_)
-          vertex.copy_to_vec(tv_it);
-
-        for (const auto &leaf_ptr : owned_pos->tile_.leaf_tiles_)
-          for (const auto &vertex : leaf_ptr->vertices_)
-            vertex.copy_to_vec(lv_it);
-      }
-
-      if (ti_it != grid_vertices.tile_indexes_.end())
-        throw std::runtime_error("Error exporting owned tile indexes");
-
-      if (tv_it != grid_vertices.tile_vertices_.end())
-        throw std::runtime_error("Error exporting owned tile vertices");
-
-      if (lv_it != grid_vertices.leaf_vertices_.end())
-        throw std::runtime_error("Error exporting owned leaf vertices");
-    }
-  }
-
-  gvt->stop();
-
-  return grid_vertices;
-}
 } // namespace sapi
 
 #endif

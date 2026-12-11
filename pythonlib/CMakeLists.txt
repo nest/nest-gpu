@@ -21,6 +21,8 @@ set( PY_FILES
     __init__.py
     ll_sapi.py
     nestgpu_api.py
+    spatial_api.py
+    spatial_functors.py
 )
 
 install( FILES ${PY_FILES} DESTINATION ${CMAKE_INSTALL_PREFIX}/${PYEXECDIR}/nestgpu )

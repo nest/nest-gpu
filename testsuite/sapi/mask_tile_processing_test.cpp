@@ -1,3 +1,31 @@
+/*
+ *  mask_tile_processing_test.cpp
+ *
+ *  This file is part of NEST GPU.
+ *
+ *  Copyright (C) 2021 The NEST Initiative
+ *
+ *  NEST GPU is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 of the License, or
+ *  (at your option) any later version.
+ *
+ *  NEST GPU is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+// Tile-pair overlap with a circular mask: parallel and sequential leaf tile
+// range checks of two split triangles agree, multi-image aggregation keeps
+// positive counts, and single-rank distributed overlap matches the local
+// one. The multi-rank all-to-all overlap only prints its time, after checking
+// that the node totals per rank add up and agree across ranks.
+
 #include <chrono>
 #include <cstdio>
 
@@ -71,16 +99,16 @@ void test_leaf_tiles_within_range() {
 
     const auto range_start = std::chrono::high_resolution_clock::now();
 #pragma omp taskgroup
-    insert_leaf_tiles_within_range<Coord2D, false, false, false>(
-        par_pairs.aggregated_leaf_pairs_, t0, t1, mc_array, 0, false, 13);
+    insert_leaf_tiles_within_range<Coord2D, false, false, false, false>(
+        par_pairs, t0, t1, mc_array, nullptr, 0, 13);
     const auto range_end = std::chrono::high_resolution_clock::now();
     const auto range_time = range_end - range_start;
     printf("Time range check parallel: %f\n", range_time.count() / 1e9);
   }
 
   const auto range_start = std::chrono::high_resolution_clock::now();
-  insert_leaf_tiles_within_range<Coord2D, false, false, false>(
-      seq_pairs.aggregated_leaf_pairs_, t0, t1, mc_array, 0, false, 13);
+  insert_leaf_tiles_within_range<Coord2D, false, false, false, false>(
+      seq_pairs, t0, t1, mc_array, nullptr, 0, 13);
   const auto range_end = std::chrono::high_resolution_clock::now();
   const auto range_time = range_end - range_start;
   printf("Time range check sequential: %f\n", range_time.count() / 1e9);
@@ -130,12 +158,8 @@ void test_multi_image_aggregation() {
 
   const auto split_start = std::chrono::high_resolution_clock::now();
 
-  for (auto &pos : tg.positions_) {
+  for (auto &pos : tg.positions_)
     pos.tile_.split(5, true);
-    for (auto &img : pos.tile_images_)
-      if (img.shape_ != TILE_SHAPE::NULL_TS)
-        img.split(5, false);
-  }
 
   const auto split_end = std::chrono::high_resolution_clock::now();
   const auto split_time = split_end - split_start;

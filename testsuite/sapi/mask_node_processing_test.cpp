@@ -1,3 +1,31 @@
+/*
+ *  mask_node_processing_test.cpp
+ *
+ *  This file is part of NEST GPU.
+ *
+ *  Copyright (C) 2021 The NEST Initiative
+ *
+ *  NEST GPU is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 of the License, or
+ *  (at your option) any later version.
+ *
+ *  NEST GPU is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+// Node-level connection generation on one tile split four times: pairwise
+// Bernoulli and fixed in-degree generators run with source-first and
+// target-first processing must give the same connections, before and after
+// consolidation. Mainly prints times and peak memory of each stage. Meant
+// for one process (not in the multi-process test list).
+
 #include <chrono>
 #include <cstdio>
 
@@ -194,10 +222,10 @@ void test_local_node_processing() {
          ssi_1->second.sender_info_.filtered_coords_ ==
              tsi_0->second.sender_info_.filtered_coords_);
 
-  RankConnectionInfo sorted_by_driver_source_first;
-  RankConnectionInfo sorted_by_driver_target_first;
-  RankConnectionInfo sorted_by_pool_source_first;
-  RankConnectionInfo sorted_by_pool_target_first;
+  RankConnectionInfo aggregated_by_driver_source_first;
+  RankConnectionInfo aggregated_by_driver_target_first;
+  RankConnectionInfo aggregated_by_pool_source_first;
+  RankConnectionInfo aggregated_by_pool_target_first;
 
   const auto dc_start = std::chrono::high_resolution_clock::now();
 
@@ -207,19 +235,19 @@ void test_local_node_processing() {
   {
 #pragma omp task default(shared)
     compute_displacement_checks_across_tile_pairs<Coord2D, false>(
-        sorted_by_driver_source_first, ssi_0->second, mc_array, cg_array_pb,
+        aggregated_by_driver_source_first, ssi_0->second, mc_array, cg_array_pb,
         rman, 0);
 #pragma omp task default(shared)
     compute_displacement_checks_across_tile_pairs<Coord2D, true>(
-        sorted_by_driver_target_first, tsi_0->second, mc_array, cg_array_pb,
+        aggregated_by_driver_target_first, tsi_0->second, mc_array, cg_array_pb,
         rman, 0);
 #pragma omp task default(shared)
     compute_displacement_checks_across_tile_pairs<Coord2D, false>(
-        sorted_by_pool_source_first, ssi_1->second, mc_array, cg_array_fid,
+        aggregated_by_pool_source_first, ssi_1->second, mc_array, cg_array_fid,
         rman, 0);
 #pragma omp task default(shared)
     compute_displacement_checks_across_tile_pairs<Coord2D, true>(
-        sorted_by_pool_target_first, tsi_1->second, mc_array, cg_array_fid,
+        aggregated_by_pool_target_first, tsi_1->second, mc_array, cg_array_fid,
         rman, 0);
   }
 
@@ -233,22 +261,23 @@ void test_local_node_processing() {
          new_base, new_base - base);
 
   const auto total_procedural0 =
-      sorted_by_driver_source_first.procedural_connections_.size();
+      aggregated_by_driver_source_first.procedural_connections_.size();
   const auto total_procedural1 =
-      sorted_by_pool_source_first.procedural_connections_.size();
+      aggregated_by_pool_source_first.procedural_connections_.size();
 
   assert(total_procedural0 ==
-             sorted_by_driver_target_first.procedural_connections_.size() &&
+             aggregated_by_driver_target_first.procedural_connections_.size() &&
          total_procedural1 ==
-             sorted_by_pool_target_first.procedural_connections_.size());
+             aggregated_by_pool_target_first.procedural_connections_.size());
 
   std::size_t matching0 = 0;
   for (std::size_t i = 0; i < total_procedural0; ++i) {
     std::size_t matches = 0;
-    const auto &base = sorted_by_driver_source_first.procedural_connections_[i];
+    const auto &base =
+        aggregated_by_driver_source_first.procedural_connections_[i];
     for (std::size_t j = 0; j < total_procedural0; ++j)
       matches +=
-          base == sorted_by_driver_target_first.procedural_connections_[j];
+          base == aggregated_by_driver_target_first.procedural_connections_[j];
     assert(matches == 1);
     ++matching0;
   }
@@ -257,9 +286,11 @@ void test_local_node_processing() {
   std::size_t matching1 = 0;
   for (std::size_t i = 0; i < total_procedural1; ++i) {
     std::size_t matches = 0;
-    const auto &base = sorted_by_pool_source_first.procedural_connections_[i];
+    const auto &base =
+        aggregated_by_pool_source_first.procedural_connections_[i];
     for (std::size_t j = 0; j < total_procedural1; ++j)
-      matches += base == sorted_by_pool_target_first.procedural_connections_[j];
+      matches +=
+          base == aggregated_by_pool_target_first.procedural_connections_[j];
     assert(matches == 1);
     ++matching1;
   }
@@ -274,13 +305,13 @@ void test_local_node_processing() {
 #pragma omp taskgroup
   {
 #pragma omp task default(shared)
-    sorted_by_driver_source_first.consolidate_connection_map();
+    aggregated_by_driver_source_first.consolidate_connection_map();
 #pragma omp task default(shared)
-    sorted_by_driver_target_first.consolidate_connection_map();
+    aggregated_by_driver_target_first.consolidate_connection_map();
 #pragma omp task default(shared)
-    sorted_by_pool_source_first.consolidate_connection_map();
+    aggregated_by_pool_source_first.consolidate_connection_map();
 #pragma omp task default(shared)
-    sorted_by_pool_target_first.consolidate_connection_map();
+    aggregated_by_pool_target_first.consolidate_connection_map();
   }
 
   const auto cons_end = std::chrono::high_resolution_clock::now();
@@ -292,8 +323,9 @@ void test_local_node_processing() {
          "consolidated check\n",
          new_base, new_base - base);
 
-  assert(sorted_by_pool_source_first == sorted_by_pool_target_first);
-  assert(sorted_by_driver_source_first == sorted_by_driver_target_first);
+  assert(aggregated_by_pool_source_first == aggregated_by_pool_target_first);
+  assert(aggregated_by_driver_source_first ==
+         aggregated_by_driver_target_first);
 }
 
 int main(int argc, char **argv) {

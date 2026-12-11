@@ -20,8 +20,22 @@
  *
  */
 
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
 #include "timer_manager.h"
 #include "vp_interface.h"
+
+/**
+ * @file timer_manager.cpp
+ * @brief Conversion of timer registries into maps and text, and the gathering
+ * of the recorded times (`timer_manager.h`).
+ *
+ * @ingroup runtime
+ */
 
 namespace sapi {
 std::unordered_map<std::string, double> TimerRegister::to_map() const {
@@ -56,14 +70,11 @@ RecordedTimes TimerManager::get_times() const {
 
   times.rank_times_ = rank_registry_->to_map();
 
-  std::vector<std::unordered_map<std::string, double>> thread_times(
-      get_max_omp_threads());
-
-#pragma omp parallel default(none) shared(thread_times, thread_registers_)
-  {
-    const auto tid = get_thread_num();
-    thread_times[tid] = thread_registers_.get_thread_item(tid)->to_map();
-  }
+  const vp_t num_threads = get_max_omp_threads();
+  std::vector<std::unordered_map<std::string, double>> thread_times;
+  thread_times.reserve(static_cast<std::size_t>(num_threads));
+  for (vp_t tid = 0; tid < num_threads; ++tid)
+    thread_times.push_back(thread_registers_.get_thread_item(tid)->to_map());
 
   vp_t tid = 0;
   for (const auto &tts : thread_times) {
@@ -71,7 +82,7 @@ RecordedTimes TimerManager::get_times() const {
       auto &vec = times.thread_times_[name];
       if (vec.empty())
         vec.resize(thread_times.size(), 0.);
-      vec[tid] = time;
+      vec[static_cast<std::size_t>(tid)] = time;
     }
     ++tid;
   }

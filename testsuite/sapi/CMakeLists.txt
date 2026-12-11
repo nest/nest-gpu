@@ -20,10 +20,17 @@
 
 set( sapi_tests_helper_headers
 test_helpers.h
+geometry_test_helpers.h
+geometry_oracle.h
+geometry2d_oracle.h
+api_test_helpers.h
+geometry3d_test_helpers.h
+geometry3d_oracle.h
 )
 
 set ( sapi_tests_sources
 tile2d_grid_gen_test.cpp
+grid_rotation_test.cpp
 node_generation_test.cpp
 node_slicing_test.cpp
 masks2d_test.cpp
@@ -42,6 +49,7 @@ mask_registry_test.cpp
 node_creation_test.cpp
 c_api_test.cpp
 spatial_manager_test.cpp
+spatial_manager3d_test.cpp
 node_distribution_test.cpp
 tile2d_indexing_test.cpp
 numeric_functors_test.cpp
@@ -50,6 +58,37 @@ cg_array_test.cpp
 spatial_communication_test.cpp
 node_insertion_test.cpp
 node_sequence_jointure_test.cpp
+tile2d_projection_test.cpp
+mask_tile_overlap_test.cpp
+source_target_mask_test.cpp
+blueprint_range_test.cpp
+geometry_connections_test.cpp
+capi_error_handling_test.cpp
+input_validation_test.cpp
+tileless_rank_test.cpp
+invalid_kernel_test.cpp
+empty_population_test.cpp
+special_members_test.cpp
+triangular_mask_bounds_test.cpp
+exact_geometry_test.cpp
+convex_intersection_test.cpp
+coordinate3d_test.cpp
+tiles3d_test.cpp
+finite_parameters_test.cpp
+tile3d_grid_gen_test.cpp
+grid_neighborhood3d_test.cpp
+masks3d_test.cpp
+exact_geometry3d_test.cpp
+convex_intersection3d_test.cpp
+circle_filter_margin_test.cpp
+degeneracy_checks_test.cpp
+cell_tolerance_test.cpp
+triangle_tile_disk_test.cpp
+mask_reach_test.cpp
+node_test_scale_test.cpp
+stored_radius_test.cpp
+tile_disk_cover_test.cpp
+shifted_blueprint_test.cpp
 )
 
 set( sapi_tests )
@@ -104,11 +143,31 @@ set( multi_processing_tests
     node_slicing_test
     spatial_communication_test
     spatial_manager_test
+    spatial_manager3d_test
     repeatability_test
     c_api_test
+    source_target_mask_test
+    geometry_connections_test
+    capi_error_handling_test
+    input_validation_test
+    tileless_rank_test
+    mask_reach_test
+    invalid_kernel_test
+    empty_population_test
 )
 
 string( REPLACE ";" " " MPI_TESTS "${multi_processing_tests}" )
+
+# Tests that pass oversized inputs (huge grids, billions of nodes) on purpose.
+# They run with a virtual memory limit per process, so a broken input check
+# fails the test instead of exhausting the memory of the machine.
+set( memory_capped_tests
+    input_validation_test
+)
+set( SAPI_TEST_MEMORY_CAP_KB "4000000" CACHE STRING
+    "Virtual memory limit (KiB, per process) for SAPI tests with oversized inputs" )
+
+string( REPLACE ";" " " MEMORY_CAPPED_TESTS "${memory_capped_tests}" )
 
 configure_file(
     "${PROJECT_SOURCE_DIR}/testsuite/sapi/run_tests.sh.in"
@@ -122,7 +181,7 @@ configure_file(
 )
 
 add_custom_target( sapicheck
-  COMMAND run_tests.sh
+  COMMAND "${PROJECT_BINARY_DIR}/tests/sapi/run_tests.sh"
   WORKING_DIRECTORY "${PROJECT_BINARY_DIR}/tests/sapi"
   COMMENT "Executing SAPI testsuite..."
   DEPENDS ${sapi_tests}

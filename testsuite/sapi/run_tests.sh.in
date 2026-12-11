@@ -1,4 +1,23 @@
 #!/bin/bash
+#
+# testsuite/sapi/run_tests.sh.in
+#
+# This file is part of NEST GPU.
+#
+# Copyright (C) 2021 The NEST Initiative
+#
+# NEST GPU is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 2 of the License, or
+# (at your option) any later version.
+#
+# NEST GPU is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>.
 
 set -euxo pipefail
 
@@ -11,13 +30,28 @@ mpi_max_procs="@MPIEXEC_MAX_NUMPROCS@"
 
 all_tests="@ALL_TESTS@"
 
+# Tests with oversized inputs run in a subshell with a virtual memory limit
+# (inherited by the MPI launcher and every process it starts)
+memory_capped_tests="@MEMORY_CAPPED_TESTS@"
+memory_cap_kb="@SAPI_TEST_MEMORY_CAP_KB@"
+
+run_test() {
+    local test="$1"
+    shift
+    if [[ " ${memory_capped_tests} " == *" ${test} "* ]]; then
+        (ulimit -v "${memory_cap_kb}" && "$@")
+    else
+        "$@"
+    fi
+}
+
 if [[ "${use_mpi}" == "false" ]]; then
     for test in ${all_tests}; do
-        $test
+        run_test ${test} ${test}
     done
 else
     for test in ${all_tests}; do
-        ${mpi_executable} ${mpi_np_flag} 1 ${mpi_pre_exec_flag} ${test} ${mpi_post_exec_flag}
+        run_test ${test} ${mpi_executable} ${mpi_np_flag} 1 ${mpi_pre_exec_flag} ${test} ${mpi_post_exec_flag}
     done
 
     mpi_tests="@MPI_TESTS@"
@@ -40,7 +74,7 @@ else
     if [ ! -z "${mpi_max_procs}" ]; then
         for test in ${mpi_tests}; do
             for np in $(seq 2 ${mpi_max_procs}); do
-                ${mpi_executable} ${mpi_np_flag} ${np} ${mpi_pre_exec_flag} ${test} ${mpi_post_exec_flag}
+                run_test ${test} ${mpi_executable} ${mpi_np_flag} ${np} ${mpi_pre_exec_flag} ${test} ${mpi_post_exec_flag}
             done
         done
     fi
