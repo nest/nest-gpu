@@ -21,6 +21,7 @@ set( PY_FILES
     __init__.py
     ll_sapi.py
     nestgpu_api.py
+    spatial_api.py
     spatial_functors.py
 )
 

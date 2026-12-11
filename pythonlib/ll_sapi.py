@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ctypes mirrors of the SAPI C++ types and converters between them and Python
-objects, for the spatial wrappers of nestgpu_api.py.
+objects, for the spatial wrappers of spatial_api.py.
 
 The scalar aliases (vp_t, space_t, ...) mirror the typedefs of sapi_config.h
 and the structures mirror those of api_containers.h. check_abi_layout compares
@@ -235,7 +235,7 @@ class NodesViewStruct(ctypes.Structure):
         """Read-only NumPy views (indexes, coordinates) of shapes (nodes,) and
         (dimensions, nodes), over the library's memory without copying: they
         are valid as long as the library keeps that memory (see the view_
-        wrappers of nestgpu_api). Without nodes they are empty arrays of the
+        wrappers of spatial_api). Without nodes they are empty arrays of the
         same dtypes and shapes."""
         if NP is None:
             raise RuntimeError("Cannot create node views without Numpy")
