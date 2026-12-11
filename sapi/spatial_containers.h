@@ -69,6 +69,28 @@ namespace sapi {
  * @ingroup nodes
  */
 struct IndexedNodeCoordinates {
+  /** Creates an empty node export. */
+  IndexedNodeCoordinates() noexcept = default;
+  /** @cond */
+  // Owns its containers: moved, never copied
+  IndexedNodeCoordinates(const IndexedNodeCoordinates &) = delete;
+  /** @endcond */
+  /** Move constructor, defaulted. */
+  IndexedNodeCoordinates(IndexedNodeCoordinates &&) noexcept = default;
+  /** Destroys the node export. */
+  ~IndexedNodeCoordinates() noexcept = default;
+  /** @cond */
+  // See the copy constructor
+  IndexedNodeCoordinates &operator=(const IndexedNodeCoordinates &) = delete;
+  /** @endcond */
+  /**
+   * @brief Move assignment, defaulted.
+   *
+   * @return this object
+   */
+  IndexedNodeCoordinates &
+  operator=(IndexedNodeCoordinates &&) noexcept = default;
+
   /** Number of coordinates of each position, 2 or 3; 0 without nodes. */
   dim_t dimensions_ = 0;
   /** Node index of each node (unique per rank across a grid's populations). */
@@ -91,6 +113,27 @@ struct IndexedNodeCoordinates {
  * @ingroup grids
  */
 struct GridVertexMap {
+  /** Creates an empty vertex export. */
+  GridVertexMap() noexcept = default;
+  /** @cond */
+  // Owns its containers: moved, never copied
+  GridVertexMap(const GridVertexMap &) = delete;
+  /** @endcond */
+  /** Move constructor, defaulted. */
+  GridVertexMap(GridVertexMap &&) noexcept = default;
+  /** Destroys the vertex export. */
+  ~GridVertexMap() noexcept = default;
+  /** @cond */
+  // See the copy constructor
+  GridVertexMap &operator=(const GridVertexMap &) = delete;
+  /** @endcond */
+  /**
+   * @brief Move assignment, defaulted.
+   *
+   * @return this object
+   */
+  GridVertexMap &operator=(GridVertexMap &&) noexcept = default;
+
   /** Number of coordinates of each vertex, 2 or 3. */
   dim_t dimensions_ = 0;
   /** Number of tiles the local rank owns. */
@@ -131,6 +174,27 @@ struct GridVertexMap {
  * @ingroup connections
  */
 struct ConnectionCounts {
+  /** Creates an empty count export. */
+  ConnectionCounts() noexcept = default;
+  /** @cond */
+  // Owns its containers: moved, never copied
+  ConnectionCounts(const ConnectionCounts &) = delete;
+  /** @endcond */
+  /** Move constructor, defaulted. */
+  ConnectionCounts(ConnectionCounts &&) noexcept = default;
+  /** Destroys the count export. */
+  ~ConnectionCounts() noexcept = default;
+  /** @cond */
+  // See the copy constructor
+  ConnectionCounts &operator=(const ConnectionCounts &) = delete;
+  /** @endcond */
+  /**
+   * @brief Move assignment, defaulted.
+   *
+   * @return this object
+   */
+  ConnectionCounts &operator=(ConnectionCounts &&) noexcept = default;
+
   /** Number of partner ranks with incoming connections. */
   std::size_t incoming_ranks_ = 0;
   /** Number of partner ranks with outgoing connections. */
@@ -159,6 +223,27 @@ struct ConnectionCounts {
  * @ingroup grids
  */
 struct GridParameters {
+  /** Creates an empty parameter set. */
+  GridParameters() noexcept = default;
+  /** @cond */
+  // Owns its containers: moved, never copied
+  GridParameters(const GridParameters &) = delete;
+  /** @endcond */
+  /** Move constructor, defaulted. */
+  GridParameters(GridParameters &&) noexcept = default;
+  /** Destroys the parameter set. */
+  ~GridParameters() noexcept = default;
+  /** @cond */
+  // See the copy constructor
+  GridParameters &operator=(const GridParameters &) = delete;
+  /** @endcond */
+  /**
+   * @brief Move assignment, defaulted.
+   *
+   * @return this object
+   */
+  GridParameters &operator=(GridParameters &&) noexcept = default;
+
   /** Origin of the grid, one value per dimension. */
   std::vector<space_t> grid_origin_;
   /** Number of tiles along each dimension, all positive. */
@@ -197,6 +282,27 @@ struct GridParameters {
  * @ingroup masks
  */
 struct MaskParameters {
+  /** Creates an empty parameter set. */
+  MaskParameters() noexcept = default;
+  /** @cond */
+  // Owns its containers: moved, never copied
+  MaskParameters(const MaskParameters &) = delete;
+  /** @endcond */
+  /** Move constructor, defaulted. */
+  MaskParameters(MaskParameters &&) noexcept = default;
+  /** Destroys the parameter set. */
+  ~MaskParameters() noexcept = default;
+  /** @cond */
+  // See the copy constructor
+  MaskParameters &operator=(const MaskParameters &) = delete;
+  /** @endcond */
+  /**
+   * @brief Move assignment, defaulted.
+   *
+   * @return this object
+   */
+  MaskParameters &operator=(MaskParameters &&) noexcept = default;
+
   /** Shape name of the blueprint. */
   std::string mask_blueprint_name_;
   /** Shape parameters of the blueprint. */
@@ -235,6 +341,27 @@ struct MaskParameters {
  * @ingroup connections
  */
 struct ConnectionParameters {
+  /** Creates an empty parameter set. */
+  ConnectionParameters() noexcept = default;
+  /** @cond */
+  // Owns its containers: moved, never copied
+  ConnectionParameters(const ConnectionParameters &) = delete;
+  /** @endcond */
+  /** Move constructor, defaulted. */
+  ConnectionParameters(ConnectionParameters &&) noexcept = default;
+  /** Destroys the parameter set. */
+  ~ConnectionParameters() noexcept = default;
+  /** @cond */
+  // See the copy constructor
+  ConnectionParameters &operator=(const ConnectionParameters &) = delete;
+  /** @endcond */
+  /**
+   * @brief Move assignment, defaulted.
+   *
+   * @return this object
+   */
+  ConnectionParameters &operator=(ConnectionParameters &&) noexcept = default;
+
   /** Whether the grid wraps at its edges (`mask_tile_processing.h`). */
   bool edge_wrap_ = false;
   /** Whether to test only the ranks and tiles in the neighborhood. */

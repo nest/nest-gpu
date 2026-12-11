@@ -158,6 +158,10 @@ namespace sapi {
  * `mask_geometry.h`, and a new shape follows the `MASK_SHAPE` rule in
  * `enum_store.h`.
  *
+ * Copyable on purpose (the per-thread `MaskCollection` clones and the shifted
+ * blueprints copy it); not trivially copyable only because its `InplaceVector`
+ * helpers copy just their used slots.
+ *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @ingroup masks
  */

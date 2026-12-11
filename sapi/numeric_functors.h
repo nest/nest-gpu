@@ -76,6 +76,9 @@ namespace sapi {
  * initialized; the connection generator uses that for a probability kernel
  * that is not given.
  *
+ * Copyable although it owns a vector: it is part of the `ConnectionGenerator`
+ * that `TAArray::clone` copies once per thread.
+ *
  * @ingroup functors
  */
 struct NumericFunctor {
@@ -162,6 +165,9 @@ conn_param_t NumericFunctor::operator()(const Displacement<CoordT> &dc) const {
  * but do not require one. When it is set, its values weight the choice among
  * the candidates (those with probability 0 are never chosen); when it is
  * unset, every candidate is equally likely.
+ *
+ * Copyable although it owns vectors: it is part of the `ConnectionGenerator`
+ * that `TAArray::clone` copies once per thread.
  *
  * @ingroup functors
  */

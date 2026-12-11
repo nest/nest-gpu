@@ -74,8 +74,9 @@ namespace sapi {
 /**
  * @brief Owns the random engines of the local rank and seeds them.
  *
- * Non-copyable and not move-assignable; move-constructible. See the file
- * description for the kinds of streams and the reproducibility contract.
+ * Non-copyable and not move-assignable (const members); move-constructible.
+ * See the file description for the kinds of streams and the reproducibility
+ * contract.
  * The engine type is selected by name (`set_rng_type`) from the names
  * registered by `initialize_rng_registry` for `AnyRNG`; `DEFAULT_RNG_TYPE_`
  * is used until another one is set. The seed is `DEFAULT_BASE_SEED_` until
@@ -112,6 +113,7 @@ public:
    */
   RandomManager();
   /** @cond */
+  // Owns its streams, which are never copied
   RandomManager(const RandomManager &) = delete;
   RandomManager(RandomManager &&) noexcept = default;
   /** @endcond */
@@ -135,6 +137,7 @@ public:
 
   /** @cond */
   RandomManager &operator=(const RandomManager &) = delete;
+  // The const rank members cannot be reassigned
   RandomManager &operator=(RandomManager &&) = delete;
   /** @endcond */
 

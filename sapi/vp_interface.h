@@ -240,6 +240,7 @@ struct OmpLock {
   }
 
   /** @cond */
+  // A bitwise copy would destroy the lock twice
   OmpLock(const OmpLock &) = delete;
   /** @endcond */
   /** @brief Creates a fresh, unlocked lock (see the class). */
@@ -253,6 +254,7 @@ struct OmpLock {
   }
 
   /** @cond */
+  // The lock has an identity that others lock on: it is not reassigned
   OmpLock &operator=(const OmpLock &) = delete;
   OmpLock &operator=(OmpLock &&) = delete;
   /** @endcond */
@@ -305,6 +307,9 @@ struct OmpLockGuard {
   explicit OmpLockGuard(OmpLock &l) noexcept : lock_(l) { lock_.lock(); }
 
   /** @cond */
+  // A guard needs a lock, and its identity (one acquire, one release) must
+  // not be copied or moved
+  OmpLockGuard() = delete;
   OmpLockGuard(const OmpLockGuard &) = delete;
   OmpLockGuard(OmpLockGuard &&) = delete;
 

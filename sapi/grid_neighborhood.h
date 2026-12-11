@@ -153,6 +153,7 @@ struct GridNeighborhood {
 
   /** @cond */
   GridNeighborhood &operator=(const GridNeighborhood &) = delete;
+  // The rank members are const, so the object cannot be reassigned.
   GridNeighborhood &operator=(GridNeighborhood &&) = delete;
   /** @endcond */
 

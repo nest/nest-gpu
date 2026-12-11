@@ -98,7 +98,8 @@ inline double StopWatch::time() const {
  * @brief Map from timer names to their stop watches.
  *
  * The registry belongs to one owner (the local rank or one thread) and is not
- * synchronized.
+ * synchronized. It stays an aggregate with its implicit copy: `TAArray::clone`
+ * copies a model registry into the slot of each thread.
  */
 struct TimerRegister {
   /** Stop watches by name */
@@ -132,8 +133,12 @@ inline StopWatch *TimerRegister::get_register_timer(std::string &&name) {
  * @brief Starts a named timer on construction and stops it on destruction or
  * on the first call to `stop`, whichever comes first.
  *
- * The class is non-copyable, so one timer interval is stopped exactly once.
- * The interval also ends when an exception leaves the scope.
+ * The class is non-copyable, so one timer interval is stopped exactly once;
+ * a move hands the running interval to the new timer. The interval also ends
+ * when an exception leaves the scope.
+ *
+ * The move constructor and the move assignment are written by hand: a new
+ * member must be added to both.
  */
 class ScopedTimer {
 public:
@@ -148,12 +153,35 @@ public:
   [[nodiscard]] ScopedTimer(TimerRegister *const registry, std::string &&name);
 
   /** @cond */
+  // The timer needs a registry to time in
+  ScopedTimer() = delete;
+  // A copy would stop the same interval twice
   ScopedTimer(const ScopedTimer &) = delete;
-  ScopedTimer &operator=(const ScopedTimer &) = delete;
   /** @endcond */
+
+  /**
+   * @brief Takes over the running interval of another timer.
+   *
+   * @param other timer whose interval continues here; it no longer times
+   */
+  ScopedTimer(ScopedTimer &&other) noexcept;
 
   /** @brief Stops the timer unless `stop` already did. */
   ~ScopedTimer();
+
+  /** @cond */
+  // See the copy constructor
+  ScopedTimer &operator=(const ScopedTimer &) = delete;
+  /** @endcond */
+
+  /**
+   * @brief Stops the own interval, then takes over the running interval of
+   * another timer.
+   *
+   * @param other timer whose interval continues here; it no longer times
+   * @return this timer
+   */
+  ScopedTimer &operator=(ScopedTimer &&other) noexcept;
 
   /**
    * @brief Stops the timer before the end of the scope.
@@ -172,7 +200,18 @@ inline ScopedTimer::ScopedTimer(TimerRegister *const registry,
   watch_->start();
 }
 
+inline ScopedTimer::ScopedTimer(ScopedTimer &&other) noexcept
+    : watch_(std::exchange(other.watch_, nullptr)) {}
+
 inline ScopedTimer::~ScopedTimer() { stop(); }
+
+inline ScopedTimer &ScopedTimer::operator=(ScopedTimer &&other) noexcept {
+  if (this != &other) {
+    stop();
+    watch_ = std::exchange(other.watch_, nullptr);
+  }
+  return *this;
+}
 
 inline void ScopedTimer::stop() {
   if (watch_ != nullptr) {
@@ -185,6 +224,32 @@ inline void ScopedTimer::stop() {
  * @brief Snapshot of all timers, as gathered by `TimerManager::get_times`.
  */
 struct RecordedTimes {
+  /** Creates an empty snapshot. */
+  RecordedTimes() = default;
+
+  /** @cond */
+  // Owns its maps; returned by value (moved) and never copied
+  RecordedTimes(const RecordedTimes &) = delete;
+  /** @endcond */
+
+  /** Move constructor, defaulted. */
+  RecordedTimes(RecordedTimes &&) noexcept = default;
+
+  /** Destroys the snapshot. */
+  ~RecordedTimes() noexcept = default;
+
+  /** @cond */
+  // See the copy constructor
+  RecordedTimes &operator=(const RecordedTimes &) = delete;
+  /** @endcond */
+
+  /**
+   * @brief Move assignment, defaulted.
+   *
+   * @return this object
+   */
+  RecordedTimes &operator=(RecordedTimes &&) noexcept = default;
+
   /** Seconds by name, timed by the local rank */
   std::unordered_map<std::string, double> rank_times_;
   /** Seconds by name, one value per thread in thread order; a thread that
@@ -215,6 +280,32 @@ struct RecordedTimes {
  */
 class TimerManager {
 public:
+  /** Creates a manager without registries; `initialize` creates them. */
+  TimerManager() noexcept = default;
+
+  /** @cond */
+  // Owns its registries, which are never copied
+  TimerManager(const TimerManager &) = delete;
+  /** @endcond */
+
+  /** Move constructor, defaulted. */
+  TimerManager(TimerManager &&) noexcept = default;
+
+  /** Destroys the manager and its registries. */
+  ~TimerManager() noexcept = default;
+
+  /** @cond */
+  // See the copy constructor
+  TimerManager &operator=(const TimerManager &) = delete;
+  /** @endcond */
+
+  /**
+   * @brief Move assignment, defaulted.
+   *
+   * @return this object
+   */
+  TimerManager &operator=(TimerManager &&) noexcept = default;
+
   /**
    * @brief Creates empty registries, dropping the earlier ones.
    *

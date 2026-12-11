@@ -141,9 +141,10 @@ class SpatialManager;
  * pointer into it afterwards. The class
  * throws, and the C layer catches (see the group).
  *
- * The class is move-constructible only. Its constructor, move constructor and
- * destructor are defined in `c_api.cpp`, where `SpatialManager` is complete
- * (`spatial_manager_` is a `std::unique_ptr` to it).
+ * The class is movable and not copyable (it owns the manager and the
+ * collectors). Its constructor, move operations and destructor are defined in
+ * `c_api.cpp`, where `SpatialManager` is complete (`spatial_manager_` is a
+ * `std::unique_ptr` to it).
  *
  * @ingroup capi
  */
@@ -162,6 +163,7 @@ struct CAPI {
   CAPI();
 
   /** @cond */
+  // Owns the manager and the collectors: moved, never copied
   CAPI(const CAPI &) = delete;
   /** @endcond */
 
@@ -172,9 +174,16 @@ struct CAPI {
   ~CAPI() noexcept;
 
   /** @cond */
+  // See the copy constructor
   CAPI &operator=(const CAPI &) = delete;
-  CAPI &operator=(CAPI &&) = delete;
   /** @endcond */
+
+  /**
+   * @brief Move assignment; takes the configuration, collectors and manager.
+   *
+   * @return this object
+   */
+  CAPI &operator=(CAPI &&) noexcept;
 
   /**
    * @brief Copy of the names that the registries accept, by registry.

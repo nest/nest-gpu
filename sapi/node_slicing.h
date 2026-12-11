@@ -67,6 +67,9 @@ using FilteringCoordQueue = std::deque<IndexedCoordView<CoordT>>;
 /**
  * @brief One non-empty leaf to slice into its own output queue.
  *
+ * Plain data and copyable; not trivially copyable only because the copy
+ * assignment of `std::pair` (`NodeSequence`) is not trivial.
+ *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @ingroup nodes
  */

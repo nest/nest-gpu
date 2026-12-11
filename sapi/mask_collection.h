@@ -52,6 +52,9 @@ namespace sapi {
  * required for a connection call; the source and target masks only restrict
  * which nodes may be sources or targets.
  *
+ * Copyable on purpose: `TAArray::clone` copies it once per thread. Not
+ * trivially copyable only through the `InplaceVector` helpers of its masks.
+ *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @ingroup masks
  */

@@ -106,6 +106,39 @@ struct PrismDimensions {
   std::vector<space_t>
       face_lengths; /**< Face lengths as the 2D face shape takes them. */
   space_t height;   /**< Length of the height edge. */
+
+  /** @cond */
+  // The dimensions always come from the side lengths of a shape
+  PrismDimensions() = delete;
+  PrismDimensions(const PrismDimensions &) = delete;
+  /** @endcond */
+
+  /** Move constructor, defaulted. */
+  PrismDimensions(PrismDimensions &&) noexcept = default;
+
+  /** Destroys the dimensions. */
+  ~PrismDimensions() noexcept = default;
+
+  /**
+   * @brief Takes the face lengths and the height.
+   *
+   * @param face_lengths face lengths as the 2D face shape takes them
+   * @param height length of the height edge
+   */
+  PrismDimensions(std::vector<space_t> &&face_lengths,
+                  const space_t height) noexcept
+      : face_lengths(std::move(face_lengths)), height(height) {}
+
+  /** @cond */
+  PrismDimensions &operator=(const PrismDimensions &) = delete;
+  /** @endcond */
+
+  /**
+   * @brief Move assignment, defaulted.
+   *
+   * @return this object
+   */
+  PrismDimensions &operator=(PrismDimensions &&) noexcept = default;
 };
 
 /**

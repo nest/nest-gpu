@@ -92,6 +92,7 @@ constexpr DISTRIBUTION_MODE get_distribution_mode(const I mode) {
 
 CAPI::CAPI(CAPI &&) noexcept = default;
 CAPI::~CAPI() noexcept = default;
+CAPI &CAPI::operator=(CAPI &&) noexcept = default;
 
 /**
  * @brief Whether OpenMP still has to be initialized: cleared by the first

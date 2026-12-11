@@ -148,6 +148,24 @@ struct SpatialManagerState {
    */
   SpatialManagerState(const vp_t local_rank, const vp_t num_processes);
 
+  /** @cond */
+  // Owns its managers and caches, which are never copied
+  SpatialManagerState(const SpatialManagerState &) = delete;
+  /** @endcond */
+
+  /** Move constructor, defaulted. */
+  SpatialManagerState(SpatialManagerState &&) noexcept = default;
+
+  /** Destroys the state. */
+  ~SpatialManagerState() noexcept = default;
+
+  /** @cond */
+  // See the copy constructor
+  SpatialManagerState &operator=(const SpatialManagerState &) = delete;
+  // The random manager has const members and cannot be move-assigned
+  SpatialManagerState &operator=(SpatialManagerState &&) = delete;
+  /** @endcond */
+
   /** Timers of the manager, per rank and per thread. */
   TimerManager timer_manager_;
   /** Random streams of the manager (seeded per rank and thread). */
@@ -269,6 +287,8 @@ public:
                  const vp_t num_processes);
 
   /** @cond */
+  // The cached results are handed out by pointer and reference and the C API
+  // holds the manager by address: it is neither copied nor moved
   SpatialManager(const SpatialManager &) = delete;
   SpatialManager(SpatialManager &&) = delete;
   /** @endcond */
@@ -277,6 +297,7 @@ public:
   ~SpatialManager() noexcept;
 
   /** @cond */
+  // See the copy constructor
   SpatialManager &operator=(const SpatialManager &) = delete;
   SpatialManager &operator=(SpatialManager &&) = delete;
   /** @endcond */

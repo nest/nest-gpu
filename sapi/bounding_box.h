@@ -61,6 +61,8 @@ template <Coordinate CoordT> void update_max(CoordT &, const CoordT &);
  * boxes are the boxes stacked under this one by `stack_boxes`; leaf boxes have
  * none. A box owns its inner boxes and is move-only.
  *
+ * The move assignment is written by hand: a new member must be added to it.
+ *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @see stack_boxes
  * @ingroup geometry

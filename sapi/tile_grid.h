@@ -70,8 +70,8 @@ namespace sapi {
  * therefore answers the test of the image. `shifted_blueprints_` holds these
  * copies an ongoing connection call.
  *
- * A position is move-only. It is built by `generate_tile_position` in
- * `grid_generation.h`.
+ * A position is move-constructible only: the locks forbid assignment. It is
+ * built by `generate_tile_position` in `grid_generation.h`.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @ingroup tiles
@@ -144,6 +144,8 @@ template <Coordinate CoordT> struct TilePosition {
 
   /** @cond */
   TilePosition &operator=(const TilePosition &) = delete;
+  // The locks let only one thread change the tile or the images in a
+  // parallel region; an assignment would replace both without them
   TilePosition &operator=(TilePosition &&) = delete;
   /** @endcond */
 
@@ -221,6 +223,8 @@ inline bool TilePosition<CoordT>::operator==(const TilePosition &tp) const {
  * grid is sized by `prepare`, filled by `generate_tile_grid` and split by
  * `split_tiles_in_grid` (`grid_generation.h`, `node_containers_init.h`). It is
  * move-only.
+ *
+ * The move assignment is written by hand: a new member must be added to it.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @ingroup tiles

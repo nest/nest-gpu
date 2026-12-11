@@ -99,8 +99,23 @@ namespace sapi {
  * @ingroup manager
  */
 struct BaseDimensionState {
+  /** @brief Creates the interface. */
+  BaseDimensionState() noexcept = default;
+
+  /** @cond */
+  // Polymorphic base: a copy or a move through it would slice
+  BaseDimensionState(const BaseDimensionState &) = delete;
+  BaseDimensionState(BaseDimensionState &&) = delete;
+  /** @endcond */
+
   /** @brief Destroys the state through the interface. */
   virtual ~BaseDimensionState() noexcept = default;
+
+  /** @cond */
+  // See the constructors
+  BaseDimensionState &operator=(const BaseDimensionState &) = delete;
+  BaseDimensionState &operator=(BaseDimensionState &&) = delete;
+  /** @endcond */
 };
 
 namespace {
@@ -134,6 +149,22 @@ template <Coordinate CoordT> struct DimensionState final : BaseDimensionState {
     initialize_soc_registry(soc_registry_);
     initialize_ctc_registry(ctc_registry_);
   }
+
+  /** @cond */
+  // The state is held through its base by the manager, which is neither
+  // copied nor moved, so the state is neither (the base forbids both)
+  DimensionState(const DimensionState &) = delete;
+  DimensionState(DimensionState &&) = delete;
+  /** @endcond */
+
+  /** @brief Destroys the state. */
+  ~DimensionState() noexcept override = default;
+
+  /** @cond */
+  // See the constructors
+  DimensionState &operator=(const DimensionState &) = delete;
+  DimensionState &operator=(DimensionState &&) = delete;
+  /** @endcond */
 
   /**
    * @brief Prepares the per-thread arrays (grid functors, masks and

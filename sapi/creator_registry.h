@@ -81,6 +81,32 @@ namespace sapi {
  */
 template <typename RT> class CreatorRegistry {
 public:
+  /** Creates an empty registry. */
+  CreatorRegistry() noexcept = default;
+
+  /** @cond */
+  // The creators are owned by unique pointers and never shared
+  CreatorRegistry(const CreatorRegistry &) = delete;
+  /** @endcond */
+
+  /** Move constructor, defaulted. */
+  CreatorRegistry(CreatorRegistry &&) noexcept = default;
+
+  /** Destroys the registry and its creators. */
+  ~CreatorRegistry() noexcept = default;
+
+  /** @cond */
+  // See the copy constructor
+  CreatorRegistry &operator=(const CreatorRegistry &) = delete;
+  /** @endcond */
+
+  /**
+   * @brief Move assignment, defaulted.
+   *
+   * @return this object
+   */
+  CreatorRegistry &operator=(CreatorRegistry &&) noexcept = default;
+
   /**
    * @brief Registers a new creator of type `CT` under `name`.
    *

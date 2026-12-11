@@ -56,6 +56,9 @@ namespace sapi {
  * built by `construct_gf_collection`. The grid generation holds one copy per
  * thread (`TAArray`).
  *
+ * Copyable although its members own vectors: `TAArray::clone` copies it once
+ * per thread.
+ *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @ingroup grids
  */

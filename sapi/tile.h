@@ -83,6 +83,9 @@ namespace sapi {
  * Tiles are not synchronized. A tile shared between threads, such as the
  * tile of a `TilePosition`, is split under that position's `tile_lock_`.
  *
+ * The move constructor and the move assignment are written by hand: a new
+ * member must be added to both.
+ *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @ingroup tiles
  */

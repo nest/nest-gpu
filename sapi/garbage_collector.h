@@ -50,6 +50,27 @@ namespace sapi {
  */
 class GC {
 public:
+  /** Creates a collector that owns nothing. */
+  GC() noexcept = default;
+  /** @cond */
+  // Owns the collected objects: moved, never copied
+  GC(const GC &) = delete;
+  /** @endcond */
+  /** Move constructor; takes the owned objects, which keep their addresses. */
+  GC(GC &&) noexcept = default;
+  /** Destroys every collected object. */
+  ~GC() noexcept = default;
+  /** @cond */
+  // See the copy constructor
+  GC &operator=(const GC &) = delete;
+  /** @endcond */
+  /**
+   * @brief Move assignment; destroys the owned objects, then takes the other's.
+   *
+   * @return this object
+   */
+  GC &operator=(GC &&) noexcept = default;
+
   /**
    * @brief Creates a value-initialized object owned by the collector.
    *
@@ -84,18 +105,45 @@ protected:
   /** Type-erased base that destroys the owned object through its virtual
    * destructor. */
   struct PtrConcept {
+    /** Creates the empty base. */
+    PtrConcept() noexcept = default;
+    /** @cond */
+    // Polymorphic base: a copy or move would slice
+    PtrConcept(const PtrConcept &) = delete;
+    PtrConcept(PtrConcept &&) = delete;
+    /** @endcond */
+    /** Destroys the owned object of the derived holder. */
     virtual ~PtrConcept() noexcept = default;
+    /** @cond */
+    // See the constructors
+    PtrConcept &operator=(const PtrConcept &) = delete;
+    PtrConcept &operator=(PtrConcept &&) = delete;
+    /** @endcond */
   };
 
   /** Holder of a `std::unique_ptr<T>` behind the `PtrConcept` interface. */
   template <typename T> class PtrModel final : public PtrConcept {
   public:
+    /** @cond */
+    // Owns one object through a const pointer: it has no valid empty or
+    // moved-from state and cannot be copied or moved
+    PtrModel() = delete;
+    PtrModel(const PtrModel &) = delete;
+    PtrModel(PtrModel &&) = delete;
+    /** @endcond */
     /**
      * @brief Takes over the pointer.
      *
      * @param ptr the object to own; left empty
      */
     PtrModel(std::unique_ptr<T> &&ptr) noexcept : ptr_(std::move(ptr)) {}
+    /** Destroys the owned object. */
+    ~PtrModel() noexcept = default;
+    /** @cond */
+    // See the constructors
+    PtrModel &operator=(const PtrModel &) = delete;
+    PtrModel &operator=(PtrModel &&) = delete;
+    /** @endcond */
 
   protected:
     const std::unique_ptr<T> ptr_; /**< The owned object. */
@@ -104,6 +152,13 @@ protected:
   /** Owns a `std::unique_ptr<T>` of any `T` by type erasure. */
   class AnyPtr {
   public:
+    /** @cond */
+    // Owns one holder through a const pointer: it has no valid empty or
+    // moved-from state and cannot be copied or moved
+    AnyPtr() = delete;
+    AnyPtr(const AnyPtr &) = delete;
+    AnyPtr(AnyPtr &&) = delete;
+    /** @endcond */
     /**
      * @brief Wraps the pointer in a `PtrModel<T>`.
      *
@@ -113,7 +168,13 @@ protected:
     template <typename T>
     AnyPtr(std::unique_ptr<T> &&ptr)
         : internal_ptr_(std::make_unique<PtrModel<T>>(std::move(ptr))) {}
+    /** Destroys the owned holder and its object. */
     ~AnyPtr() noexcept = default;
+    /** @cond */
+    // See the constructors
+    AnyPtr &operator=(const AnyPtr &) = delete;
+    AnyPtr &operator=(AnyPtr &&) = delete;
+    /** @endcond */
 
   protected:
     const std::unique_ptr<PtrConcept> internal_ptr_; /**< The type-erased

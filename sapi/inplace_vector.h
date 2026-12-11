@@ -62,6 +62,9 @@ namespace sapi {
  * checked by `assert` (the capacities are set per tile shape); indexing is not
  * checked. The size is stored in a `uint8_t`, so the capacity is at most 255.
  *
+ * The copy and move operations are written by hand (through `assign`): a new
+ * member must be added to all four.
+ *
  * @tparam T element type, trivially copyable
  * @tparam N capacity, from 1 to 255
  * @ingroup geometry
@@ -95,6 +98,19 @@ public:
   }
 
   /**
+   * @brief Move constructor; copies only the used elements (the elements are
+   * trivially copyable, so a move is a copy).
+   *
+   * @param other vector to take the elements from, left unchanged
+   */
+  constexpr InplaceVector(InplaceVector &&other) noexcept {
+    assign(other.data(), other.size());
+  }
+
+  /** Destroys the vector. */
+  constexpr ~InplaceVector() noexcept = default;
+
+  /**
    * @brief Copy assignment; copies only the used elements, and nothing for a
    * self-assignment.
    *
@@ -102,6 +118,18 @@ public:
    * @return this vector
    */
   constexpr InplaceVector &operator=(const InplaceVector &other) noexcept {
+    assign(other.data(), other.size());
+    return *this;
+  }
+
+  /**
+   * @brief Move assignment; copies only the used elements, and nothing for a
+   * self-assignment.
+   *
+   * @param other vector to take the elements from, left unchanged
+   * @return this vector
+   */
+  constexpr InplaceVector &operator=(InplaceVector &&other) noexcept {
     assign(other.data(), other.size());
     return *this;
   }

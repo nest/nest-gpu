@@ -169,6 +169,30 @@ struct QueuedRequests {
 
   /** Partner ranks whose payload was received and not yet dispatched. */
   std::unordered_set<vp_t> done_ranks_;
+
+  /** Creates empty queues. */
+  QueuedRequests() noexcept = default;
+
+  /** @cond */
+  QueuedRequests(const QueuedRequests &) = delete;
+  /** @endcond */
+
+  /** Move constructor; takes the contents of other queues. */
+  QueuedRequests(QueuedRequests &&) noexcept = default;
+
+  /** Destroys the queues. */
+  ~QueuedRequests() noexcept = default;
+
+  /** @cond */
+  QueuedRequests &operator=(const QueuedRequests &) = delete;
+  /** @endcond */
+
+  /**
+   * @brief Move assignment; takes the contents of other queues.
+   *
+   * @return this object
+   */
+  QueuedRequests &operator=(QueuedRequests &&) noexcept = default;
 };
 #endif
 

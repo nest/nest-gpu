@@ -237,8 +237,7 @@ ConnectionBounds::update_first_last_target(const conn_index_t index) {
  * `connection_delays_[i]`. The arrays hold `sizes_` entries once filled.
  * Their order is not reproducible (see the file block).
  *
- * The struct is move-constructible only: it can be copied or assigned from no
- * other object.
+ * The struct is movable only: it cannot be copied.
  *
  * @ingroup connections
  */
@@ -272,8 +271,14 @@ struct ConnectionVectors {
 
   /** @cond */
   ConnectionVectors &operator=(const ConnectionVectors &) = delete;
-  ConnectionVectors &operator=(ConnectionVectors &&) = delete;
   /** @endcond */
+
+  /**
+   * @brief Move assignment; takes the contents of other vectors.
+   *
+   * @return this object
+   */
+  ConnectionVectors &operator=(ConnectionVectors &&) noexcept = default;
 
   /**
    * @brief Sizes the four arrays to `size` entries and sets `sizes_`.
@@ -322,7 +327,7 @@ struct ConnectionVectors {
  * `partitioned_connections_` and releases the blocks. Only the multiset of
  * connections is reproducible, not their order (see the file block).
  *
- * The struct is move-constructible only.
+ * The struct is movable only.
  *
  * @ingroup connections
  */
@@ -367,8 +372,14 @@ struct RankConnectionInfo {
 
   /** @cond */
   RankConnectionInfo &operator=(const RankConnectionInfo &) = delete;
-  RankConnectionInfo &operator=(RankConnectionInfo &&) = delete;
   /** @endcond */
+
+  /**
+   * @brief Move assignment; takes the contents of another rank connection info.
+   *
+   * @return this object
+   */
+  RankConnectionInfo &operator=(RankConnectionInfo &&) noexcept = default;
 
   /**
    * @brief Whether both hold the same multiset of consolidated connections.
@@ -440,7 +451,7 @@ RankConnectionInfo::operator==(const RankConnectionInfo &tci) const {
  * it for the CAPI views and the connection counts. A partner rank without any
  * connection has no entry.
  *
- * The struct is move-constructible only.
+ * The struct is movable only.
  *
  * @ingroup connections
  */
@@ -478,8 +489,15 @@ struct DistributedConnectionInfo {
   /** @cond */
   DistributedConnectionInfo &
   operator=(const DistributedConnectionInfo &) = delete;
-  DistributedConnectionInfo &operator=(DistributedConnectionInfo &&) = delete;
   /** @endcond */
+
+  /**
+   * @brief Move assignment; takes the contents of another result.
+   *
+   * @return this object
+   */
+  DistributedConnectionInfo &
+  operator=(DistributedConnectionInfo &&) noexcept = default;
 
   /**
    * @brief Whether both hold the same connections for the same partner ranks.
@@ -539,7 +557,8 @@ template <Coordinate CoordT> struct PossibleConnections {
  * the degree is drawn). The generators empty `possible_combinations_`
  * when they are done with the task.
  *
- * The struct is move-constructible only and has no default constructor.
+ * The struct is move-constructible only (its pivot view is const, so it cannot
+ * be assigned) and has no default constructor.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @ingroup connections
@@ -581,6 +600,7 @@ template <Coordinate CoordT> struct ConnectionTask {
 
   /** @cond */
   ConnectionTask &operator=(const ConnectionTask &) = delete;
+  // Not assignable: the pivot view is a const member.
   ConnectionTask &operator=(ConnectionTask &&) = delete;
   /** @endcond */
 };

@@ -65,6 +65,33 @@ template <typename T>
   requires std::is_copy_constructible_v<T>
 class TAArray {
 public:
+  /** Creates an array without slots. */
+  TAArray() noexcept = default;
+
+  /** @cond */
+  // The items are owned by unique pointers; a copy of the array would have to
+  // clone them on every thread (`clone`)
+  TAArray(const TAArray &) = delete;
+  /** @endcond */
+
+  /** Move constructor, defaulted. */
+  TAArray(TAArray &&) noexcept = default;
+
+  /** Destroys the array and its items. */
+  ~TAArray() noexcept = default;
+
+  /** @cond */
+  // See the copy constructor
+  TAArray &operator=(const TAArray &) = delete;
+  /** @endcond */
+
+  /**
+   * @brief Move assignment, defaulted.
+   *
+   * @return this object
+   */
+  TAArray &operator=(TAArray &&) noexcept = default;
+
   /**
    * @brief Tells whether the items were cloned.
    *

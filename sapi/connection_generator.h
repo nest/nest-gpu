@@ -121,6 +121,9 @@ namespace sapi {
  * supported yet. Without multiplicity, a node with fewer candidates than the
  * degree in a rank pair gets all of them.
  *
+ * Copyable although it owns vectors: `TAArray::clone` copies it once per
+ * thread.
+ *
  * @ingroup connections
  */
 struct ConnectionGenerator {

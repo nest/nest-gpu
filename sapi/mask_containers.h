@@ -43,12 +43,11 @@
  * and the node tests are defined in `mask.h`; tile index and leaf index in
  * `tile_geometry.h`.
  *
- * The `*Info` structs are not copyable (`DistributedPairInfo` is not
- * move-assignable either). Their `operator==` compare the generated data and
- * ignore the bookkeeping members. The comparisons are not meant for use in the
- * library: they were designed for testing (`mask_tile_processing_test`
- * compares sequential with parallel tile filtering, and the nodes one rank
- * sends with those its partner receives).
+ * The `*Info` structs are move-only. Their `operator==` compare the generated
+ * data and ignore the bookkeeping members. The comparisons are not meant for
+ * use in the library: they were designed for testing
+ * (`mask_tile_processing_test` compares sequential with parallel tile
+ * filtering, and the nodes one rank sends with those its partner receives).
  *
  * @ingroup masks
  */
@@ -93,6 +92,8 @@ using RemoteIndexedCoordCache =
  * pairs and images insert concurrently, which `leaf_pairs_lock_` guards.
  *
  * The struct is move-only.
+ *
+ * The move assignment is written by hand: a new member must be added to it.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @ingroup masks
@@ -185,6 +186,8 @@ inline bool TilePairInfo<CoordT>::operator==(const TilePairInfo &tpi) const {
  *
  * The struct is move-only.
  *
+ * The move assignment is written by hand: a new member must be added to it.
+ *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @ingroup masks
  */
@@ -276,6 +279,8 @@ inline bool TileSetInfo<CoordT>::operator==(const TileSetInfo &tsi) const {
  * side, whose views point into the local nodes.
  *
  * The struct is move-only.
+ *
+ * The move assignment is written by hand: a new member must be added to it.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @ingroup masks
@@ -378,6 +383,8 @@ CommunicationInfo<CoordT>::operator==(const CommunicationInfo &ci) const {
  *
  * The struct is move-only.
  *
+ * The move assignment is written by hand: a new member must be added to it.
+ *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @ingroup masks
  */
@@ -459,7 +466,7 @@ inline bool RankPairInfo<CoordT>::operator==(const RankPairInfo &rpi) const {
  * sources with the target tiles of the partner rank, and the target side pairs
  * the local rank's tiles as targets with the source tiles of the partner rank.
  *
- * The struct is move-constructible, neither copyable nor assignable.
+ * The struct is move-only.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @ingroup masks
@@ -486,8 +493,15 @@ template <Coordinate CoordT> struct DistributedPairInfo {
 
   /** @cond */
   DistributedPairInfo &operator=(const DistributedPairInfo &) = delete;
-  DistributedPairInfo &operator=(DistributedPairInfo &&) = delete;
   /** @endcond */
+
+  /**
+   * @brief Move assignment; takes the contents of another distributed pair
+   * info.
+   *
+   * @return this object
+   */
+  DistributedPairInfo &operator=(DistributedPairInfo &&) noexcept = default;
 
   /**
    * @brief Whether two distributed pair infos hold the same pairs and nodes.

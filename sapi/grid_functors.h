@@ -64,6 +64,9 @@ namespace sapi {
  * shape over the layers `dz` of -1, 0 and 1, and none depends on the z
  * position.
  *
+ * Copyable although it owns vectors: it is part of the `GFCollection` that
+ * `TAArray::clone` copies once per thread.
+ *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @ingroup grids
  */
@@ -89,6 +92,9 @@ template <Coordinate CoordT> struct GridTargetPositionShifts {
  * convention of the tiles (`rotate_displacement`), so a grid at any angles is
  * the grid at 0 turned rigidly. It is initialized by
  * `construct_shifted_origin_creator`.
+ *
+ * Copyable although it owns vectors: it is part of the `GFCollection` that
+ * `TAArray::clone` copies once per thread.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @ingroup grids
@@ -144,6 +150,9 @@ template <Coordinate CoordT> struct ShiftedOriginCreator {
  * It holds the side lengths and the angles of the tiles of the grid, so the
  * tile parameters are validated once and every tile is created from them. It
  * is initialized by `construct_cached_tile_creator`.
+ *
+ * Copyable although it owns vectors: it is part of the `GFCollection` that
+ * `TAArray::clone` copies once per thread.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @ingroup grids

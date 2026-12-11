@@ -112,9 +112,35 @@ using uniform_int_type_t = typename uniform_int_type<T>::type;
  * @ingroup configuration
  */
 template <typename RT> struct StateLessCreator {
+  /** Creates a creator. */
+  StateLessCreator() noexcept = default;
+
+  /** @cond */
+  // Polymorphic base: a copy through it would slice, and the registries own
+  // their creators through unique pointers, which are never copied
+  StateLessCreator(const StateLessCreator &) = delete;
+  /** @endcond */
+
   /** Destroys the creator. */
   virtual ~StateLessCreator() noexcept = default;
 
+  /** @cond */
+  StateLessCreator &operator=(const StateLessCreator &) = delete;
+  /** @endcond */
+
+protected:
+  // Only a derived creator moves its (empty) base, so a move cannot slice
+  /** Move constructor, defaulted; for derived creators. */
+  StateLessCreator(StateLessCreator &&) noexcept = default;
+
+  /**
+   * @brief Move assignment, defaulted; for derived creators.
+   *
+   * @return this object
+   */
+  StateLessCreator &operator=(StateLessCreator &&) noexcept = default;
+
+public:
   /**
    * @brief Creates an `RT` without parameters.
    *
@@ -182,8 +208,24 @@ inline RT StateLessCreator<RT>::create(const std::vector<space_t> &,
  * @ingroup configuration
  */
 template <typename RT> struct RNGConcept {
+  /** Creates the base of an engine. */
+  RNGConcept() noexcept = default;
+
+  /** @cond */
+  // Polymorphic base: a copy or a move through it would slice (engines are
+  // copied by `clone`)
+  RNGConcept(const RNGConcept &) = delete;
+  RNGConcept(RNGConcept &&) = delete;
+  /** @endcond */
+
   /** Destroys the engine. */
   virtual ~RNGConcept() noexcept = default;
+
+  /** @cond */
+  // Polymorphic base: see the constructors
+  RNGConcept &operator=(const RNGConcept &) = delete;
+  RNGConcept &operator=(RNGConcept &&) = delete;
+  /** @endcond */
 
   /**
    * @brief Copies the engine with its current state.
@@ -222,12 +264,29 @@ public:
   /** Result type of the engine. */
   using result_type = typename RNG::result_type;
 
+  /** @cond */
+  // The model needs an engine; it is held through a pointer to its base and
+  // copied by `clone`, so it is neither copied nor moved
+  RNGModel() = delete;
+  RNGModel(const RNGModel &) = delete;
+  RNGModel(RNGModel &&) = delete;
+  /** @endcond */
+
+  /** Destroys the model and its engine. */
+  ~RNGModel() noexcept = default;
+
   /**
    * @brief Copies the given engine, with its state, into the model.
    *
    * @param engine engine to copy
    */
   RNGModel(const RNG &) noexcept;
+
+  /** @cond */
+  // See the constructors
+  RNGModel &operator=(const RNGModel &) = delete;
+  RNGModel &operator=(RNGModel &&) = delete;
+  /** @endcond */
 
   /**
    * @brief Seeds the engine with a 256-bit seed sequence mixed from `seeds`.
@@ -299,9 +358,12 @@ public:
   AnyRNG_T(const RNG &);
 
   /** @cond */
+  // An engine always exists, so there is no empty state
   AnyRNG_T() = delete;
   /** @endcond */
 
+  // Copying is used on purpose: `TAArray::clone` copies one model engine per
+  // thread
   /**
    * @brief Copies the engine of the given `AnyRNG_T` with its current state.
    *
@@ -310,6 +372,7 @@ public:
   AnyRNG_T(const AnyRNG_T &);
 
   /** @cond */
+  // Defined as deleted by the const members, so a move uses the copy
   AnyRNG_T(AnyRNG_T &&) = default;
   /** @endcond */
 
@@ -317,6 +380,8 @@ public:
   ~AnyRNG_T() noexcept = default;
 
   /** @cond */
+  // The const members cannot be reassigned; an engine is replaced by
+  // constructing a new one
   AnyRNG_T &operator=(const AnyRNG_T &) = delete;
   AnyRNG_T &operator=(AnyRNG_T &&) = delete;
   /** @endcond */
