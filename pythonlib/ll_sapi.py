@@ -577,7 +577,10 @@ class GridViewStruct(ctypes.Structure):
     leaves of vertices_per_leaf_ vertices each, with dimensions_ coordinates
     per vertex. tile_vertices_ has shape (tiles, vertices per tile,
     dimensions) and leaf_vertices_ (tiles, leaves per tile, vertices per
-    leaf, dimensions), both row-major."""
+    leaf, dimensions), both row-major: point by point, the form polygon
+    plotting takes (unlike the per-dimension CoordinatesViewStruct). On an
+    unsplit grid every tile is its own only leaf, and leaf_vertices_ points
+    at tile_vertices_."""
 
     _fields_ = [
         ("dimensions_", dim_t),
@@ -724,9 +727,10 @@ class GridViewStruct(ctypes.Structure):
         of shapes (tiles,) and those of the class docstring, over the
         library's memory without copying: they are valid as long as the
         library keeps that memory. An empty grid gives empty arrays of the
-        same dtypes."""
+        same dtypes. tile_vertices goes to Matplotlib's PolyCollection as it
+        is."""
         if NP is None:
-            raise RuntimeError("Cannot create node views without Numpy")
+            raise RuntimeError("Cannot create grid views without Numpy")
 
         total_tile_size = self.num_tiles_ * self.vertices_per_tile_ * self.dimensions_
         total_leaf_size = (

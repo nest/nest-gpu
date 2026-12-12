@@ -54,6 +54,8 @@ __all__ = [
     "view_connection_counts",
     "get_grid_vertices",
     "view_grid_vertices",
+    "tile_faces",
+    "get_grid_collections",
     "get_distributed_node_sequences",
     "get_timer_data",
     "clear_spatial_connections",
@@ -865,11 +867,15 @@ def get_grid_vertices() -> typing.Tuple[
     typing.List[typing.List[typing.List[float]]],
     typing.List[typing.List[typing.List[typing.List[float]]]],
 ]:
-    """The vertices of the grid's tiles and leaves, as copies (nested lists).
-    Returns (tile_indexes, tile_vertices, leaf_vertices): tile_vertices is
-    indexed [tile][vertex][dimension] and leaf_vertices
-    [tile][leaf][vertex][dimension]. Empty lists when there are none. Raises
-    ValueError for library errors, e.g. before generate_tile_grid."""
+    """The vertices of the local rank's tiles and of their leaves, as copies
+    (nested lists). Returns (tile_indexes, tile_vertices, leaf_vertices):
+    tile_vertices is indexed [tile][vertex][dimension] and leaf_vertices
+    [tile][leaf][vertex][dimension], point by point as polygon plotting takes
+    them (get_grid_collections builds Matplotlib collections). In 2D a tile's
+    vertices go around it counterclockwise; in 3D the bottom face comes
+    first, then the top face in the same order (tile_faces gives the faces).
+    Empty lists when there are none. Raises ValueError for library errors,
+    e.g. before generate_tile_grid."""
     return _read_result(
         _nestgpu.view_grid_vertices(False), ll_sapi.GridViewStruct.to_tuple
     )
@@ -878,11 +884,103 @@ def get_grid_vertices() -> typing.Tuple[
 @_spatial_call
 def view_grid_vertices() -> tuple:
     """Like get_grid_vertices, but returns NumPy arrays (tile_indexes,
-    tile_vertices, leaf_vertices) that are read-only zero-copy views of
-    library memory, valid until free_view_gc(). Raises RuntimeError without
-    NumPy."""
+    tile_vertices, leaf_vertices) of shapes (tiles,), (tiles, vertices,
+    dimensions) and (tiles, leaves, vertices, dimensions) that are read-only
+    zero-copy views of library memory, valid until free_view_gc(). On an
+    unsplit grid leaf_vertices views the tile data. Raises RuntimeError
+    without NumPy."""
     return _read_view(
         _nestgpu.view_grid_vertices(True), ll_sapi.GridViewStruct.to_np_data
+    )
+
+
+def tile_faces(dimensions: int, num_vertices: int) -> typing.List[typing.List[int]]:
+    """The faces of a tile or leaf of the grid views as lists of vertex
+    indexes, e.g. for Matplotlib's Poly3DCollection: in 2D the polygon itself;
+    in 3D, where every tile is a prism (box, triangular or hexagonal prism)
+    whose num_vertices vertices are the bottom face counterclockwise seen
+    from above and then the top face in the same order, the bottom face, the
+    top face and one quadrilateral per side, each ordered so that its normal
+    points outward. Raises ValueError for another dimension, fewer than 3
+    vertices in 2D, and an odd or too small vertex count in 3D."""
+    if dimensions == 2 and 3 <= num_vertices:
+        return [list(range(num_vertices))]
+    if dimensions != 3 or num_vertices % 2 or num_vertices < 6:
+        raise ValueError(
+            f"No tile faces for {num_vertices} vertices in {dimensions} dimensions"
+        )
+    n = num_vertices // 2
+    return [
+        list(range(n - 1, -1, -1)),
+        list(range(n, num_vertices)),
+        *([i, (i + 1) % n, n + (i + 1) % n, n + i] for i in range(n)),
+    ]
+
+
+@cache
+def _matplotlib_collections() -> tuple | None:
+    """Matplotlib's 2D and 3D collection modules, imported on the first call
+    so that importing nestgpu does not import Matplotlib; None without it"""
+    try:
+        from matplotlib import collections
+        from mpl_toolkits.mplot3d import art3d
+    except ImportError:
+        return None
+    return collections, art3d
+
+
+@_spatial_call
+def get_grid_collections(
+    tile_kwargs: dict | None = None, leaf_kwargs: dict | None = None
+) -> tuple:
+    """view_grid_vertices with Matplotlib collections of the local rank's
+    tiles and of their leaves, ready for ax.add_collection (2D) or
+    ax.add_collection3d (3D). Returns (grid, tile_collection,
+    leaf_collection), where grid is what view_grid_vertices returns:
+    read-only zero-copy views valid until free_view_gc(). The collections are
+    built from owned copies of the tile and leaf vertices, so they stay valid
+    after it. In 2D
+    the collections are PolyCollections of one polygon per tile or leaf; in
+    3D Poly3DCollections of every face of every tile or leaf (tile_faces).
+    tile_kwargs and leaf_kwargs are passed to the collections (e.g.
+    facecolor, edgecolor, alpha). A rank without tiles gets empty
+    collections of the grid's dimension. Raises RuntimeError without
+    Matplotlib or NumPy, and ValueError as view_grid_vertices."""
+    modules = _matplotlib_collections()
+    if modules is None or ll_sapi.NP is None:
+        raise RuntimeError(
+            "Cannot create grid collections without Matplotlib and NumPy"
+        )
+    mpl_collections, mpl_art3d = modules
+    np = ll_sapi.NP
+    # The zero-copy views of view_grid_vertices, and the dimension count,
+    # which the library sets also for a rank without tiles
+    dimensions, grid = _read_view(
+        _nestgpu.view_grid_vertices(True),
+        lambda view: (view.dimensions_, view.to_np_data()),
+    )
+    tile_indexes, tile_vertices, leaf_vertices = grid
+    tile_polygons = leaf_polygons = np.empty((0, 0, dimensions))
+    if tile_indexes.size:
+        # Owned copies, since the views end with free_view_gc():
+        # (tiles, vertices, dimensions), and every leaf as its own polygon
+        tile_polygons = np.array(tile_vertices)
+        leaf_polygons = np.array(leaf_vertices).reshape(
+            -1, leaf_vertices.shape[-2], dimensions
+        )
+
+    def collection(shapes, kwargs):
+        if dimensions == 2:
+            return mpl_collections.PolyCollection(list(shapes), **(kwargs or {}))
+        faces = tile_faces(3, shapes.shape[1]) if len(shapes) else []
+        return mpl_art3d.Poly3DCollection(
+            [shape[face] for shape in shapes for face in faces], **(kwargs or {})
+        )
+
+    return (
+        grid,
+        collection(tile_polygons, tile_kwargs),
+        collection(leaf_polygons, leaf_kwargs),
     )
 
 

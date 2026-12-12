@@ -517,13 +517,16 @@ make_view_from_connection_counts(const ConnectionCounts &cc, GC &gc) {
  *
  * The view points into `grid_vertices`, which must outlive it. The vertices
  * of each tile (and of each leaf of each tile) are consecutive, with all
- * coordinates of a vertex adjacent. The three pointers are null when
- * `num_tiles_ * vertices_per_tile_ * dimensions_` is 0.
+ * coordinates of a vertex adjacent; when `leaves_are_tiles_`, the leaf pointer
+ * shows the tile vertices, whose layout is the same. The three pointers are
+ * null when `num_tiles_ * vertices_per_tile_ * dimensions_` is 0.
  *
  * @param[out] cgrid_vertices view to fill
  * @param grid_vertices vertices to view
  * @throws std::runtime_error if the sizes of the arrays of `grid_vertices` do
- * not match its counts, or there are fewer leaf than tile values.
+ * not match its counts, there are fewer leaf than tile values, or
+ * `leaves_are_tiles_` is set with leaf counts other than one leaf of the
+ * tile's vertices.
  */
 void make_view_from_grid_vertex_map(GridViewStruct &cgrid_vertices,
                                     const GridVertexMap &grid_vertices);

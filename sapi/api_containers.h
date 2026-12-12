@@ -202,11 +202,14 @@ struct ConnectionCountsViewStruct {
  * local rank owns (`CAPI::view_grid_vertices`).
  *
  * Mirrored by `GridViewStruct` in `ll_sapi.py`; see `GridVertexMap`. Each
- * vertex stores its `dimensions_` coordinates consecutively (x, y, then z).
- * Unlike the per-dimension `CoordinatesViewStruct`, the vertices come in
- * groups (the vertices of each tile, the leaves of each tile and the vertices
- * of each leaf), so point by point they read as arrays of shape (tiles,
- * vertices, dimensions) and (tiles, leaves, vertices, dimensions).
+ * vertex stores its `dimensions_` coordinates consecutively (x, y, then z),
+ * so as arrays the vertices have the shapes (tiles, vertices, dimensions) and
+ * (tiles, leaves, vertices, dimensions). Unlike the per-dimension
+ * `CoordinatesViewStruct`, they come in polygons of a fixed vertex count,
+ * which plotting libraries take point by point, and point by point is also
+ * the cheapest export from the tiles (`GridVertexMap` gives the measurement).
+ * On an unsplit grid every tile is its own only leaf, and `leaf_vertices_`
+ * equals `tile_vertices_`.
  * The counts per tile and per leaf are those of the first owned tile and its
  * first leaf and apply to every tile. On a rank without tiles every count is 0
  * and the pointers are null; `dimensions_` is still set.

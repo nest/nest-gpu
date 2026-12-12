@@ -222,6 +222,70 @@ def gather_tiles() -> typing.Dict[int, typing.List[typing.List[float]]]:
     return tiles
 
 
+def faces_volume(tile: typing.List[typing.List[float]]) -> float:
+    """The volume a 3D tile's faces (tile_faces) enclose, by the divergence
+    theorem; the outward face vector areas must also sum to zero"""
+    vertices = np.array(tile)
+    total_area, volume = np.zeros(3), 0.0
+    for face in nestgpu.tile_faces(3, len(tile)):
+        points = vertices[face]
+        area = 0.5 * np.cross(points, np.roll(points, -1, axis=0)).sum(axis=0)
+        total_area += area
+        volume += np.dot(points.mean(axis=0), area) / 3
+    assert np.allclose(total_area, 0.0, atol=1e-9), total_area
+    return volume
+
+
+def check_grid_collections(dims: int) -> None:
+    """get_grid_collections returns the zero-copy views of view_grid_vertices
+    with one polygon per tile and per leaf (2D) or one per face of each (3D),
+    styled as asked; the collections own their vertices, so they outlive
+    free_view_gc"""
+    try:
+        import matplotlib.figure
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+    except ImportError:
+        LOG.warning("no Matplotlib: grid collections not checked")
+        return
+    grid, tiles, leaves = nestgpu.get_grid_collections(
+        {"facecolor": "red"}, {"edgecolor": "black"}
+    )
+    copies = nestgpu.get_grid_vertices()
+    assert as_lists(grid) == as_lists(copies)
+    assert not any(array.flags.writeable for array in grid)
+    if dims == 3:
+        # 3D collections have paths once drawn (off screen)
+        figure = matplotlib.figure.Figure()
+        FigureCanvasAgg(figure)
+        axes = figure.add_subplot(projection="3d")
+        for collection in (tiles, leaves):
+            axes.add_collection3d(collection)
+        figure.canvas.draw()
+    # No collection points into the views, which end with free_view_gc
+    for collection in (tiles, leaves):
+        for path in collection.get_paths():
+            assert not any(np.shares_memory(path.vertices, view) for view in grid[1:])
+    nestgpu.free_view_gc()
+    tile_indexes, tile_vertices, leaf_vertices = copies
+    num_tiles = len(tile_indexes)
+    num_leaves = num_tiles * len(leaf_vertices[0]) if num_tiles else 0
+    faces = lambda vertices: 1 if dims == 2 else vertices // 2 + 2
+    if num_tiles:
+        num_vertices = len(tile_vertices[0])
+        num_leaf_vertices = len(leaf_vertices[0][0])
+        assert len(tiles.get_paths()) == num_tiles * faces(num_vertices)
+        assert len(leaves.get_paths()) == num_leaves * faces(num_leaf_vertices)
+    else:
+        assert not tiles.get_paths() and not leaves.get_paths()
+    if dims == 2:
+        for t, path in enumerate(tiles.get_paths()):
+            points = tile_vertices[t]
+            assert path.vertices[: len(points)].tolist() == points, t
+    if num_tiles:
+        assert tuple(tiles.get_facecolor()[0]) == (1.0, 0.0, 0.0, 1.0)
+        assert tuple(leaves.get_edgecolor()[0]) == (0.0, 0.0, 0.0, 1.0)
+
+
 def check_grid(config: dict, dims: int) -> typing.Dict[int, list]:
     """centered_grid_params and the ownership, splits and angles reach the
     library: each rank sees the tiles it owns, each built tile has the shape's
@@ -255,6 +319,11 @@ def check_grid(config: dict, dims: int) -> typing.Dict[int, list]:
     for index, vertices in tiles.items():
         assert len(vertices) == VERTICES_PER_TILE[tile_type], (index, len(vertices))
         assert math.isclose(tile_measure(vertices, dims), size, rel_tol=1e-9), index
+        if dims == 3:
+            # tile_faces closes the prism with outward faces
+            assert math.isclose(faces_volume(vertices), size, rel_tol=1e-9), index
+        else:
+            assert nestgpu.tile_faces(2, len(vertices)) == [list(range(len(vertices)))]
         # The angles turned every edge off the axes
         for a, b in zip(vertices, vertices[1:] + vertices[:1]):
             edge = np.subtract(b, a)
@@ -267,7 +336,13 @@ def check_grid(config: dict, dims: int) -> typing.Dict[int, list]:
 
     view = nestgpu.view_grid_vertices()
     assert as_lists(view) == as_lists(nestgpu.get_grid_vertices())
+    if tile_indexes and all(count == 1 for count in leaves):
+        # Unsplit: every tile is its own leaf, viewed without a second copy
+        _, tile_view, leaf_view = view
+        assert np.shares_memory(tile_view, leaf_view)
+        assert np.array_equal(leaf_view[:, 0], tile_view)
     nestgpu.free_view_gc()
+    check_grid_collections(dims)
     return tiles
 
 

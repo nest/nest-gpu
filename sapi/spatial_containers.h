@@ -110,10 +110,17 @@ struct CoordinatesVector {
  *
  * `SpatialManager::get_grid_vertices` fills it. Everything but `dimensions_`
  * is zero or empty when the local rank owns no tile. The tiles come in
- * ascending tile index. Each vertex stores its `dimensions_` coordinates
- * consecutively (x, y, then z), unlike the per-dimension layout of
- * `CoordinatesVector`. The counts per tile and per leaf are those of the
- * first owned tile and its first leaf, and apply to every tile.
+ * ascending tile index. The vertices are stored point by point (x, y(, z) of
+ * each vertex in turn), so as arrays they have the shapes (tiles, vertices,
+ * dimensions) and (tiles, leaves, vertices, dimensions). Unlike the
+ * per-dimension `CoordinatesVector`, they come in polygons of a fixed vertex
+ * count, which plotting libraries take point by point (Matplotlib's
+ * `PolyCollection` takes (polygons, vertices, 2)), and the tiles store their
+ * vertices point by point too: each vertex is copied with one vector move. A
+ * per-dimension export was measured to execute up to 50% more instructions
+ * (scalar stores to split the x, y(, z) of each vertex), up to 20% slower on
+ * split grids. The counts per tile and per leaf are those of the first owned
+ * tile and its first leaf; the export checks that every tile has them.
  *
  * @ingroup grids
  */
@@ -153,17 +160,26 @@ struct GridVertexMap {
   /** Tile index of each exported tile, ascending. */
   std::vector<tileidx_t> tile_indexes_;
   /**
-   * Vertices of the tiles: for each tile, its vertices in order
-   * (`num_tiles_ * vertices_per_tile_ * dimensions_` values).
+   * Vertices of the tiles, point by point: coordinate `a` of vertex `v` of
+   * tile `t` at `(t * V + v) * D + a` for tiles of `V` vertices of `D`
+   * coordinates (`num_tiles_ * vertices_per_tile_ * dimensions_` values).
    */
   std::vector<space_t> tile_vertices_;
   /**
-   * Vertices of the leaves: for each tile, each of its leaves in order, and
-   * for each leaf its vertices in order
+   * Vertices of the leaves, point by point: coordinate `a` of vertex `v` of
+   * leaf `l` of tile `t` at `((t * L + l) * W + v) * D + a` for `L` leaves of
+   * `W` vertices per tile
    * (`num_tiles_ * leaves_per_tile_ * vertices_per_leaf_ * dimensions_`
-   * values).
+   * values), or empty when `leaves_are_tiles_`.
    */
   std::vector<space_t> leaf_vertices_;
+  /**
+   * Whether every tile is its own only leaf (an unsplit grid). The leaf
+   * vertices then equal the tile vertices in the same layout, so they are not
+   * copied: `leaf_vertices_` stays empty and the view of the leaves shows
+   * `tile_vertices_`.
+   */
+  bool leaves_are_tiles_ = false;
 };
 
 /**

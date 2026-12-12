@@ -28,6 +28,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iterator>
+#include <stdexcept>
 #include <type_traits>
 
 #include "api_converters.h"
@@ -285,6 +286,39 @@ void grid_vertices_test(GC &gc) {
          gvs->leaf_vertices_ == gvm.leaf_vertices_.data());
 }
 
+// Unsplit grids keep no leaf copy: the leaf view shows the tile vertices, and
+// a map claiming so with other leaf counts or a leaf copy is rejected
+void grid_leaves_are_tiles_test(GC &gc) {
+  GridVertexMap gvm;
+  gvm.dimensions_ = 2;
+  gvm.num_tiles_ = 2;
+  gvm.leaves_per_tile_ = 1;
+  gvm.vertices_per_tile_ = 3;
+  gvm.vertices_per_leaf_ = 3;
+  gvm.tile_indexes_ = {4, 7};
+  gvm.tile_vertices_ = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+  gvm.leaves_are_tiles_ = true;
+
+  const auto gvs = make_view_from_grid_vertex_map(gvm, gc);
+  assert(gvs->leaf_vertices_ == gvm.tile_vertices_.data() &&
+         gvs->tile_vertices_ == gvm.tile_vertices_.data());
+
+  const auto rejected = [&gc](const GridVertexMap &map) {
+    try {
+      make_view_from_grid_vertex_map(map, gc);
+    } catch (const std::runtime_error &) {
+      return true;
+    }
+    return false;
+  };
+  gvm.leaves_per_tile_ = 2;
+  gvm.vertices_per_leaf_ = 3;
+  assert(rejected(gvm));
+  gvm.leaves_per_tile_ = 1;
+  gvm.leaf_vertices_ = gvm.tile_vertices_;
+  assert(rejected(gvm));
+}
+
 void dtns_test(GC &gc) {
   DistributedTiledNodeSequenceMap dtns{{0, {{0, {0, 1}}}},
                                        {1, {{1, {1, 1}}, {2, {3, 2}}}}};
@@ -525,6 +559,7 @@ int main() {
   coordinates_vector_test(gc);
   positions_view_test(gc);
   grid_vertices_test(gc);
+  grid_leaves_are_tiles_test(gc);
   rci_view_test(gc);
   test_parameter_names(gc);
   test_conn_counts(gc);

@@ -112,16 +112,25 @@ void make_view_from_grid_vertex_map(GridViewStruct &cgrid_vertices,
       cgrid_vertices.num_tiles_ * cgrid_vertices.leaves_per_tile_ *
       grid_vertices.vertices_per_leaf_ * cgrid_vertices.dimensions_;
 
+  // Leaves that are the tiles are not stored a second time
+  const auto &leaf_vertices = grid_vertices.leaves_are_tiles_
+                                  ? grid_vertices.tile_vertices_
+                                  : grid_vertices.leaf_vertices_;
   if (total_leaf_size < total_tile_size ||
       grid_vertices.tile_indexes_.size() != cgrid_vertices.num_tiles_ ||
       grid_vertices.tile_vertices_.size() != total_tile_size ||
-      grid_vertices.leaf_vertices_.size() != total_leaf_size)
+      leaf_vertices.size() != total_leaf_size ||
+      (grid_vertices.leaves_are_tiles_ &&
+       (cgrid_vertices.leaves_per_tile_ != 1 ||
+        cgrid_vertices.vertices_per_leaf_ !=
+            cgrid_vertices.vertices_per_tile_ ||
+        !grid_vertices.leaf_vertices_.empty())))
     throw std::runtime_error("Invalid grid vertex map");
 
   if (0 < total_tile_size) {
     cgrid_vertices.tile_indexes_ = grid_vertices.tile_indexes_.data();
     cgrid_vertices.tile_vertices_ = grid_vertices.tile_vertices_.data();
-    cgrid_vertices.leaf_vertices_ = grid_vertices.leaf_vertices_.data();
+    cgrid_vertices.leaf_vertices_ = leaf_vertices.data();
   } else {
     cgrid_vertices.tile_indexes_ = nullptr;
     cgrid_vertices.tile_vertices_ = nullptr;

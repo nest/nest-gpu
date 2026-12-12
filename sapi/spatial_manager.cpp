@@ -1109,9 +1109,12 @@ CoordinatesVector get_nodes(SpatialManagerState &manager,
  *
  * Step of `SpatialManager::get_grid_vertices`, timed as `grid_vertex_time`.
  * The tiles come in ascending tile index, and the counts of vertices per tile
- * and per leaf are those of the first owned tile, which the other tiles share.
- * The output sizes are checked against what was written. With no owned tile
- * only `dimensions_` is set.
+ * and per leaf are those of the first owned tile, which the other tiles share
+ * (one shape per grid); each tile and leaf is checked against them before it
+ * is written. The vertices are copied point by point (see `GridVertexMap` for
+ * why). On an unsplit grid every tile is its own only leaf, and the leaf
+ * vertices are not copied a second time (`leaves_are_tiles_`). With no owned
+ * tile only `dimensions_` is set.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param manager the dimension-independent state of the manager
@@ -1119,9 +1122,10 @@ CoordinatesVector get_nodes(SpatialManagerState &manager,
  * @return the vertices, see `GridVertexMap`
  * @throws std::runtime_error if the grid is not initialized, if a tile has
  * vertices and its leaves none or the reverse ("Error computing vertex
- * vectors during grid vertices export"), or if the export did not fill its
- * arrays ("Error exporting owned tile indexes", "... tile vertices", "...
- * leaf vertices").
+ * vectors during grid vertices export"), if a tile or leaf has other counts
+ * than the first ("Non-uniform tiles in grid vertices export"), or if the
+ * export did not fill its arrays ("Error exporting owned tile indexes", "...
+ * tile vertices", "... leaf vertices").
  *
  * @see GridVertexMap
  * @ingroup manager
@@ -1140,7 +1144,7 @@ GridVertexMap get_grid_vertices(SpatialManagerState &manager,
       *manager.grid_neighborhood_.locally_owned_tiles_;
   if (!locally_owned_tiles.empty()) {
     const auto pos_begin = state.tile_grid_.positions_.cbegin();
-    auto owned_pos = pos_begin + *locally_owned_tiles.cbegin();
+    const auto owned_pos = pos_begin + *locally_owned_tiles.cbegin();
     grid_vertices.num_tiles_ = locally_owned_tiles.size();
     grid_vertices.leaves_per_tile_ = owned_pos->tile_.leaf_tiles_.size();
     grid_vertices.vertices_per_tile_ = owned_pos->tile_.vertices_.size();
@@ -1159,23 +1163,38 @@ GridVertexMap get_grid_vertices(SpatialManagerState &manager,
           "Error computing vertex vectors during grid vertices export");
 
     if (0 < total_tile_size) {
+      // An unsplit tile is its own only leaf, and so is every tile of the grid
+      grid_vertices.leaves_are_tiles_ =
+          owned_pos->tile_.leaf_tiles_.front() == &owned_pos->tile_;
       grid_vertices.tile_indexes_.resize(grid_vertices.num_tiles_);
       grid_vertices.tile_vertices_.resize(total_tile_size);
-      grid_vertices.leaf_vertices_.resize(total_leaf_size);
+      if (!grid_vertices.leaves_are_tiles_)
+        grid_vertices.leaf_vertices_.resize(total_leaf_size);
+
       auto ti_it = grid_vertices.tile_indexes_.begin();
       auto tv_it = grid_vertices.tile_vertices_.begin();
       auto lv_it = grid_vertices.leaf_vertices_.begin();
-
       for (const auto &owned_tile : locally_owned_tiles) {
+        const auto &tile = (pos_begin + owned_tile)->tile_;
+        if (tile.vertices_.size() != grid_vertices.vertices_per_tile_ ||
+            tile.leaf_tiles_.size() != grid_vertices.leaves_per_tile_ ||
+            (tile.leaf_tiles_.front() == &tile) !=
+                grid_vertices.leaves_are_tiles_)
+          throw std::runtime_error("Non-uniform tiles in grid vertices export");
         (*ti_it++) = owned_tile;
-        owned_pos = pos_begin + owned_tile;
 
-        for (const auto &vertex : owned_pos->tile_.vertices_)
+        for (const auto &vertex : tile.vertices_)
           vertex.copy_to_vec(tv_it);
 
-        for (const auto &leaf_ptr : owned_pos->tile_.leaf_tiles_)
+        if (grid_vertices.leaves_are_tiles_)
+          continue;
+        for (const auto &leaf_ptr : tile.leaf_tiles_) {
+          if (leaf_ptr->vertices_.size() != grid_vertices.vertices_per_leaf_)
+            throw std::runtime_error(
+                "Non-uniform tiles in grid vertices export");
           for (const auto &vertex : leaf_ptr->vertices_)
             vertex.copy_to_vec(lv_it);
+        }
       }
 
       if (ti_it != grid_vertices.tile_indexes_.end())
