@@ -339,6 +339,18 @@ preferred over chains of `if`; early returns that skip further computation
 are the exception. Typedefs and `using` aliases stand at the top of the file
 (an alias may follow a structure of the same header that it uses).
 
+**Tests.** Each test in `testsuite/sapi` defines its test functions, helpers
+and globals in an unnamed namespace, and `main` outside it. Internal linkage
+lets GCC report a function that nothing calls (`-Wunused-function`, part of
+`-Wall`), so a test that `main` forgets to call shows up as a compiler warning
+(the build uses `-Wall` without `-Werror` and is otherwise warning-free)
+instead of passing unnoticed; with external linkage GCC stays silent, since
+another unit might call the function. A helper that only `assert`
+expressions call is marked `[[maybe_unused]]`: the build keeps asserts on,
+but a build that defines `NDEBUG` removes those calls and would otherwise
+warn. A test source is built only when it is listed in
+`testsuite/sapi/CMakeLists.txt`.
+
 ## References
 
 The external sources cited in SAPI, by topic. Each one is cited in full

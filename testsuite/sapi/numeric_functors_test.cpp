@@ -34,6 +34,8 @@
 
 using namespace sapi;
 
+namespace {
+
 void test_uf() {
   const auto func = [](const space_t &val) {
     const auto v = std::exp(val * -0.5);
@@ -58,15 +60,17 @@ void test_uf() {
   }
 }
 
-conn_param_t manual_cf_value(const Displacement<Coord2D> &dc,
-                             const DisplacementFunctor &df,
-                             const std::vector<UnaryFunctor> &ufs) {
+[[maybe_unused]] conn_param_t
+manual_cf_value(const Displacement<Coord2D> &dc, const DisplacementFunctor &df,
+                const std::vector<UnaryFunctor> &ufs) {
   auto val = df(dc);
   for (const auto &uf : ufs)
     val = uf(val);
   return std::fmin(std::fmax(val, std::numeric_limits<conn_param_t>::lowest()),
                    std::numeric_limits<conn_param_t>::max());
 };
+
+} // namespace
 
 int main() {
   test_uf();

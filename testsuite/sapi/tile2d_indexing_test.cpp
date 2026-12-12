@@ -36,9 +36,13 @@
 
 using namespace sapi;
 
+namespace {
+
 constexpr const auto *const rectangle_str = "rectangle";
 constexpr const auto *const triangle_str = "triangle";
 constexpr const auto *const hexagon_str = "hexagon";
+
+} // namespace
 
 int main(int argc, char **argv) {
   init_mpi(&argc, &argv);

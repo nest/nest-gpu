@@ -42,8 +42,10 @@
 
 using namespace sapi;
 
-constexpr static int NODES = 5000;
-constexpr static int ITERATIONS = 10;
+namespace {
+
+constexpr int NODES = 5000;
+constexpr int ITERATIONS = 10;
 
 template <bool balanced>
 void node_count_distribution_test(const RandomManager &rman) {
@@ -359,6 +361,8 @@ void tile_rank_sparse_domain_test(const RandomManager &rman,
   node_creation_test(total_nodes_per_rank, std::make_optional(tile_set), tg,
                      gnb, gnc, rman, mode);
 }
+
+} // namespace
 
 int main(int argc, char **argv) {
   init_mpi(&argc, &argv);

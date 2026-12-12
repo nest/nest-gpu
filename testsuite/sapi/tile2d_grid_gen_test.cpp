@@ -42,6 +42,8 @@
 
 using namespace sapi;
 
+namespace {
+
 constexpr const auto *const rectangle_str = "rectangle";
 constexpr const auto *const triangle_str = "triangle";
 constexpr const auto *const hexagon_str = "hexagon";
@@ -261,6 +263,8 @@ void test_grid(TAArray<GFCollection<Coord2D>> &gc_array,
     }
   }
 }
+
+} // namespace
 
 int main() {
   init_omp();

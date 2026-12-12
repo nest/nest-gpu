@@ -47,6 +47,8 @@
 
 using namespace sapi;
 
+namespace {
+
 void repeatable_construction(
     const rng_seed_t seed, const tileidx_t grid_width,
     const tileidx_t grid_height, const nodeidx_t num_nodes,
@@ -230,6 +232,8 @@ void repeatability_test(
        rch_it != rci_allocation_history.end(); ++rch_it)
     assert(*first_rca == *rch_it);
 }
+
+} // namespace
 
 int main(int argc, char **argv) {
   init_mpi(&argc, &argv);

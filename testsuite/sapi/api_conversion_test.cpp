@@ -37,6 +37,8 @@
 
 using namespace sapi;
 
+namespace {
+
 void array_test(GC &gc) {
   std::string str_test = "Null";
   CharArray carr_test;
@@ -508,6 +510,8 @@ void test_conn_counts(GC &gc) {
   assert(cc_view->target_ranks_ == cc.target_ranks_.data());
   assert(cc_view->outgoing_counts_ == cc.outgoing_counts_.data());
 }
+
+} // namespace
 
 int main() {
   GC gc;

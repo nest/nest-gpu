@@ -38,6 +38,8 @@
 
 using namespace sapi;
 
+namespace {
+
 GC gc;
 CAPI capi;
 
@@ -184,6 +186,8 @@ void test_masks(const std::vector<Node> &sources, const std::size_t source_pop,
   }
   assert(connections.size() == expected);
 }
+
+} // namespace
 
 int main(int argc, char **argv) {
   init_mpi(&argc, &argv);

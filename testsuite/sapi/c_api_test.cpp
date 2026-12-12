@@ -38,9 +38,11 @@
 
 using namespace sapi;
 
-static GC gc;
-static CAPI capi;
-static std::vector<nodeidx_t> total_nodes_per_rank;
+namespace {
+
+GC gc;
+CAPI capi;
+std::vector<nodeidx_t> total_nodes_per_rank;
 
 inline void reset_api() {
   capi.reset();
@@ -351,6 +353,8 @@ void stable_connections_test() {
   }
   assert(success);
 }
+
+} // namespace
 
 int main(int argc, char **argv) {
   init_mpi(&argc, &argv);

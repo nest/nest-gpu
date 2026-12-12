@@ -56,6 +56,8 @@
 
 using namespace sapi;
 
+namespace {
+
 GC gc;
 CAPI capi;
 
@@ -349,6 +351,8 @@ void generate_grid(const GridDef &g) {
   capi.generate_tile_grid(*nested_collection_to_nested_array(ownership, gc),
                           gps);
 }
+
+} // namespace
 
 int main(int argc, char **argv) {
   init_mpi(&argc, &argv);

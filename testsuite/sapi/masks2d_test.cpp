@@ -35,6 +35,8 @@
 
 using namespace sapi;
 
+namespace {
+
 void test_square() {
   Tile<Coord2D> square(TILE_SHAPE::RECTANGLE, Coord2D(), {M_SQRT2}, {});
   square.split(1, false);
@@ -200,8 +202,9 @@ void test_triangular_mask() {
   assert(triangular_comparisons == 16);
 }
 
-bool annular_construction_throws(const std::vector<space_t> &params,
-                                 const std::string &message) {
+[[maybe_unused]] bool
+annular_construction_throws(const std::vector<space_t> &params,
+                            const std::string &message) {
   try {
     construct_mask<Coord2D>(MASK_SHAPE::ANNULAR, {0, 0}, params, {});
   } catch (const std::invalid_argument &e) {
@@ -303,6 +306,8 @@ void test_annular_tiles() {
                         {});
   assert(amask.tile_overlap(outside) == OVERLAP_LEVEL::NONE);
 }
+
+} // namespace
 
 int main() {
   test_square();

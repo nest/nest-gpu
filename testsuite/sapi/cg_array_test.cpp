@@ -31,6 +31,8 @@
 
 using namespace sapi;
 
+namespace {
+
 void test_manager() {
   TAArray<ConnectionGenerator> taa;
   {
@@ -82,6 +84,8 @@ void test_manager() {
            item->connection_counts_ == 10 && item->check_parameters());
   }
 }
+
+} // namespace
 
 int main() {
   init_omp();

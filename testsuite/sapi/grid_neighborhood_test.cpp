@@ -45,6 +45,8 @@
 
 using namespace sapi;
 
+namespace {
+
 void bijection_test(
     TAArray<GFCollection<Coord2D>> &gc_array,
     const CreatorRegistry<GridTargetPositionShifts<Coord2D>> &gscr,
@@ -174,6 +176,8 @@ void splitting_test(
     mpi_barrier();
   }
 }
+
+} // namespace
 
 int main(int argc, char **argv) {
   init_mpi(&argc, &argv);

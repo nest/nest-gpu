@@ -48,6 +48,8 @@
 
 using namespace sapi;
 
+namespace {
+
 void test_local_node_processing() {
   auto base = get_mem_usage();
   printf("Peak mem before start: %li\n", base);
@@ -327,6 +329,8 @@ void test_local_node_processing() {
   assert(aggregated_by_driver_source_first ==
          aggregated_by_driver_target_first);
 }
+
+} // namespace
 
 int main(int argc, char **argv) {
   init_mpi(&argc, &argv);

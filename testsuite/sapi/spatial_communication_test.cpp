@@ -47,6 +47,8 @@
 
 using namespace sapi;
 
+namespace {
+
 void test_all_to_all_connections(
     const std::vector<DistributedConnectionInfo> &all_to_all_connections,
     const int local_rank) {
@@ -283,6 +285,8 @@ void test_remote_node_connection() {
 
   printf("RANK %i:\n%s", local_rank, tman.get_times().to_string(1).c_str());
 }
+
+} // namespace
 
 int main(int argc, char **argv) {
   init_mpi(&argc, &argv);

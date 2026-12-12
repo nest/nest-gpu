@@ -37,6 +37,8 @@
 using namespace sapi;
 using namespace geometry_test;
 
+namespace {
+
 struct MaskDef {
   MASK_SHAPE shape;
   std::vector<space_t> params;
@@ -55,7 +57,8 @@ const std::vector<MaskDef> MASKS{
 
 // Outside with a margin: moving 1e-5 of the way to the mask anchor keeps it
 // outside (all mask shapes are convex and contain their anchor)
-bool robustly_outside(const Mask<Coord2D> &mask, const Coord2D &coord) {
+[[maybe_unused]] bool robustly_outside(const Mask<Coord2D> &mask,
+                                       const Coord2D &coord) {
   const P o = from(mask.anchor_);
   const P closer = o + (from(coord) - o) * (1 - 1e-5);
   return !mask.coord_in_mask(coord).first &&
@@ -64,7 +67,8 @@ bool robustly_outside(const Mask<Coord2D> &mask, const Coord2D &coord) {
 
 // The ring is not convex: outside with a margin is outside at the point and at
 // radial perturbations of it around the anchor
-bool robustly_outside_ring(const Mask<Coord2D> &mask, const Coord2D &coord) {
+[[maybe_unused]] bool robustly_outside_ring(const Mask<Coord2D> &mask,
+                                            const Coord2D &coord) {
   const P o = from(mask.anchor_);
   for (const double scale : {1., 1 - 1e-5, 1 + 1e-5})
     if (mask.coord_in_mask(to_coord(o + (from(coord) - o) * scale)).first)
@@ -168,7 +172,7 @@ Tile<Coord2D> rectangle_tile(const double x, const double y, const double w,
                        {});
 }
 
-bool throws_invalid(const std::vector<space_t> &params) {
+[[maybe_unused]] bool throws_invalid(const std::vector<space_t> &params) {
   try {
     construct_mask<Coord2D>(MASK_SHAPE::ANNULAR, {0., 0.}, params, {});
   } catch (const std::invalid_argument &) {
@@ -256,6 +260,8 @@ void test_annulus() {
   assert(!throws_invalid({0., 1.}));
   assert(!throws_invalid({0.5, 1.}));
 }
+
+} // namespace
 
 int main() {
   test_catalog();

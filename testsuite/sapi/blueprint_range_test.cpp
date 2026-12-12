@@ -47,6 +47,8 @@
 using namespace sapi;
 using namespace geometry_test;
 
+namespace {
+
 struct BlueprintDef {
   MASK_SHAPE shape;
   std::vector<space_t> params;
@@ -64,8 +66,9 @@ const std::vector<BlueprintDef> BLUEPRINTS{
     {MASK_SHAPE::ANNULAR, {0., 1.2}}};
 
 // Whether the blueprint holds for some displacement in the polygon region
-bool region_meets_blueprint(const Mask<Coord2D> &blueprint,
-                            const std::vector<P> &displacements) {
+[[maybe_unused]] bool
+region_meets_blueprint(const Mask<Coord2D> &blueprint,
+                       const std::vector<P> &displacements) {
   const Coord2D zero = construct_coord_2D(0., 0.);
   for (const auto &d : sample_region(displacements, 30, 300))
     if (blueprint.coord_in_mask(zero, d + blueprint.anchor_).first)
@@ -292,6 +295,8 @@ void test_annulus() {
                circle.overlap_with_tile_surface(x->c_radius_.origin_, *y));
       }
 }
+
+} // namespace
 
 int main() {
   init_omp();

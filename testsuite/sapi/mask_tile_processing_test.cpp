@@ -50,6 +50,8 @@
 
 using namespace sapi;
 
+namespace {
+
 void test_leaf_tiles_within_range() {
   Tile<Coord2D> t0(TILE_SHAPE::TRIANGLE, Coord2D(), {1}, {0});
   Tile<Coord2D> t1(TILE_SHAPE::TRIANGLE, Coord2D(), {1}, {180});
@@ -493,6 +495,8 @@ void test_rank_aggregation() {
   const auto dto_time = dto_end - dto_start;
   printf("Time all to all distributed overlap: %f\n", dto_time.count() / 1e9);
 }
+
+} // namespace
 
 int main(int argc, char **argv) {
   init_mpi(&argc, &argv);

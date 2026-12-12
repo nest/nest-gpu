@@ -32,6 +32,8 @@
 
 using namespace sapi;
 
+namespace {
+
 void test_num_splits() {
   for (const auto &tile_type :
        {TILE_SHAPE::RECTANGLE, TILE_SHAPE::TRIANGLE, TILE_SHAPE::HEXAGON}) {
@@ -77,6 +79,8 @@ void test_num_splits() {
     }
   }
 }
+
+} // namespace
 
 int main() {
   init_omp();

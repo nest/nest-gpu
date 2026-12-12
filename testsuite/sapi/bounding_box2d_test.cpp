@@ -41,6 +41,8 @@
 
 using namespace sapi;
 
+namespace {
+
 constexpr const auto *const rectangle_str = "rectangle";
 constexpr const auto *const triangle_str = "triangle";
 constexpr const auto *const hexagon_str = "hexagon";
@@ -88,6 +90,8 @@ void test_bb(std::unordered_set<tileidx_t> &pset, const TileGrid<Coord2D> &tg,
     }
   }
 }
+
+} // namespace
 
 int main() {
   init_omp();

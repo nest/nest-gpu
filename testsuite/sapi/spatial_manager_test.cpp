@@ -33,6 +33,8 @@
 
 using namespace sapi;
 
+namespace {
+
 std::size_t generate_nodes(SpatialManager &spam,
                            std::vector<nodeidx_t> &total_nodes_per_rank,
                            const tileidx_t num_procs,
@@ -80,6 +82,8 @@ std::size_t insert_nodes(SpatialManager &spam,
 
   return spam.insert_positions_in_tiles(rns_map);
 }
+
+} // namespace
 
 int main(int argc, char **argv) {
   init_mpi(&argc, &argv);

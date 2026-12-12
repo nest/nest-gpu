@@ -41,6 +41,8 @@
 
 using namespace sapi;
 
+namespace {
+
 void print_dtns(const DistributedTiledNodeSequenceMap &dtns) {
   std::string msg = "";
   for (const auto &[rank, tns] : dtns) {
@@ -115,6 +117,8 @@ void test_insertion() {
   if (const auto tns = dist_tns.find(gnb.local_rank_); tns != dist_tns.end())
     insert_node_positions_in_tiles(local_tiled_coord_map, gnc, tns->second, tg);
 }
+
+} // namespace
 
 int main(int argc, char **argv) {
   init_mpi(&argc, &argv);

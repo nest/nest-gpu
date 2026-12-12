@@ -33,6 +33,8 @@
 using namespace sapi;
 using namespace geometry_test;
 
+namespace {
+
 // The projection is a perimeter point at the exact distance
 void check_projection(const Tile<Coord2D> &tile, const Coord2D &coord) {
   const auto v = polygon(tile);
@@ -108,6 +110,8 @@ void test_regressions() {
   assert(close(triangle.project_point_to_surface(construct_coord_2D(0.3, 0.1)),
                {0.2, 0.2}));
 }
+
+} // namespace
 
 int main() {
   test_catalog();

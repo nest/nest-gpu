@@ -48,6 +48,8 @@
 
 using namespace sapi;
 
+namespace {
+
 void test_slicing() {
   const vp_t local_rank = get_mpi_rank();
   const tileidx_t num_processes =
@@ -230,6 +232,8 @@ void test_slicing() {
     }
   }
 }
+
+} // namespace
 
 int main(int argc, char **argv) {
   init_mpi(&argc, &argv);
