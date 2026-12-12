@@ -497,6 +497,7 @@ void test_conn_counts(GC &gc) {
   auto tr_it = cc.target_ranks_.begin();
   for (vp_t rank = 5; rank < 8; ++rank)
     (*tr_it++) = rank;
+  cc.outgoing_counts_.resize(3, 4);
 
   const auto cc_view = make_view_from_connection_counts(cc, gc);
   assert(cc_view != nullptr);
@@ -519,7 +520,10 @@ int main() {
   rci_test(gc);
   coordinates_vector_test(gc);
   positions_view_test(gc);
+  grid_vertices_test(gc);
+  rci_view_test(gc);
   test_parameter_names(gc);
+  test_conn_counts(gc);
 
   return 0;
 }
