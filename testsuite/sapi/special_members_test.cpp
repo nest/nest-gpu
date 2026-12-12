@@ -131,7 +131,7 @@ static_assert(trivially_copyable<PairT<int, int>>);
 static_assert(trivially_copyable<TripletT<int, int, int>>);
 static_assert(trivially_copyable<ArrayT<int>>);
 static_assert(trivially_copyable<CoordinatesViewStruct>);
-static_assert(trivially_copyable<ConnectionViewStruct>);
+static_assert(trivially_copyable<ConnectionsViewStruct>);
 static_assert(trivially_copyable<ConnectionCountsViewStruct>);
 static_assert(trivially_copyable<GridViewStruct>);
 static_assert(trivially_copyable<GPStruct>);

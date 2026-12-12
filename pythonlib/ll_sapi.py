@@ -9,7 +9,7 @@ and the structures mirror those of api_containers.h. check_abi_layout compares
 both with the library's own layout table, so a change on one side only fails
 with the names of the mismatched types instead of reading wrong bytes.
 
-The view structures (CoordinatesViewStruct, ConnectionViewStruct,
+The view structures (CoordinatesViewStruct, ConnectionsViewStruct,
 ConnectionCountsViewStruct, GridViewStruct) convert in both directions:
 from_tuple (from_positions for CoordinatesViewStruct) copies Python data into
 ctypes arrays, to_tuple copies library data into lists, and to_np_data returns
@@ -318,7 +318,7 @@ class CoordinatesViewStruct(ctypes.Structure):
         )
 
 
-class ConnectionViewStruct(ctypes.Structure):
+class ConnectionsViewStruct(ctypes.Structure):
     """Mirror of the library's connections view: partitions of connections,
     each with equally long source, target, weight and delay arrays
     (partition_sizes_[i] entries). sources_, targets_, weights_ and delays_
@@ -404,7 +404,7 @@ class ConnectionViewStruct(ctypes.Structure):
                 self.weights_,
                 self.delays_,
             ),
-            "ConnectionViewStruct",
+            "ConnectionsViewStruct",
         )
 
     def _partitions(self) -> typing.List[typing.Tuple[int, tuple]]:
@@ -834,12 +834,12 @@ RankTimerDataPairArray = pair_array_template(CharArray, ctypes.c_double)
 ThreadTimerDataPairArray = pair_array_template(CharArray, DoubleArray)
 RecordedTimesArrayPair = pair_template(RankTimerDataPairArray, ThreadTimerDataPairArray)
 
-ConnectionViewPairArray = pair_array_template(
+ConnectionsViewPairArray = pair_array_template(
     vp_t,
-    ConnectionViewStruct,
+    ConnectionsViewStruct,
 )
-RemoteConnectionViewPair = pair_template(
-    ConnectionViewPairArray, ConnectionViewPairArray
+RemoteConnectionsViewPair = pair_template(
+    ConnectionsViewPairArray, ConnectionsViewPairArray
 )
 
 ParameterNamesPairArray = pair_array_template(CharArray, NestedCharArray)
@@ -1257,7 +1257,7 @@ _ABI_MIRRORS = {
     "uint8_t": ctypes.c_uint8,
     "int": ctypes.c_int,
     "CoordinatesViewStruct": CoordinatesViewStruct,
-    "ConnectionViewStruct": ConnectionViewStruct,
+    "ConnectionsViewStruct": ConnectionsViewStruct,
     "ConnectionCountsViewStruct": ConnectionCountsViewStruct,
     "GridViewStruct": GridViewStruct,
     "OptionalIndex": OptionalIndex,
@@ -1275,8 +1275,8 @@ _ABI_MIRRORS = {
     "RankTimerDataPairArray": RankTimerDataPairArray,
     "ThreadTimerDataPairArray": ThreadTimerDataPairArray,
     "RecordedTimesArrayPair": RecordedTimesArrayPair,
-    "ConnectionViewPairArray": ConnectionViewPairArray,
-    "RemoteConnectionViewPair": RemoteConnectionViewPair,
+    "ConnectionsViewPairArray": ConnectionsViewPairArray,
+    "RemoteConnectionsViewPair": RemoteConnectionsViewPair,
     "ParameterNamesPairArray": ParameterNamesPairArray,
     "AbiLayoutPairArray": AbiLayoutPairArray,
     "GPStruct": GPStruct,
@@ -1422,7 +1422,7 @@ def parameter_name_pair_array_to_dict(
     return res
 
 
-def dict_to_connection_view_pair_array(
+def dict_to_connections_view_pair_array(
     d: typing.Mapping[
         int,
         typing.Sequence[
@@ -1435,10 +1435,10 @@ def dict_to_connection_view_pair_array(
         ],
     ],
 ) -> ctypes.Structure:  # ConnectionInfoPairArray
-    """A ConnectionViewPairArray from {rank: partitions}, each partitions a
+    """A ConnectionsViewPairArray from {rank: partitions}, each partitions a
     sequence of (sources, targets, weights, delays) as in
-    ConnectionViewStruct.from_tuple"""
-    cvpa = ConnectionViewPairArray()
+    ConnectionsViewStruct.from_tuple"""
+    cvpa = ConnectionsViewPairArray()
     cvpa.resize(len(d))
     for r, (rank, conn_collection) in enumerate(d.items()):
         rank_conn_parr = cvpa.array_[r]
@@ -1448,8 +1448,8 @@ def dict_to_connection_view_pair_array(
     return cvpa
 
 
-def connection_view_pair_array_to_dict(
-    cvpa: ctypes.Structure,  # ConnectionViewPairArray
+def connections_view_pair_array_to_dict(
+    cvpa: ctypes.Structure,  # ConnectionsViewPairArray
 ) -> typing.Dict[
     int,
     typing.List[
@@ -1462,7 +1462,7 @@ def connection_view_pair_array_to_dict(
     ],
 ]:
     """{rank: partitions} as lists, each partitions as returned by
-    ConnectionViewStruct.to_tuple"""
+    ConnectionsViewStruct.to_tuple"""
     res = dict()
     if 0 < cvpa.size_:
         check_ptr(cvpa.array_)
@@ -1479,10 +1479,10 @@ def connection_view_pair_array_to_dict(
     return res
 
 
-def connection_view_pair_array_to_np_dict(
+def connections_view_pair_array_to_np_dict(
     cvpa: ctypes.Structure,  # ConnectionInfoPairArray
 ) -> typing.Dict[int, typing.List[tuple]]:
-    """{rank: partitions} as returned by ConnectionViewStruct.to_np_data:
+    """{rank: partitions} as returned by ConnectionsViewStruct.to_np_data:
     read-only NumPy views over the library's memory, valid as long as the
     library keeps it"""
     res = dict()

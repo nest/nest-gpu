@@ -1885,11 +1885,11 @@ update_node_counts_per_rank(const sapi::NodeCountVector &nodes_per_rank,
   return rns_map;
 }
 
-sapi::PairT<bool, sapi::SpatialNodeSequence> generate_nodes_in_grid(
+sapi::NodeGenerationResult generate_nodes_in_grid(
     const sapi::CharArray &model_name, sapi::largenodeidx_t num_nodes,
     const sapi::TileIdxArray &target_tiles, int num_ports,
     uint8_t grid_distribution_mode, uint8_t tile_distribution_mode) {
-  sapi::PairT<bool, sapi::SpatialNodeSequence> pair;
+  sapi::NodeGenerationResult pair;
   BEGIN_ERR_PROP {
     // Checked before the first step, so no node is created for a call the
     // second step would reject
@@ -1929,12 +1929,11 @@ sapi::PairT<bool, sapi::SpatialNodeSequence> generate_nodes_in_grid(
   return pair;
 }
 
-sapi::TripletT<bool, sapi::SpatialNodeSequence, sapi::CoordinatesViewStruct *>
+sapi::NodeInsertionResult
 insert_positions_in_grid(const sapi::CharArray &model_name,
                          const sapi::CoordinatesViewStruct &positions,
                          int num_ports) {
-  sapi::TripletT<bool, sapi::SpatialNodeSequence, sapi::CoordinatesViewStruct *>
-      triplet;
+  sapi::NodeInsertionResult triplet;
   BEGIN_ERR_PROP {
     const auto [nodes_per_rank, leftovers] =
         capi.insert_positions_in_grid(positions);
@@ -2054,8 +2053,8 @@ view_node_positions(sapi::OptionalIndex index,
   return nullptr;
 }
 
-sapi::RemoteConnectionViewPair *view_spatial_connections(std::size_t index,
-                                                         bool as_view) {
+sapi::RemoteConnectionsViewPair *view_spatial_connections(std::size_t index,
+                                                          bool as_view) {
   BEGIN_ERR_PROP { return capi.view_spatial_connections(index, as_view); }
   END_ERR_PROP
   return nullptr;

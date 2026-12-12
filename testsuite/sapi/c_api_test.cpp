@@ -260,7 +260,7 @@ void stable_positions_test() {
   }
 }
 
-std::pair<std::size_t, RemoteConnectionViewPair *>
+std::pair<std::size_t, RemoteConnectionsViewPair *>
 generate_connections(const std::size_t dtns_idx,
                      const bool allow_self_connections,
                      const bool partition_by_source) {

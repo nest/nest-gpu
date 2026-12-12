@@ -38,7 +38,7 @@
  * input structures `GPStruct`, `MPStruct` and `CPStruct` hold the arrays that
  * Python filled, and the converters of `api_converters.h` turn them into the
  * manager's parameter structures. The view structures
- * (`CoordinatesViewStruct`, `ConnectionViewStruct`,
+ * (`CoordinatesViewStruct`, `ConnectionsViewStruct`,
  * `ConnectionCountsViewStruct`, `GridViewStruct`) hold pointers into data they
  * do not own (see the group
  * `capi` for how long it is valid). Where a structure has a count of values
@@ -150,7 +150,7 @@ struct CoordinatesViewStruct {
  * @brief Read-only view of the connections that the local rank holds with one
  * partner rank, in partitions.
  *
- * Mirrored by `ConnectionViewStruct` in `ll_sapi.py`. Partition `i` holds
+ * Mirrored by `ConnectionsViewStruct` in `ll_sapi.py`. Partition `i` holds
  * `partition_sizes_[i]` connections as four parallel arrays: connection `j`
  * is the quadruple `sources_[i][j]`, `targets_[i][j]`, `weights_[i][j]` and
  * `delays_[i][j]` (see `ConnectionVectors`). The four arrays of each
@@ -158,7 +158,7 @@ struct CoordinatesViewStruct {
  * to them belong to the collector. A view without partitions has
  * `num_partitions_` 0 and null pointers.
  */
-struct ConnectionViewStruct {
+struct ConnectionsViewStruct {
   /** Number of partitions. */
   std::size_t num_partitions_ = 0;
   /** Number of connections of each partition. */
@@ -302,15 +302,15 @@ typedef PairT<RankTimerDataPairArray, ThreadTimerDataPairArray>
     RecordedTimesArrayPair;
 
 /** @brief Connection views by partner rank. */
-typedef PairArrayT<vp_t, ConnectionViewStruct> ConnectionViewPairArray;
+typedef PairArrayT<vp_t, ConnectionsViewStruct> ConnectionsViewPairArray;
 /**
  * @brief The connections of a connection call: the incoming ones (`first_`)
  * and the outgoing ones (`second_`) by partner rank.
  *
  * View of a `DistributedConnectionInfo`, see its two maps.
  */
-typedef PairT<ConnectionViewPairArray, ConnectionViewPairArray>
-    RemoteConnectionViewPair;
+typedef PairT<ConnectionsViewPairArray, ConnectionsViewPairArray>
+    RemoteConnectionsViewPair;
 
 /**
  * @brief The names that each registry accepts: the registry key and the list

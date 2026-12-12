@@ -138,7 +138,7 @@ _nestgpu.view_node_positions.restype = ctypes.POINTER(ll_sapi.CoordinatesViewStr
 
 _nestgpu.view_spatial_connections.argtypes = (ctypes.c_size_t, ctypes.c_bool)
 _nestgpu.view_spatial_connections.restype = ctypes.POINTER(
-    ll_sapi.RemoteConnectionViewPair
+    ll_sapi.RemoteConnectionsViewPair
 )
 
 _nestgpu.view_connection_counts.argtypes = (ctypes.c_size_t, ctypes.c_bool)
@@ -796,8 +796,8 @@ def get_spatial_connections(
     return _read_result(
         _nestgpu.view_spatial_connections(ctypes.c_size_t(conn_index), False),
         lambda pair: (
-            ll_sapi.connection_view_pair_array_to_dict(pair.first_),
-            ll_sapi.connection_view_pair_array_to_dict(pair.second_),
+            ll_sapi.connections_view_pair_array_to_dict(pair.first_),
+            ll_sapi.connections_view_pair_array_to_dict(pair.second_),
         ),
     )
 
@@ -820,8 +820,8 @@ def view_spatial_connections(
     return _read_view(
         _nestgpu.view_spatial_connections(ctypes.c_size_t(conn_index), True),
         lambda pair: (
-            ll_sapi.connection_view_pair_array_to_np_dict(pair.first_),
-            ll_sapi.connection_view_pair_array_to_np_dict(pair.second_),
+            ll_sapi.connections_view_pair_array_to_np_dict(pair.first_),
+            ll_sapi.connections_view_pair_array_to_np_dict(pair.second_),
         ),
     )
 

@@ -453,7 +453,7 @@ make_view_from_coordinates_vector(const CoordinatesVector &cv, GC &gc) {
  * @throws std::runtime_error if a partition holds no connection.
  */
 void make_view_from_conn_info_map(
-    ConnectionViewPairArray &cvpa,
+    ConnectionsViewPairArray &cvpa,
     const std::unordered_map<vp_t, RankConnectionInfo> &ci_map, GC &gc);
 
 /**
@@ -469,10 +469,10 @@ void make_view_from_conn_info_map(
  * arrays stay valid until `CAPI::clear_spatial_connections` or a reset
  * @throws std::runtime_error as `make_view_from_conn_info_map`.
  */
-inline RemoteConnectionViewPair *
+inline RemoteConnectionsViewPair *
 make_view_from_distributed_connection_info(const DistributedConnectionInfo &dci,
                                            GC &gc) {
-  const auto rcvp = gc.make_collected<RemoteConnectionViewPair>();
+  const auto rcvp = gc.make_collected<RemoteConnectionsViewPair>();
   make_view_from_conn_info_map(rcvp->first_, dci.incoming_connections_, gc);
   make_view_from_conn_info_map(rcvp->second_, dci.outgoing_connections_, gc);
   return rcvp;

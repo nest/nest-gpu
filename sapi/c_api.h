@@ -584,8 +584,8 @@ struct CAPI {
    * connection
    * @throws std::out_of_range for an unknown index
    */
-  RemoteConnectionViewPair *view_spatial_connections(const std::size_t index,
-                                                     const bool as_view = true);
+  RemoteConnectionsViewPair *
+  view_spatial_connections(const std::size_t index, const bool as_view = true);
 
   /**
    * @brief View of the number of connections of a connection call with each

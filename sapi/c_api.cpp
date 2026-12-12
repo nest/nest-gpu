@@ -332,7 +332,7 @@ CAPI::view_node_positions(const OptionalIndex &index,
   return view;
 }
 
-RemoteConnectionViewPair *
+RemoteConnectionsViewPair *
 CAPI::view_spatial_connections(const std::size_t index, const bool as_view) {
   return make_view_from_distributed_connection_info(
       _manager().get_connection_map(index), as_view ? view_gc_ : gc_);

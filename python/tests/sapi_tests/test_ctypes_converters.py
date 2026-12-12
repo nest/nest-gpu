@@ -226,15 +226,15 @@ def test_rcis():
         [x + 3, x + 7],
     )
     partition_dict = {r: [gen_partition(i) for i in range(r + 1)] for r in range(10)}
-    test_dict = ll_sapi.connection_view_pair_array_to_dict(
-        ll_sapi.dict_to_connection_view_pair_array(partition_dict)
+    test_dict = ll_sapi.connections_view_pair_array_to_dict(
+        ll_sapi.dict_to_connections_view_pair_array(partition_dict)
     )
 
     assert partition_dict == test_dict
 
 
-def test_connection_view():
-    rank_view = ll_sapi.ConnectionViewPairArray()
+def test_connections_view():
+    rank_view = ll_sapi.ConnectionsViewPairArray()
     rank_view.resize(1)
     rank_view.array_[0].first_ = 10
 
@@ -256,7 +256,7 @@ def test_connection_view():
     view.weights_[1] = (ll_sapi.conn_param_t * 3)(14, 15, 16)
     view.delays_[1] = (ll_sapi.conn_param_t * 3)(17, 18, 19)
 
-    dict_view = ll_sapi.connection_view_pair_array_to_dict(rank_view)
+    dict_view = ll_sapi.connections_view_pair_array_to_dict(rank_view)
     assert len(dict_view) == 1 and 10 in dict_view
     np_view = dict_view[10]
     assert len(np_view) == 2 and len(np_view[0]) == 4 and len(np_view[1]) == 4
@@ -527,8 +527,8 @@ def test_empty_views():
         assert ranks.shape == rank_counts.shape == (0,)
         assert ranks.dtype == ll_sapi.NP.dtype(ll_sapi.vp_t)
 
-    rank_view = ll_sapi.ConnectionViewPairArray()
-    assert ll_sapi.connection_view_pair_array_to_dict(rank_view) == {}
+    rank_view = ll_sapi.ConnectionsViewPairArray()
+    assert ll_sapi.connections_view_pair_array_to_dict(rank_view) == {}
 
 
 def test_views_read_only():

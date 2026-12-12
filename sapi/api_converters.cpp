@@ -139,7 +139,7 @@ void make_view_from_grid_vertex_map(GridViewStruct &cgrid_vertices,
 }
 
 void make_view_from_conn_info_map(
-    ConnectionViewPairArray &cvpa,
+    ConnectionsViewPairArray &cvpa,
     const std::unordered_map<vp_t, RankConnectionInfo> &ci_map, GC &gc) {
   cvpa.resize(ci_map.size(), gc);
 
@@ -331,7 +331,7 @@ void describe_layout(AbiLayoutEntries &entries, const std::string &path,
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                      std::type_identity<CoordinatesViewStruct>);
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
-                     std::type_identity<ConnectionViewStruct>);
+                     std::type_identity<ConnectionsViewStruct>);
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                      std::type_identity<ConnectionCountsViewStruct>);
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
@@ -504,7 +504,7 @@ void describe_layout(AbiLayoutEntries &entries, const std::string &path,
 }
 
 /**
- * @brief Adds the entries of `ConnectionViewStruct` and its fields.
+ * @brief Adds the entries of `ConnectionsViewStruct` and its fields.
  *
  * Overload of `describe_layout`.
  *
@@ -512,14 +512,14 @@ void describe_layout(AbiLayoutEntries &entries, const std::string &path,
  * @param path path of the structure
  */
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
-                     std::type_identity<ConnectionViewStruct>) {
-  describe_structure<ConnectionViewStruct>(
-      entries, path, SAPI_ABI_FIELD(ConnectionViewStruct, num_partitions_),
-      SAPI_ABI_FIELD(ConnectionViewStruct, partition_sizes_),
-      SAPI_ABI_FIELD(ConnectionViewStruct, sources_),
-      SAPI_ABI_FIELD(ConnectionViewStruct, targets_),
-      SAPI_ABI_FIELD(ConnectionViewStruct, weights_),
-      SAPI_ABI_FIELD(ConnectionViewStruct, delays_));
+                     std::type_identity<ConnectionsViewStruct>) {
+  describe_structure<ConnectionsViewStruct>(
+      entries, path, SAPI_ABI_FIELD(ConnectionsViewStruct, num_partitions_),
+      SAPI_ABI_FIELD(ConnectionsViewStruct, partition_sizes_),
+      SAPI_ABI_FIELD(ConnectionsViewStruct, sources_),
+      SAPI_ABI_FIELD(ConnectionsViewStruct, targets_),
+      SAPI_ABI_FIELD(ConnectionsViewStruct, weights_),
+      SAPI_ABI_FIELD(ConnectionsViewStruct, delays_));
 }
 
 /**
@@ -678,7 +678,7 @@ AbiLayoutPairArray *generate_abi_layout_pair_array(GC &gc) {
 
   // Every structure passed by value or pointer
   add_layout<CoordinatesViewStruct>(entries, "CoordinatesViewStruct");
-  add_layout<ConnectionViewStruct>(entries, "ConnectionViewStruct");
+  add_layout<ConnectionsViewStruct>(entries, "ConnectionsViewStruct");
   add_layout<ConnectionCountsViewStruct>(entries, "ConnectionCountsViewStruct");
   add_layout<GridViewStruct>(entries, "GridViewStruct");
   add_layout<OptionalIndex>(entries, "OptionalIndex");
@@ -696,8 +696,8 @@ AbiLayoutPairArray *generate_abi_layout_pair_array(GC &gc) {
   add_layout<RankTimerDataPairArray>(entries, "RankTimerDataPairArray");
   add_layout<ThreadTimerDataPairArray>(entries, "ThreadTimerDataPairArray");
   add_layout<RecordedTimesArrayPair>(entries, "RecordedTimesArrayPair");
-  add_layout<ConnectionViewPairArray>(entries, "ConnectionViewPairArray");
-  add_layout<RemoteConnectionViewPair>(entries, "RemoteConnectionViewPair");
+  add_layout<ConnectionsViewPairArray>(entries, "ConnectionsViewPairArray");
+  add_layout<RemoteConnectionsViewPair>(entries, "RemoteConnectionsViewPair");
   add_layout<ParameterNamesPairArray>(entries, "ParameterNamesPairArray");
   add_layout<AbiLayoutPairArray>(entries, "AbiLayoutPairArray");
   add_layout<GPStruct>(entries, "GPStruct");
