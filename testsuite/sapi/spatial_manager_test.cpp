@@ -63,7 +63,7 @@ std::size_t insert_nodes(SpatialManager &spam,
   const auto [node_counts_per_rank, leftovers] =
       spam.insert_positions_in_grid(2, anycoord_vec);
 
-  assert(!leftovers.empty());
+  assert(!leftovers.coordinates_.empty());
 
   RankNodeSequenceMap rns_map;
   for (tileidx_t rank = 0; rank < num_procs; ++rank) {
@@ -163,8 +163,9 @@ int main(int argc, char **argv) {
   spam.get_grid_vertices();
   spam.get_nodes({}, MaskParameters());
 
-  std::vector<space_t> positions{-0.7, 0.7,  0.7,  -0.7, 0.7,
-                                 0.7,  -0.7, -0.7, 1,    1};
+  // Per dimension: the x of the five points, then their y
+  std::vector<space_t> positions{-0.7, 0.7,  0.7, -0.7, 1,
+                                 0.7,  -0.7, 0.7, -0.7, 1};
   insert_nodes(spam, total_nodes_per_rank, num_procs, positions);
 
   for (const auto &rci_index : rci_vec) {

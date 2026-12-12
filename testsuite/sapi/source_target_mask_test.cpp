@@ -86,7 +86,7 @@ std::size_t setup_population(const largenodeidx_t count, const uint8_t mode,
 // Local nodes of a population (coordinates are planar: all x, then all y)
 std::vector<Node> local_nodes(const std::size_t population) {
   const auto *view = capi.view_node_positions({true, population}, {});
-  const auto n = view->node_count_;
+  const auto n = view->count_;
   std::vector<Node> nodes;
   for (std::size_t i = 0; i < n; ++i)
     nodes.push_back(

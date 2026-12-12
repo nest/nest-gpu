@@ -37,9 +37,10 @@
  * Arrays are `ArrayT` (a size and a pointer) whose memory a `GC` owns; the
  * input structures `GPStruct`, `MPStruct` and `CPStruct` hold the arrays that
  * Python filled, and the converters of `api_converters.h` turn them into the
- * manager's parameter structures. The view structures (`NodesViewStruct`,
- * `PositionViewStruct`, `ConnectionViewStruct`, `ConnectionCountsViewStruct`,
- * `GridViewStruct`) hold pointers into data they do not own (see the group
+ * manager's parameter structures. The view structures
+ * (`CoordinatesViewStruct`, `ConnectionViewStruct`,
+ * `ConnectionCountsViewStruct`, `GridViewStruct`) hold pointers into data they
+ * do not own (see the group
  * `capi` for how long it is valid). Where a structure has a count of values
  * and a pointer, a count of 0 goes with a null pointer.
  *
@@ -119,42 +120,29 @@ template <typename K, typename V> using PairArrayT = ArrayT<PairT<K, V>>;
 
 extern "C" {
 /**
- * @brief Read-only view of the indexes and positions of nodes
- * (`CAPI::view_node_positions`).
+ * @brief Read-only view of positions, with or without node indexes: the
+ * positions given to `CAPI::insert_positions_in_grid`, the leftovers it
+ * returns, and the nodes of `CAPI::view_node_positions`.
  *
- * Mirrored by `NodesViewStruct` in `ll_sapi.py`. A view without nodes has
- * `node_count_` and `dimensions_` 0 and null pointers. The coordinates are
+ * Mirrored by `CoordinatesViewStruct` in `ll_sapi.py`. The coordinates are
  * stored per dimension (every x, then every y, then every z), so the
- * coordinate of axis `a` of node `i` is `coordinates_[i + a * node_count_]`.
+ * coordinate of axis `a` of point `i` is `coordinates_[i + a * count_]` and,
+ * as an array, the view has the shape (dimensions, points): NumPy reads each
+ * axis as a contiguous row, and the transposed (points, dimensions) view needs
+ * no copy either. The library reads and writes it one axis at a time, which
+ * costs no more than one point at a time (its insertion copies the positions
+ * anyway, and its export gathers them from the leaves). `indexes_` is set only
+ * for nodes and is ignored on input. A view without points has `count_` 0 and
+ * null pointers; the library sets `dimensions_` also then.
  */
-struct NodesViewStruct {
-  /** Coordinates per position, 2 or 3; 0 without nodes. */
+struct CoordinatesViewStruct {
+  /** Coordinates per point, 2 or 3 (0 only in an empty default view). */
   dim_t dimensions_ = 0;
-  /** Number of nodes. */
-  std::size_t node_count_ = 0;
-  /** Node index of each node. */
+  /** Number of points (not values). */
+  std::size_t count_ = 0;
+  /** Node index of each point, or null for positions without nodes. */
   const nodeidx_t *indexes_ = nullptr;
-  /** The positions, `dimensions_ * node_count_` values, per dimension. */
-  const space_t *coordinates_ = nullptr;
-};
-
-/**
- * @brief Read-only view of a list of positions: the positions given to
- * `CAPI::insert_positions_in_grid` and the ones it returns because they lie
- * outside the grid.
- *
- * Mirrored by `PositionViewStruct` in `ll_sapi.py`. The points are stored one
- * after the other (x, y(, z) of the first point, then of the second, ...), so
- * as an array it has the shape (positions, dimensions). An empty view has
- * `coord_count_` 0 and a null pointer; `dimensions_` is still set by the
- * library.
- */
-struct PositionViewStruct {
-  /** Coordinates per point, 2 or 3. */
-  dim_t dimensions_ = 0;
-  /** Number of values (not points). */
-  std::size_t coord_count_ = 0;
-  /** The coordinates, point by point, `coord_count_` values. */
+  /** The coordinates, `dimensions_ * count_` values, per dimension. */
   const space_t *coordinates_ = nullptr;
 };
 
@@ -215,6 +203,10 @@ struct ConnectionCountsViewStruct {
  *
  * Mirrored by `GridViewStruct` in `ll_sapi.py`; see `GridVertexMap`. Each
  * vertex stores its `dimensions_` coordinates consecutively (x, y, then z).
+ * Unlike the per-dimension `CoordinatesViewStruct`, the vertices come in
+ * groups (the vertices of each tile, the leaves of each tile and the vertices
+ * of each leaf), so point by point they read as arrays of shape (tiles,
+ * vertices, dimensions) and (tiles, leaves, vertices, dimensions).
  * The counts per tile and per leaf are those of the first owned tile and its
  * first leaf and apply to every tile. On a rank without tiles every count is 0
  * and the pointers are null; `dimensions_` is still set.
@@ -342,9 +334,9 @@ typedef PairT<bool, SpatialNodeSequence> NodeGenerationResult;
  *
  * `first_` false means the call failed (also when no position was placed) and
  * `third_` is then null; `second_` is unspecified. The leftover positions are
- * a view in the collector, point by point.
+ * a view in the collector, per dimension and without node indexes.
  */
-typedef TripletT<bool, SpatialNodeSequence, PositionViewStruct *>
+typedef TripletT<bool, SpatialNodeSequence, CoordinatesViewStruct *>
     NodeInsertionResult;
 
 /**

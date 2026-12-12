@@ -79,13 +79,13 @@ inline combined_idx_t get_global_index(const nodeidx_t local_index,
 }
 
 std::size_t insert_nodes(const std::vector<space_t> &anycoord_vec) {
-  PositionViewStruct pos;
+  CoordinatesViewStruct pos;
   pos.dimensions_ = 2;
-  pos.coord_count_ = anycoord_vec.size();
+  pos.count_ = anycoord_vec.size() / 2;
   pos.coordinates_ = anycoord_vec.data();
   const auto [node_counts_per_rank, leftovers] =
       capi.insert_positions_in_grid(pos);
-  assert(leftovers->coord_count_ == 0);
+  assert(leftovers->count_ == 0);
 
   RankNodeSequenceMap rns_map;
   for (tileidx_t rank = 0; rank < capi.get_num_processes(); ++rank) {
@@ -124,16 +124,16 @@ std::size_t generate_nodes(const nodeidx_t num_nodes) {
   return capi.generate_nodes_in_tiles(rns_map, 2);
 }
 
-void communicate_all_nodes(const NodesViewStruct &nodes,
+void communicate_all_nodes(const CoordinatesViewStruct &nodes,
                            const std::size_t total_size) {
-  assert(0 < nodes.node_count_);
+  assert(0 < nodes.count_);
 
   std::unordered_set<uint64_t> indexes;
-  for (std::size_t index = 0; index < nodes.node_count_; ++index)
+  for (std::size_t index = 0; index < nodes.count_; ++index)
     indexes.insert(get_global_index(nodes.indexes_[index]));
 
   if (1 < capi.get_num_processes()) {
-    assert(nodes.node_count_ < total_size);
+    assert(nodes.count_ < total_size);
 #ifdef HAVE_MPI
 
     std::vector<MPI_Request> requests(capi.get_num_processes() - 1);
@@ -141,7 +141,7 @@ void communicate_all_nodes(const NodesViewStruct &nodes,
     for (vp_t rank = 0; rank < capi.get_num_processes(); ++rank) {
       if (rank == capi.get_rank())
         continue;
-      MPI_Isend(nodes.indexes_, nodes.node_count_, MPI_INT32_T, rank, 0,
+      MPI_Isend(nodes.indexes_, nodes.count_, MPI_INT32_T, rank, 0,
                 MPI_COMM_WORLD, &(*req_it++));
     }
 
@@ -221,17 +221,18 @@ generate_fixed_positions(const nodeidx_t num_positions) {
   for (space_t s = -num_positions; s <= num_positions; ++s)
     *s_it++ = s / num_positions;
 
-  const std::size_t total_size = stride.size() * stride.size() * 2;
-  std::vector<space_t> anycoord_vec(total_size);
+  // Per dimension: every x, then every y
+  const std::size_t num_points = stride.size() * stride.size();
+  std::vector<space_t> anycoord_vec(2 * num_points);
 
   std::size_t index = 0;
   for (const auto &x : stride) {
     for (const auto &y : stride) {
-      anycoord_vec[index++] = x;
-      anycoord_vec[index++] = y;
+      anycoord_vec[index] = x;
+      anycoord_vec[num_points + index++] = y;
     }
   }
-  assert(index == total_size);
+  assert(index == num_points);
 
   return std::make_pair(insert_nodes(anycoord_vec), anycoord_vec.size() / 2);
 }

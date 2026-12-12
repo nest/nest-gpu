@@ -8,6 +8,8 @@ The wrappers call the library loaded by nestgpu_api (its _nestgpu object) and
 use its node, status and synapse functions. The package exports every public
 name, so they are reachable as nestgpu.<name>.
 
+Authors: JoseJVS.
+
 """
 
 import ctypes
@@ -112,7 +114,7 @@ _nestgpu.generate_nodes_in_grid.restype = ll_sapi.NodeGenerationResult
 
 _nestgpu.insert_positions_in_grid.argtypes = (
     ctypes.POINTER(ll_sapi.CharArray),
-    ctypes.POINTER(ll_sapi.PositionViewStruct),
+    ctypes.POINTER(ll_sapi.CoordinatesViewStruct),
     ctypes.c_int,
 )
 _nestgpu.insert_positions_in_grid.restype = ll_sapi.NodeInsertionResult
@@ -130,7 +132,7 @@ _nestgpu.view_node_positions.argtypes = (
     ctypes.POINTER(ll_sapi.MPStruct),
     ctypes.c_bool,
 )
-_nestgpu.view_node_positions.restype = ctypes.POINTER(ll_sapi.NodesViewStruct)
+_nestgpu.view_node_positions.restype = ctypes.POINTER(ll_sapi.CoordinatesViewStruct)
 
 _nestgpu.view_spatial_connections.argtypes = (ctypes.c_size_t, ctypes.c_bool)
 _nestgpu.view_spatial_connections.restype = ctypes.POINTER(
@@ -574,19 +576,36 @@ def generate_nodes_in_grid(
 @_spatial_call
 def insert_positions_in_grid(
     model_name: str,
-    positions: typing.Sequence[typing.Sequence[float]],
+    positions: typing.Any,
     num_ports: int = 1,
     status_dict: dict | None = None,
+    point_major: bool | None = None,
 ) -> typing.Tuple[ll_sapi.SpatialNodeSeq, typing.List[typing.List[float]]]:
     """Create one node of model_name per position and place it in the tile
     grid. Collective: every rank passes the same positions, since each rank
     decides from them which nodes it holds.
 
-    positions are point-major, [[x, y(, z)], ...] with as many coordinates as
-    the grid has dimensions. status_dict is applied to the local rank's nodes
-    after they are created. Returns the population handle and the leftover
-    positions, in the same layout, that fall outside the grid and got no node;
-    the population has len(positions) - len(leftovers) nodes. Raises
+    positions has as many coordinates per point as the grid has dimensions,
+    given per dimension ([xs, ys(, zs)] or a NumPy array of shape
+    (dimensions, points), the layout of get_node_positions) or, with
+    point_major=True, point by point ([[x, y(, z)], ...] or shape (points,
+    dimensions)). A C-contiguous float64 array of shape
+    (dimensions, points) reaches the library without a copy (the library
+    reads it during the call, so it must not change meanwhile); other input
+    is copied once.
+
+    Without point_major, positions are read per dimension, and an input with
+    as many points as dimensions (2 points in 2D, 3 in 3D) raises ValueError:
+    [[x1, y1], [x2, y2]] reads as two points either way, so it needs
+    point_major=True (point by point) or point_major=False (per dimension).
+    An input that fits only point by point raises ValueError too.
+
+    status_dict is applied to the local rank's nodes after they are created.
+    Returns the population handle and the leftover positions that got no
+    node, as lists in the layout of the input; the population has as many
+    nodes as positions minus leftovers. The leftovers are the same on every
+    rank: a position is left over when it lies in no tile or in a tile that
+    no rank owns, which every rank decides from the whole grid. Raises
     ValueError for an empty position collection, invalid arguments, library
     errors, and when no position could be inserted."""
     if positions is None or len(positions) < 1:
@@ -597,18 +616,26 @@ def insert_positions_in_grid(
         partial(ll_sapi.is_integer, ctype=ctypes.c_int, minimum=0),
     )
     c_mname = ll_sapi.str_to_carr(model_name)
-    c_pos = ll_sapi.PositionViewStruct()
-    c_pos.from_tuple(positions)  # copy 1
+    c_pos = ll_sapi.CoordinatesViewStruct()
+    # A copy unless positions is already a matching array
+    point_major = c_pos.from_positions(positions, point_major)
+    num_positions = c_pos.count_
+    if num_positions < 1:
+        raise ValueError("Cannot insert empty position collection")
     ret = _nestgpu.insert_positions_in_grid(
         ctypes.byref(c_mname),
         ctypes.byref(c_pos),
         ctypes.c_int(num_ports),
-    )  # internal cpp copy 2 + C leftovers
-    del c_pos  # delete copy 1
-    leftovers = _read_result(ret.third_, ll_sapi.PositionViewStruct.to_tuple)
+    )  # the library copies the positions and returns the leftovers
+    del c_pos
+    leftovers = _read_result(
+        ret.third_,
+        partial(ll_sapi.CoordinatesViewStruct.to_positions, point_major=point_major),
+    )
     ll_sapi.check_bool(ret.first_)
+    num_leftovers = len(leftovers) if point_major else len(leftovers[0])
     return (
-        _spatial_node_seq(ret.second_, len(positions) - len(leftovers), status_dict),
+        _spatial_node_seq(ret.second_, num_positions - num_leftovers, status_dict),
         leftovers,
     )
 
@@ -691,14 +718,17 @@ def get_node_positions(
     """The indexes and positions of the nodes the local rank holds, as copies
     (lists). Returns (indexes, coordinates): coordinates has one list per
     dimension (all x, then all y, ...), each as long as indexes, so the
-    position of node i is [c[i] for c in coordinates]. Both are empty when no
-    node qualifies. sp_node_seq restricts the result to one population (all
-    populations when None); mask_params restricts it to the nodes inside a
-    source mask (see get_parameter_names()). Raises ValueError for invalid
-    arguments and for library errors."""
+    position of node i is [c[i] for c in coordinates]. When no node
+    qualifies, indexes and every list of coordinates are empty; coordinates
+    still holds one (empty) list per dimension and is therefore truthy, so
+    test indexes (if indexes:) to find whether there are nodes. sp_node_seq
+    restricts the result to one population (all populations when None);
+    mask_params restricts it to the nodes inside a source mask (see
+    get_parameter_names()). Raises ValueError for invalid arguments and for
+    library errors."""
     return _read_result(
         _view_node_positions(sp_node_seq, mask_params, False),
-        ll_sapi.NodesViewStruct.to_tuple,
+        ll_sapi.CoordinatesViewStruct.to_tuple,
     )
 
 
@@ -708,11 +738,13 @@ def view_node_positions(
 ) -> tuple:
     """Like get_node_positions, but returns NumPy arrays (indexes, coordinates)
     of shapes (nodes,) and (dimensions, nodes) that are read-only zero-copy
-    views of library memory, valid until free_view_gc(). Raises RuntimeError
-    without NumPy."""
+    views of library memory, valid until free_view_gc(); coordinates.T is a
+    (nodes, dimensions) view, also without copying. Without nodes,
+    coordinates has shape (dimensions, 0): test len(indexes) to find whether
+    there are nodes. Raises RuntimeError without NumPy."""
     return _read_view(
         _view_node_positions(sp_node_seq, mask_params, True),
-        ll_sapi.NodesViewStruct.to_np_data,
+        ll_sapi.CoordinatesViewStruct.to_np_data,
     )
 
 

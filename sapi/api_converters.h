@@ -44,28 +44,26 @@
  *   collector `GC` (`garbage_collector.h`) and copy the data into them. The
  *   result stays valid until that collector is released (`CAPI` uses its
  *   result collector, which `CAPI::free_gc` releases).
- * - **Views** (`make_view_from_indexed_node_coords`,
- *   `make_view_from_positions`, `make_view_from_distributed_connection_info`,
+ * - **Views** (`make_view_from_coordinates_vector`,
+ *   `make_view_from_distributed_connection_info`,
  *   `make_view_from_connection_counts`, `make_view_from_grid_vertex_map`) copy
  *   nothing of the bulk data: the view structure points into the storage of the
  *   C++ container it was made from, which the caller must keep alive as long as
  *   the view is used (the group `capi` gives the lifetimes `CAPI` provides).
  *   Only the pointer tables a view needs (the per-partition pointers of a
  *   connection view) and the view structures themselves are allocated in a
- *   collector. The layouts of the exported coordinates (per dimension for
- *   `NodesViewStruct`, per point for `PositionViewStruct`, whose
- *   `coord_count_` counts values, not points) are described with the
- *   structures in `api_containers.h`.
+ *   collector. Positions, with or without node indexes, are viewed per
+ *   dimension (`CoordinatesViewStruct` in `api_containers.h`).
  *
  * The ABI layout table (`generate_abi_layout_pair_array`) describes the layout
  * of every type that crosses the boundary, so `pythonlib/ll_sapi.py` can
  * compare its ctypes mirrors against what the compiler chose.
  *
- * Converters throw `std::invalid_argument` for a corrupted C array, an invalid
- * dimension count or position list, and connection counts whose rank arrays do
- * not match their counts. Only the views of node coordinates, connections and
- * grid vertices throw `std::runtime_error`, for a library container whose
- * contents are inconsistent. The copies validate nothing and throw nothing on
+ * Converters throw `std::invalid_argument` for a corrupted C array and
+ * connection counts whose rank arrays do not match their counts. Only the
+ * views of positions, connections and grid vertices throw
+ * `std::runtime_error`, for a library container whose contents are
+ * inconsistent. The copies validate nothing and throw nothing on
  * their own account.
  *
  * @ingroup capi
@@ -399,78 +397,43 @@ nested_collection_to_nested_array(const NestedCollectionT &nested_collection,
 }
 
 /**
- * @brief Fills a view of the indexes and positions of a set of nodes.
+ * @brief Fills a view of a set of positions, with their node indexes if they
+ * have any.
  *
- * The view points into `inc`, which must outlive it: node indexes in
- * `indexes_` and positions in `coordinates_`, stored per dimension (every x,
- * then every y, then every z), so the coordinate of axis `a` of node `i` is
- * `coordinates_[i + a * node_count_]`. Without nodes both pointers are null.
+ * The view points into `cv`, which must outlive it: node indexes in
+ * `indexes_` (null when `cv` has none, as for the leftovers of an insertion)
+ * and positions in `coordinates_`, stored per dimension (every x, then every
+ * y, then every z), so the coordinate of axis `a` of point `i` is
+ * `coordinates_[i + a * count_]`. `dimensions_` is copied also without
+ * points; both pointers are then null.
  *
- * @param[out] nvs view to fill
- * @param inc node indexes and coordinates to view
- * @throws std::runtime_error if `inc` is inconsistent: nodes without
- * dimensions or dimensions without nodes, or a coordinate count other than
- * `dimensions_ * node_count_`.
+ * @param[out] cvs view to fill
+ * @param cv positions to view, and their node indexes if any
+ * @throws std::runtime_error if `cv` is inconsistent: positions without
+ * dimensions, a dimension count other than 2 or 3 with positions, a
+ * coordinate count that is not a multiple of the dimension count, or node
+ * indexes whose count differs from the number of positions.
  */
-void make_view_from_indexed_node_coords(NodesViewStruct &nvs,
-                                        const IndexedNodeCoordinates &inc);
+void make_view_from_coordinates_vector(CoordinatesViewStruct &cvs,
+                                       const CoordinatesVector &cv);
 
 /**
- * @brief Allocates a view of the indexes and positions of a set of nodes in a
- * collector.
+ * @brief Allocates a view of a set of positions, with their node indexes if
+ * they have any, in a collector.
  *
- * @param inc node indexes and coordinates to view, which must outlive the
- * view
+ * @param cv positions to view, which must outlive the view
  * @param[in,out] gc collector that owns the view structure
  * @return the new view structure, valid until the collector is released; the
  * data it points to must outlive its use (see the file description)
  * @throws std::runtime_error as the overload that fills a view.
- * @see make_view_from_indexed_node_coords(NodesViewStruct &, const
- * IndexedNodeCoordinates &)
+ * @see make_view_from_coordinates_vector(CoordinatesViewStruct &, const
+ * CoordinatesVector &)
  */
-inline NodesViewStruct *
-make_view_from_indexed_node_coords(const IndexedNodeCoordinates &inc, GC &gc) {
-  const auto nvs = gc.make_collected<NodesViewStruct>();
-  make_view_from_indexed_node_coords(*nvs, inc);
-  return nvs;
-}
-
-/**
- * @brief Fills a view of a list of positions.
- *
- * The view points into `coordinates`, which must outlive it. The positions are
- * stored per point (x, y(, z) of each position in turn), and `coord_count_`
- * counts values, not points. An empty list leaves the count and the pointer of
- * the view unchanged: the caller passes a fresh structure, whose count is 0
- * and pointer null.
- *
- * @param[out] pvs view to fill
- * @param dimensions number of coordinates of each position, 2 or 3
- * @param coordinates values to view
- * @throws std::invalid_argument if `dimensions` is not 2 or 3 or the number of
- * values is not a multiple of `dimensions`.
- */
-void make_view_from_positions(PositionViewStruct &pvs, const dim_t dimensions,
-                              const std::vector<space_t> &coordinates);
-
-/**
- * @brief Allocates a view of a list of positions in a collector.
- *
- * @param dimensions number of coordinates of each position, 2 or 3
- * @param coordinates values to view, which must outlive the view
- * @param[in,out] gc collector that owns the view structure
- * @return the new view structure, valid until the collector is released; the
- * data it points to must outlive its use (see the file description)
- * @throws std::invalid_argument as the overload that fills a view.
- * @see make_view_from_positions(PositionViewStruct &, const dim_t, const
- * std::vector<space_t> &)
- */
-inline PositionViewStruct *
-make_view_from_positions(const dim_t dimensions,
-                         const std::vector<space_t> &coordinates, GC &gc) {
-  const auto pvs = gc.make_collected<PositionViewStruct>();
-  make_view_from_positions(*pvs, dimensions, coordinates);
-  return pvs;
+inline CoordinatesViewStruct *
+make_view_from_coordinates_vector(const CoordinatesVector &cv, GC &gc) {
+  const auto cvs = gc.make_collected<CoordinatesViewStruct>();
+  make_view_from_coordinates_vector(*cvs, cv);
+  return cvs;
 }
 
 /**
@@ -663,10 +626,10 @@ ParameterNamesPairArray *generate_param_name_pair_array(GC &gc);
  * @brief Describes the memory layout of every type crossing the C boundary.
  *
  * Copies a table with one entry per path. The first element of an entry is a
- * path: a type name (`NodesViewStruct`, `vp_t`, ...), then `.<n>` for field
- * `n` of a structure (counted from 0 in declaration order) and `*` for each
- * pointer level, e.g. `NodesViewStruct.3*` for the pointee of the fourth
- * field. The second is an array of `size_t` values: the `ABI_KIND` (kind
+ * path: a type name (`CoordinatesViewStruct`, `vp_t`, ...), then `.<n>` for
+ * field `n` of a structure (counted from 0 in declaration order) and `*` for
+ * each pointer level, e.g. `CoordinatesViewStruct.3*` for the pointee of the
+ * fourth field. The second is an array of `size_t` values: the `ABI_KIND` (kind
  * of scalar, pointer or structure), `sizeof` and `alignof`, and for
  * a structure the `offsetof` of each field. The table covers the typedefs of
  * `sapi_config.h` used at the boundary, a few plain C types, and every

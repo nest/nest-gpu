@@ -300,8 +300,9 @@ void node_sequences_test(ApiTest &t) {
   });
 
   // Insertion: the same check, and the cached coordinates stay for a retry
-  const std::vector<space_t> positions{0.5, 0.5, 1.5, 1.5, 2.5, 2.5, 3.5, 3.5};
-  const PositionViewStruct view{2, positions.size(), positions.data()};
+  // Per dimension: the points (0.5, 0.5), (1.5, 1.5), (2.5, 2.5), (3.5, 3.5)
+  const std::vector<space_t> positions{0.5, 1.5, 2.5, 3.5, 0.5, 1.5, 2.5, 3.5};
+  const CoordinatesViewStruct view{2, 4, nullptr, positions.data()};
   NodeCountVector inserted;
   t.expect_no_throw("insert positions", [&] {
     inserted = t.capi.insert_positions_in_grid(view).first;
@@ -323,10 +324,9 @@ void node_sequences_test(ApiTest &t) {
   });
 
   // Checked before the positions are read
-  const PositionViewStruct too_many{
-      2,
-      2 * (static_cast<std::size_t>(std::numeric_limits<nodeidx_t>::max()) + 1),
-      positions.data()};
+  const CoordinatesViewStruct too_many{
+      2, static_cast<std::size_t>(std::numeric_limits<nodeidx_t>::max()) + 1,
+      nullptr, positions.data()};
   t.expect_throw<std::invalid_argument>(
       "too many positions", [&] { t.capi.insert_positions_in_grid(too_many); },
       "Too many positions to insert");

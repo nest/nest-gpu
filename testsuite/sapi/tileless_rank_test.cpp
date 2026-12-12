@@ -56,9 +56,9 @@ void tileless_pipeline_test(ApiTest &t, const nodeidx_t num_nodes,
 
   const auto &nodes =
       *t.capi.view_node_positions({true, population}, MPStruct{});
-  t.expect(nodes.node_count_ ==
+  t.expect(nodes.count_ ==
                (owns_tiles ? static_cast<std::size_t>(num_nodes) : 0),
-           "local nodes", std::to_string(nodes.node_count_));
+           "local nodes", std::to_string(nodes.count_));
 
   // A mask covering the whole 2 x 2 domain with edge wrap and probability 1:
   // every pair except self connections

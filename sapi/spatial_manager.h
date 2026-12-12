@@ -487,17 +487,18 @@ public:
    *
    * @param dimensions number of coordinates per position, which has to be the
    * dimension of the grid
-   * @param coordinates the positions, each stored as its coordinates one after
-   * the other (x, y, then z)
+   * @param coordinates the positions, stored per dimension (every x, then
+   * every y, then every z)
    * @return the number of nodes to instantiate in each rank (one entry per
-   * process), and the leftover positions in the layout of `coordinates`
+   * process), and the leftover positions, per dimension and without node
+   * indexes
    * @throws std::runtime_error if the grid is not initialized.
    * @throws std::invalid_argument ("Invalid positions to insert") if
    * `dimensions` differs from the grid's or the number of values is not a
    * multiple of it, or if there are too many positions for the node counts.
    * @see insert_positions_in_tiles
    */
-  std::pair<NodeCountVector, std::vector<space_t>>
+  std::pair<NodeCountVector, CoordinatesVector>
   insert_positions_in_grid(const dim_t dimensions,
                            const std::span<const space_t> &coordinates);
 
@@ -624,14 +625,14 @@ public:
    * rank holds
    * @param mask_parameters masks; the source mask selects the nodes (all nodes
    * without one), the blueprint and target mask are built but not used
-   * @return the node indexes and positions, default (no node) when none
-   * qualifies
+   * @return the node indexes and positions, with only the dimension count
+   * set when none qualifies
    * @throws std::runtime_error if the grid is not initialized.
    * @throws std::out_of_range if the population does not exist.
    * @throws std::invalid_argument if the masks are invalid.
    */
-  IndexedNodeCoordinates get_nodes(const std::optional<std::size_t> &index,
-                                   const MaskParameters &mask_parameters);
+  CoordinatesVector get_nodes(const std::optional<std::size_t> &index,
+                              const MaskParameters &mask_parameters);
 
   /**
    * @brief Exports the vertices of the tiles the local rank owns and of their

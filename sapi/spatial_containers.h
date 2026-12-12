@@ -57,45 +57,50 @@
 
 namespace sapi {
 /**
- * @brief Node indexes and positions exported as flat arrays: the nodes of the
- * local rank's leaves, restricted to those that lie in the source mask when
- * one is set (all of them otherwise), optionally of one population.
+ * @brief Positions as flat arrays stored per dimension, with or without node
+ * indexes.
  *
- * `SpatialManager::get_nodes` fills it. It is default (dimension 0, no node)
- * when no node qualifies. The coordinates are stored per dimension: every x,
- * then every y (then every z), so the coordinate of axis `a` of node `i` is
- * `coordinates_[i + a * indexes_.size()]`.
+ * `SpatialManager::get_nodes` fills it with the nodes of the local rank's
+ * leaves (restricted to those that lie in the source mask when one is set,
+ * optionally of one population) and their indexes, with only `dimensions_`
+ * set when no node qualifies. `SpatialManager::insert_positions_in_grid`
+ * returns its leftover positions in one, without node indexes. The
+ * coordinates are stored per dimension: every x, then every y (then every z),
+ * so the coordinate of axis `a` of point `i` is `coordinates_[i + a * n]` for
+ * `n` points.
  *
  * @ingroup nodes
  */
-struct IndexedNodeCoordinates {
-  /** Creates an empty node export. */
-  IndexedNodeCoordinates() noexcept = default;
+struct CoordinatesVector {
+  /** Creates an empty coordinates vector. */
+  CoordinatesVector() noexcept = default;
   /** @cond */
   // Owns its containers: moved, never copied
-  IndexedNodeCoordinates(const IndexedNodeCoordinates &) = delete;
+  CoordinatesVector(const CoordinatesVector &) = delete;
   /** @endcond */
   /** Move constructor, defaulted. */
-  IndexedNodeCoordinates(IndexedNodeCoordinates &&) noexcept = default;
-  /** Destroys the node export. */
-  ~IndexedNodeCoordinates() noexcept = default;
+  CoordinatesVector(CoordinatesVector &&) noexcept = default;
+  /** Destroys the coordinates vector. */
+  ~CoordinatesVector() noexcept = default;
   /** @cond */
   // See the copy constructor
-  IndexedNodeCoordinates &operator=(const IndexedNodeCoordinates &) = delete;
+  CoordinatesVector &operator=(const CoordinatesVector &) = delete;
   /** @endcond */
   /**
    * @brief Move assignment, defaulted.
    *
    * @return this object
    */
-  IndexedNodeCoordinates &
-  operator=(IndexedNodeCoordinates &&) noexcept = default;
+  CoordinatesVector &operator=(CoordinatesVector &&) noexcept = default;
 
-  /** Number of coordinates of each position, 2 or 3; 0 without nodes. */
+  /** Number of coordinates of each position, 2 or 3; 0 only by default. */
   dim_t dimensions_ = 0;
-  /** Node index of each node (unique per rank across a grid's populations). */
+  /**
+   * Node index of each node (unique per rank across a grid's populations);
+   * empty for positions without nodes.
+   */
   std::vector<nodeidx_t> indexes_;
-  /** The positions, `dimensions_ * indexes_.size()` values. */
+  /** The positions, `dimensions_` values per point. */
   std::vector<space_t> coordinates_;
 };
 
@@ -107,7 +112,7 @@ struct IndexedNodeCoordinates {
  * is zero or empty when the local rank owns no tile. The tiles come in
  * ascending tile index. Each vertex stores its `dimensions_` coordinates
  * consecutively (x, y, then z), unlike the per-dimension layout of
- * `IndexedNodeCoordinates`. The counts per tile and per leaf are those of the
+ * `CoordinatesVector`. The counts per tile and per leaf are those of the
  * first owned tile and its first leaf, and apply to every tile.
  *
  * @ingroup grids

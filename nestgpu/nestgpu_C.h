@@ -452,9 +452,9 @@ sapi::PairT<bool, sapi::SpatialNodeSequence> generate_nodes_in_grid(
     const sapi::TileIdxArray &target_tiles, int num_ports,
     uint8_t grid_distribution_mode, uint8_t tile_distribution_mode);
 
-sapi::TripletT<bool, sapi::SpatialNodeSequence, sapi::PositionViewStruct *>
+sapi::TripletT<bool, sapi::SpatialNodeSequence, sapi::CoordinatesViewStruct *>
 insert_positions_in_grid(const sapi::CharArray &model_name,
-                         const sapi::PositionViewStruct &positions,
+                         const sapi::CoordinatesViewStruct &positions,
                          int num_ports);
 
 sapi::OptionalIndex
@@ -462,7 +462,7 @@ compute_spatial_connections(std::size_t source_index, std::size_t target_index,
                             const sapi::MPStruct &mask_parameters,
                             const sapi::CPStruct &connection_parameters);
 
-sapi::NodesViewStruct *
+sapi::CoordinatesViewStruct *
 view_node_positions(sapi::OptionalIndex index,
                     const sapi::MPStruct &mask_parameters, bool as_view);
 

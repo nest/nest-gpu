@@ -224,29 +224,40 @@ void timer_data_test(GC &gc) {
   }
 }
 
-void indexed_node_coord_test(GC &gc) {
-  IndexedNodeCoordinates inc;
-  inc.dimensions_ = 2;
-  inc.indexes_ = {10, 2};
-  inc.coordinates_ = {1, 2, 3, 4};
+void coordinates_vector_test(GC &gc) {
+  CoordinatesVector cv;
+  cv.dimensions_ = 2;
+  cv.indexes_ = {10, 2};
+  cv.coordinates_ = {1, 2, 3, 4};
 
-  const auto ncs = make_view_from_indexed_node_coords(inc, gc);
+  const auto ncs = make_view_from_coordinates_vector(cv, gc);
 
   assert(ncs != nullptr);
-  assert(ncs->node_count_ == 2 && ncs->dimensions_ == 2);
+  assert(ncs->count_ == 2 && ncs->dimensions_ == 2);
   assert(ncs->indexes_ != nullptr && ncs->coordinates_ != nullptr);
   assert(ncs->indexes_[0] == 10 && ncs->indexes_[1] == 2);
   assert(ncs->coordinates_[0] == 1 && ncs->coordinates_[1] == 2 &&
          ncs->coordinates_[2] == 3 && ncs->coordinates_[3] == 4);
 }
 
+// Positions without node indexes (the leftovers of an insertion) count points
+// and have no index pointer; without points the dimensions stay set
 void positions_view_test(GC &gc) {
-  std::vector<space_t> coords = {1, 2, 3, 4, 5, 6, 7, 8, 9};
+  CoordinatesVector cv;
+  cv.dimensions_ = 3;
+  cv.coordinates_ = {1, 2, 3, 4, 5, 6, 7, 8, 9};
 
-  const auto pvs = make_view_from_positions(3, coords, gc);
+  const auto pvs = make_view_from_coordinates_vector(cv, gc);
 
-  assert(pvs->dimensions_ == 3 && pvs->coord_count_ == 9 &&
-         pvs->coordinates_ == coords.data());
+  assert(pvs->dimensions_ == 3 && pvs->count_ == 3 &&
+         pvs->indexes_ == nullptr &&
+         pvs->coordinates_ == cv.coordinates_.data());
+
+  CoordinatesVector none;
+  none.dimensions_ = 2;
+  const auto empty = make_view_from_coordinates_vector(none, gc);
+  assert(empty->dimensions_ == 2 && empty->count_ == 0 &&
+         empty->indexes_ == nullptr && empty->coordinates_ == nullptr);
 }
 
 void grid_vertices_test(GC &gc) {
@@ -506,6 +517,7 @@ int main() {
   timer_data_test(gc);
   dtns_test(gc);
   rci_test(gc);
+  coordinates_vector_test(gc);
   positions_view_test(gc);
   test_parameter_names(gc);
 

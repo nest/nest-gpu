@@ -127,39 +127,29 @@ def test_timer_data():
     )
 
 
-def test_nested_node_coord_map():
-    t = (
-        [
-            1,
-            2,
-            3,
-        ],
-        [[0, 12, 3], [123, 567, 132]],
-    )
-
-    ncs = ll_sapi.NodesViewStruct()
-    ncs.from_tuple(t)
-    assert ncs.to_tuple() == t
+def node_view(indexes, coordinates):
+    """A coordinates view of nodes, as the library sends it: coordinates per
+    dimension and node indexes"""
+    view = ll_sapi.CoordinatesViewStruct()
+    view.from_positions(coordinates, point_major=False)
+    view.indexes_ = ll_sapi.filled_array(ll_sapi.nix_t, indexes)
+    return view
 
 
-def test_nested_node_coord_view():
-    t = (
-        [
-            1,
-            2,
-            3,
-        ],
-        [[0, 12, 3], [123, 567, 132]],
-    )
+def test_node_view_round_trip():
+    t = ([1, 2, 3], [[0, 12, 3], [123, 567, 132]])
+    assert node_view(*t).to_tuple() == t
 
-    ncs = ll_sapi.NodesViewStruct()
-    ncs.from_tuple(t)
-    indexes, coordinates = ncs.to_np_data()
+
+def test_node_view_arrays():
+    t = ([1, 2, 3], [[0, 12, 3], [123, 567, 132]])
+    indexes, coordinates = node_view(*t).to_np_data()
     assert indexes.shape == (3,) and coordinates.shape == (2, 3)
-
-    for c in range(3):
-        for d in range(2):
-            assert coordinates[d][c] == t[1][d][c]
+    assert indexes.tolist() == t[0] and coordinates.tolist() == t[1]
+    # The (points, dimensions) form is a transposed view, not a copy
+    assert coordinates.T.shape == (3, 2) and ll_sapi.NP.shares_memory(
+        coordinates.T, coordinates
+    )
 
 
 def test_grid_tile_vertices_map():
@@ -361,11 +351,18 @@ def test_balanced_factors():
 
 
 def test_positions_view():
-    gen_t = lambda x: [x, x + 1]
-    pos = [gen_t(p) for p in range(10)]
-    c_pos = ll_sapi.PositionViewStruct()
-    c_pos.from_tuple(pos)
-    assert c_pos.to_tuple() == pos
+    # Point by point in, either layout out; per dimension in, the same back
+    points = [[float(p), p + 1.0] for p in range(10)]
+    per_dimension = [[p[0] for p in points], [p[1] for p in points]]
+    c_pos = ll_sapi.CoordinatesViewStruct()
+    assert c_pos.from_positions(points, point_major=True)
+    assert c_pos.to_positions(point_major=True) == points
+    assert c_pos.to_positions() == per_dimension
+    assert not c_pos.from_positions(per_dimension)
+    assert c_pos.to_positions(point_major=True) == points
+    # Positions without node indexes are no view of nodes
+    expect_error(ValueError, c_pos.to_tuple, match="Corrupted")
+    expect_error(ValueError, c_pos.to_np_data, match="Corrupted")
 
 
 def expect_error(error: type[Exception], call, *args, match: str = "", **kwargs):
@@ -507,20 +504,21 @@ def test_spatial_node_seq():
 
 def test_empty_views():
     # Empty views keep their dtypes and shapes, so callers need no special case.
-    # The library sends an empty node view with dimension 0 and an empty
-    # position view with the grid's dimension.
-    nodes = ll_sapi.NodesViewStruct()
-    assert nodes.to_tuple() == ([], [])
-    indexes, coordinates = nodes.to_np_data()
+    # The library sets the grid's dimension also in an empty view; only a
+    # default struct has dimension 0.
+    default = ll_sapi.CoordinatesViewStruct()
+    assert default.to_tuple() == ([], [])
+    indexes, coordinates = default.to_np_data()
     assert indexes.shape == (0,) and indexes.dtype == ll_sapi.NP.dtype(ll_sapi.nix_t)
     assert coordinates.shape == (0, 0)
     assert coordinates.dtype == ll_sapi.NP.dtype(ll_sapi.space_t)
 
-    positions = ll_sapi.PositionViewStruct()
-    positions.dimensions_ = 3
-    assert positions.to_tuple() == []
-    array = positions.to_np_data()
-    assert array.shape == (0, 3) and array.dtype == ll_sapi.NP.dtype(ll_sapi.space_t)
+    empty = ll_sapi.CoordinatesViewStruct()
+    empty.dimensions_ = 3
+    assert empty.to_tuple() == ([], [[], [], []])
+    assert empty.to_positions(point_major=True) == []
+    indexes, coordinates = empty.to_np_data()
+    assert indexes.shape == (0,) and coordinates.shape == (3, 0)
 
     counts = ll_sapi.ConnectionCountsViewStruct()
     assert counts.to_tuple() == (([], []), ([], []))
@@ -534,35 +532,107 @@ def test_empty_views():
 
 
 def test_views_read_only():
-    nodes = ll_sapi.NodesViewStruct()
-    nodes.from_tuple(([1, 2], [[0.0, 1.0], [2.0, 3.0]]))
-    positions = ll_sapi.PositionViewStruct()
-    positions.from_tuple([[0.0, 1.0], [2.0, 3.0]])
-    for array in (*nodes.to_np_data(), positions.to_np_data()):
+    nodes = node_view([1, 2], [[0.0, 1.0], [2.0, 3.0]])
+    for array in nodes.to_np_data():
         assert not array.flags.writeable
         expect_error(ValueError, array.fill, 0)
 
 
-def test_position_view_reuse():
-    positions = ll_sapi.PositionViewStruct()
-    positions.from_tuple([[0.0, 1.0, 2.0]] * 4)
-    assert positions.coord_count_ == 12
-    # Refilling with nothing or with bad input leaves the struct empty
-    positions.from_tuple([])
-    assert positions.coord_count_ == 0 and not positions.coordinates_
-    positions.from_tuple([[0.0, 1.0]] * 2)
-    expect_error(ValueError, positions.from_tuple, [[0.0, 1.0], [2.0]])
-    assert positions.coord_count_ == 0 and not positions.coordinates_
-    positions.from_tuple([[0.0, 1.0]] * 2)
-    expect_error(TypeError, positions.from_tuple, [[0.0, 1.0], [2.0, "x"]])
-    assert positions.coord_count_ == 0 and not positions.coordinates_
-    # Only the mirrored fields exist: no attributes of other structs
-    assert not hasattr(positions, "node_count_") and not hasattr(positions, "indexes_")
-    # Point-major in, point-major out, in the flat order the library reads
+def check_from_positions():
+    """The checks of from_positions, run with and without NumPy"""
+    positions = ll_sapi.CoordinatesViewStruct()
+
+    def empty():
+        return positions.count_ == 0 and not positions.coordinates_
+
+    positions.from_positions([[0.0, 1.0, 2.0]] * 4, point_major=True)
+    assert positions.count_ == 4 and positions.dimensions_ == 3
+    # Point by point in, stored per dimension, in the order the library reads
     points = [[float(p), p + 0.5, p + 0.25] for p in range(5)]
-    positions.from_tuple(points)
-    assert positions.coordinates_[:15] == list(itertools.chain.from_iterable(points))
-    assert positions.to_np_data().tolist() == points
+    assert positions.from_positions(points, point_major=True)
+    assert positions.coordinates_[:15] == list(itertools.chain(*zip(*points)))
+    assert positions.to_positions(point_major=True) == points
+    assert not positions.from_positions(list(zip(*points)))
+    assert positions.to_positions(point_major=True) == points
+    # A square input reads either way: the keyword decides, and without it the
+    # call raises instead of reading it transposed
+    for square in ([[0.0, 1.0], [2.0, 3.0]], [[0.0, 1.0, 2.0]] * 3):
+        expect_error(ValueError, positions.from_positions, square, match="point_major")
+        assert empty()
+    positions.from_positions([[0.0, 1.0], [2.0, 3.0]], point_major=False)
+    assert positions.coordinates_[:4] == [0.0, 1.0, 2.0, 3.0]
+    positions.from_positions([[0.0, 1.0], [2.0, 3.0]], point_major=True)
+    assert positions.coordinates_[:4] == [0.0, 2.0, 1.0, 3.0]
+    # A shape that fits only point by point needs the keyword
+    expect_error(
+        ValueError,
+        positions.from_positions,
+        [[0.0, 1.0]] * 5,
+        match="point_major=True",
+    )
+    # 2x3 and 3x2 read per dimension (the library rejects a wrong dimension)
+    positions.from_positions([[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]])
+    assert positions.dimensions_ == 2 and positions.count_ == 3
+    # Bad input raises ValueError and leaves the struct empty
+    for bad, kwargs in (
+        ([[0.0, 1.0], [2.0]], {}),
+        ([[0.0, 1.0], [2.0, "x"]], {"point_major": True}),
+        ([["0.0", "1.0"], ["2.0", "3.0"]], {"point_major": True}),
+        ([[0.0] * 5] * 4, {}),
+        ([[0.0] * 4] * 5, {"point_major": True}),
+        ([1.0, 2.0], {}),
+    ):
+        positions.from_positions([[0.0, 1.0]] * 3, point_major=True)
+        expect_error(ValueError, positions.from_positions, bad, **kwargs)
+        assert empty() and positions._buffer is None, bad
+    # No points: dimensions set, no pointer
+    positions.from_positions([[], []])
+    assert positions.dimensions_ == 2 and empty()
+    # Only the mirrored fields exist
+    assert not hasattr(positions, "node_count_") and not hasattr(
+        positions, "coord_count_"
+    )
+
+
+def test_from_positions():
+    check_from_positions()
+
+
+def test_from_positions_without_numpy():
+    numpy = ll_sapi.NP
+    ll_sapi.NP = None
+    try:
+        check_from_positions()
+    finally:
+        ll_sapi.NP = numpy
+
+
+def test_from_positions_arrays():
+    np = ll_sapi.NP
+    positions = ll_sapi.CoordinatesViewStruct()
+    data_address = lambda: ctypes.addressof(positions.coordinates_.contents)
+    # A float64, C-contiguous (dimensions, points) array is passed as it is,
+    # also a read-only one
+    per_dimension = np.arange(21.0).reshape(3, 7)
+    positions.from_positions(per_dimension)
+    assert positions._buffer is per_dimension
+    assert data_address() == per_dimension.ctypes.data
+    per_dimension.setflags(write=False)
+    positions.from_positions(per_dimension)
+    assert data_address() == per_dimension.ctypes.data
+    # Anything else is copied once into such an array
+    for other, point_major in (
+        (np.arange(21.0).reshape(7, 3), True),
+        (np.arange(21.0).reshape(3, 7).astype(np.float32), False),
+        (np.arange(42.0).reshape(3, 14)[:, ::2], False),
+    ):
+        positions.from_positions(other, point_major=point_major)
+        buffer = positions._buffer
+        assert buffer.flags.c_contiguous and buffer.dtype == np.float64
+        assert not np.shares_memory(buffer, other)
+        assert data_address() == buffer.ctypes.data
+        expected = other.T if point_major else other
+        assert positions.to_positions() == expected.astype(np.float64).tolist()
 
 
 def test_abi_layout():
@@ -579,8 +649,9 @@ def test_abi_layout():
 
         class Swapped(ctypes.Structure):
             _fields_ = [
-                ("coord_count_", ctypes.c_size_t),
+                ("count_", ctypes.c_size_t),
                 ("dimensions_", ll_sapi.dim_t),
+                ("indexes_", ctypes.POINTER(ll_sapi.nix_t)),
                 ("coordinates_", ctypes.POINTER(ll_sapi.space_t)),
             ]
 
@@ -588,7 +659,7 @@ def test_abi_layout():
         for name, mirror in (
             ("vp_t", ctypes.c_int64),
             ("space_t", ctypes.c_float),
-            ("PositionViewStruct", Swapped),
+            ("CoordinatesViewStruct", Swapped),
         ):
             original = ll_sapi._ABI_MIRRORS[name]
             ll_sapi._ABI_MIRRORS[name] = mirror

@@ -20,6 +20,7 @@
  *
  */
 
+#include <array>
 #include <cassert>
 #include <forward_list>
 #include <limits>
@@ -532,14 +533,14 @@ distribute_nodes_in_grid(SpatialManagerState &manager,
  * to its tile and leaves the others in the list.
  *
  * A position outside the grid is no error: the positions that were not placed
- * are returned, flat and in their original order, beside the node counts per
- * rank. Every rank tests every position against the whole grid, so with the
- * same positions on every rank the counts and the leftovers are identical, and
- * so is the caller's decision on them. The NEST GPU wrapper throws "Failed to
- * insert any provided node position" when the leftovers are as many as the
- * positions given (also for none), before it creates a node; it first
- * completes the protocol with `insert_positions_in_tiles` and no sequence (the
- * next population's index is then one higher).
+ * are returned, per dimension and in their original order, beside the node
+ * counts per rank. Every rank tests every position against the whole grid, so
+ * with the same positions on every rank the counts and the leftovers are
+ * identical, and so is the caller's decision on them. The NEST GPU wrapper
+ * throws "Failed to insert any provided node position" when the leftovers are
+ * as many as the positions given (also for none), before it creates a node; it
+ * first completes the protocol with `insert_positions_in_tiles` and no sequence
+ * (the next population's index is then one higher).
  *
  * The entry for the second step is queued also when no position was placed or
  * none was given: the entry is a promise that a second step follows, and
@@ -558,10 +559,10 @@ distribute_nodes_in_grid(SpatialManagerState &manager,
  * `temp_node_insertion_data_`
  * @param dimensions number of coordinates per position, which has to be
  * `CoordT::D`
- * @param coordinates the positions, each stored as its coordinates one after
- * the other
+ * @param coordinates the positions, stored per dimension (every x, then every
+ * y(, then every z))
  * @return the number of nodes each rank instantiates, and the positions that
- * lie in no tile
+ * lie in no tile, per dimension and without node indexes
  * @throws std::runtime_error if the grid is not initialized.
  * @throws std::invalid_argument ("Invalid positions to insert") if
  * `dimensions` is not `CoordT::D` or the number of values is not a multiple of
@@ -572,7 +573,7 @@ distribute_nodes_in_grid(SpatialManagerState &manager,
  * @ingroup manager
  */
 template <Coordinate CoordT>
-std::pair<NodeCountVector, std::vector<space_t>>
+std::pair<NodeCountVector, CoordinatesVector>
 insert_positions_in_grid(SpatialManagerState &manager,
                          DimensionState<CoordT> &state, const dim_t dimensions,
                          const std::span<const space_t> &coordinates) {
@@ -589,12 +590,21 @@ insert_positions_in_grid(SpatialManagerState &manager,
 
   ScopedTimer nit(manager.rank_timer_registry_, "node_insertion_time");
 
+  // Grown point by point: the coordinates have default member initializers,
+  // so sizing the deque first, or emplacing a default point and setting its
+  // axes one by one, would zero every point before writing it (measured 2-44%
+  // slower). Instead the axes of one point are gathered from their rows into
+  // a small array, and the complete point is built from it and moved into
+  // the deque, so each point is written once.
+  const auto num_positions = coordinates.size() / CoordT::D;
   std::deque<CoordT> coords;
-  auto read_it = coordinates.begin();
-  for (std::size_t index = 0; index < coordinates.size(); index += CoordT::D)
-    coords.emplace_back(CoordT::copy_from_vec(read_it));
+  std::array<space_t, CoordT::D> point;
+  for (std::size_t index = 0; index < num_positions; ++index) {
+    for (dim_t axis = 0; axis < CoordT::D; ++axis)
+      point[axis] = coordinates[index + axis * num_positions];
+    coords.emplace_back(CoordT::copy_from_vec(point.begin()));
+  }
 
-  const auto num_positions = coords.size();
   auto [node_counts_per_rank, tiled_node_counts_per_rank, tiled_coord_map] =
       insert_node_positions_in_grid(coords, state.tile_grid_,
                                     manager.grid_neighborhood_,
@@ -606,10 +616,17 @@ insert_positions_in_grid(SpatialManagerState &manager,
   state.temp_node_insertion_data_.emplace_front(
       std::move(tiled_node_counts_per_rank), std::move(tiled_coord_map));
 
-  std::vector<space_t> leftovers(coords.size() * CoordT::D);
-  auto lt_it = leftovers.begin();
-  for (const auto &coord : coords)
-    coord.copy_to_vec(lt_it);
+  const auto num_leftovers = coords.size();
+  CoordinatesVector leftovers;
+  leftovers.dimensions_ = CoordT::D;
+  leftovers.coordinates_.resize(num_leftovers * CoordT::D);
+  std::size_t leftover_index = 0;
+  for (const auto &coord : coords) {
+    for (dim_t axis = 0; axis < CoordT::D; ++axis)
+      leftovers.coordinates_[leftover_index + axis * num_leftovers] =
+          coord.component(axis);
+    ++leftover_index;
+  }
 
   return std::make_pair(std::move(node_counts_per_rank), std::move(leftovers));
 }
@@ -1012,7 +1029,7 @@ compute_spatial_connections(SpatialManagerState &manager,
  * own) and copied into flat arrays (`slice_conversion_time`), in the order of
  * the leaf queues of the slice. The coordinates are stored per dimension:
  * every x, then every y (then every z). The masks are released when the call
- * succeeds (`cleanup_time`). With no node the result stays default.
+ * succeeds (`cleanup_time`). With no node only the dimension count is set.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param manager the dimension-independent state of the manager
@@ -1026,14 +1043,14 @@ compute_spatial_connections(SpatialManagerState &manager,
  * @throws std::out_of_range if the population does not exist.
  * @throws std::invalid_argument as `initialize_mask_parameters`.
  *
- * @see IndexedNodeCoordinates
+ * @see CoordinatesVector
  * @ingroup manager
  */
 template <Coordinate CoordT>
-IndexedNodeCoordinates get_nodes(SpatialManagerState &manager,
-                                 DimensionState<CoordT> &state,
-                                 const std::optional<std::size_t> &index,
-                                 const MaskParameters &mask_parameters) {
+CoordinatesVector get_nodes(SpatialManagerState &manager,
+                            DimensionState<CoordT> &state,
+                            const std::optional<std::size_t> &index,
+                            const MaskParameters &mask_parameters) {
   throw_if_not_initialized(manager, state);
 
   const auto *const dist_tns =
@@ -1053,14 +1070,14 @@ IndexedNodeCoordinates get_nodes(SpatialManagerState &manager,
 
   ScopedTimer sct(manager.rank_timer_registry_, "slice_conversion_time");
 
-  IndexedNodeCoordinates res;
+  CoordinatesVector res;
+  res.dimensions_ = CoordT::D;
 
   std::size_t total_size = 0;
   for (const auto &leaf_nodes : slice)
     total_size += leaf_nodes.size();
 
   if (0 < total_size) {
-    res.dimensions_ = CoordT::D;
     res.indexes_.resize(total_size);
     res.coordinates_.resize(CoordT::D * total_size);
 
@@ -1356,7 +1373,7 @@ NodeCountVector SpatialManager::distribute_nodes_in_grid(
   });
 }
 
-std::pair<NodeCountVector, std::vector<space_t>>
+std::pair<NodeCountVector, CoordinatesVector>
 SpatialManager::insert_positions_in_grid(
     const dim_t dimensions, const std::span<const space_t> &coordinates) {
   return _dispatch([&](auto &state) {
@@ -1406,7 +1423,7 @@ SpatialManager::compute_spatial_connections(
   });
 }
 
-IndexedNodeCoordinates
+CoordinatesVector
 SpatialManager::get_nodes(const std::optional<std::size_t> &index,
                           const MaskParameters &mask_parameters) {
   return _dispatch([&](auto &state) {

@@ -150,22 +150,24 @@ void test_root_corner_insertion() {
              ++i)
           corners.emplace(gv->tile_vertices_[2 * i],
                           gv->tile_vertices_[2 * i + 1]);
-        std::vector<space_t> xy;
+        // Per dimension: every x, then every y
+        std::vector<space_t> xy(2 * corners.size());
+        std::size_t corner = 0;
         for (const auto &[x, y] : corners) {
-          xy.push_back(x);
-          xy.push_back(y);
+          xy[corner] = x;
+          xy[corners.size() + corner++] = y;
         }
-        PositionViewStruct positions;
+        CoordinatesViewStruct positions;
         positions.dimensions_ = 2;
-        positions.coord_count_ = xy.size();
+        positions.count_ = corners.size();
         positions.coordinates_ = xy.data();
         const auto [counts, left] = capi.insert_positions_in_grid(positions);
         (void)counts;
-        require(left->coord_count_ == 0,
-                shape + " grid at " + std::to_string(origin) + ", angle " +
-                    std::to_string(angle) + ": " +
-                    std::to_string(left->coord_count_ / 2) +
-                    " root-corner positions left over");
+        require(left->count_ == 0, shape + " grid at " +
+                                       std::to_string(origin) + ", angle " +
+                                       std::to_string(angle) + ": " +
+                                       std::to_string(left->count_) +
+                                       " root-corner positions left over");
       }
   capi.reset();
 }

@@ -134,10 +134,12 @@ def update_verbosity():
     logging.basicConfig(level=args.verbosity, handlers=(stdout,))
 
 
-def expect_value_error(call: typing.Callable, *call_args, match: str = "") -> str:
+def expect_value_error(
+    call: typing.Callable, *call_args, match: str = "", **call_kwargs
+) -> str:
     """Call and require a ValueError whose message contains match"""
     try:
-        call(*call_args)
+        call(*call_args, **call_kwargs)
     except ValueError as e:
         assert match in str(e), str(e)
         return str(e)
@@ -307,7 +309,7 @@ def check_population(
     local = sequences.get(rank, {})
     if not local:
         assert sp_ns.local_index is None and sp_ns.local_length is None
-        assert nestgpu.get_node_positions(sp_ns) == ([], [])
+        assert nestgpu.get_node_positions(sp_ns) == ([], [[]] * dims)
         return
     assert sp_ns.local_index == min(first for first, _ in local.values())
     assert sp_ns.local_length == sum(count for _, count in local.values())
@@ -361,27 +363,66 @@ def check_mask_slice(sp_ns, ball_name: str, radius: float, dims: int) -> None:
             assert index in sliced_set, index
 
 
+def inserted_points(sp_ins) -> list:
+    """The positions of a population's nodes on every rank, point by point"""
+    _, coordinates = nestgpu.get_node_positions(sp_ins)
+    return [
+        point for part in MPI.COMM_WORLD.allgather(coordinates) for point in zip(*part)
+    ]
+
+
 def check_insertion(tiles: typing.Dict[int, list], dims: int) -> None:
     """Positions all outside the grid are rejected; the center of tile 0 is
     inserted with the status and port count and read back by the rank that
-    owns it, and a point outside the grid comes back as the only leftover;
-    positions of another dimension are rejected"""
+    owns it, and a point outside the grid comes back as the only leftover,
+    the same on every rank, in the layout of the input: point by point, per
+    dimension, and from a NumPy array per dimension. The same positions given
+    per dimension place the same node. An input without points and a square
+    one (as many points as dimensions) without point_major are rejected, and
+    so are positions of another dimension."""
     outside = [OUTSIDE] * dims
-    expect_value_error(nestgpu.insert_positions_in_grid, MODEL, [outside])
+    expect_value_error(
+        nestgpu.insert_positions_in_grid, MODEL, [outside], point_major=True
+    )
     center = np.mean(tiles[0], axis=0).tolist()
     sp_ins, leftovers = nestgpu.insert_positions_in_grid(
-        MODEL, [center, outside], NUM_PORTS, {"I_e": 7.0}
+        MODEL, [center, outside], NUM_PORTS, {"I_e": 7.0}, point_major=True
     )
     assert sp_ins.total_length == 1, sp_ins.total_length
     assert leftovers == [outside], leftovers
-    _, coordinates = nestgpu.get_node_positions(sp_ins)
-    points = [
-        point for part in MPI.COMM_WORLD.allgather(coordinates) for point in zip(*part)
-    ]
+    assert all(part == leftovers for part in MPI.COMM_WORLD.allgather(leftovers))
+    points = inserted_points(sp_ins)
     assert len(points) == 1 and np.allclose(points[0], center, atol=1e-12), points
     if sp_ins.local_index is not None:
         check_status(sp_ins, 7.0)
-    expect_value_error(nestgpu.insert_positions_in_grid, MODEL, [[0.0] * (5 - dims)])
+
+    # The same two positions per dimension
+    per_dimension = [[c, o] for c, o in zip(center, outside)]
+    sp_again, leftovers = nestgpu.insert_positions_in_grid(
+        MODEL, per_dimension, NUM_PORTS, point_major=False
+    )
+    assert sp_again.total_length == 1 and leftovers == [[o] for o in outside]
+    assert inserted_points(sp_again) == points
+
+    # A NumPy array per dimension, of three insertable points and one outside
+    array = np.array([center, center, center, outside]).T
+    sp_array, leftovers = nestgpu.insert_positions_in_grid(MODEL, array, NUM_PORTS)
+    assert sp_array.total_length == 3 and leftovers == [[o] for o in outside]
+
+    # Rows without points are rejected before the library spends a population
+    expect_value_error(
+        nestgpu.insert_positions_in_grid, MODEL, [[]] * dims, match="empty"
+    )
+    # Ambiguous without the keyword; another dimension is the library's error
+    expect_value_error(
+        nestgpu.insert_positions_in_grid, MODEL, [center] * dims, match="point_major"
+    )
+    expect_value_error(
+        nestgpu.insert_positions_in_grid,
+        MODEL,
+        [[0.0] * (5 - dims)],
+        point_major=True,
+    )
 
 
 # Per dimension: a ball (for slices and the raw-key check) and one mask per

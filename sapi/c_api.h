@@ -467,17 +467,19 @@ struct CAPI {
    * it is returned as a leftover. The leftover coordinates are kept by `gc_`
    * with the view structure, so `free_gc` releases both.
    *
-   * @param positions the points one after the other (x, y(, z) of each);
-   * `coordinates_` may be null only for no position
+   * @param positions the positions, per dimension (every x, then every y,
+   * ...); `coordinates_` may be null only for no position, and `indexes_` is
+   * ignored
    * @return the number of nodes of each rank, indexed by rank, and a view in
-   * `gc_` of the leftover positions, point by point
+   * `gc_` of the leftover positions, per dimension and without node indexes
    * @throws std::runtime_error if no grid exists
-   * @throws std::invalid_argument for a null pointer with a nonzero count, or
-   * a dimension that is not the grid's
+   * @throws std::invalid_argument for a null pointer with a nonzero count, a
+   * dimension that is not the grid's, or more positions than the manager
+   * accepts
    * @see SpatialManager::insert_positions_in_grid
    */
-  std::pair<NodeCountVector, PositionViewStruct *>
-  insert_positions_in_grid(const PositionViewStruct &positions);
+  std::pair<NodeCountVector, CoordinatesViewStruct *>
+  insert_positions_in_grid(const CoordinatesViewStruct &positions);
 
   /**
    * @brief Second step of inserting positions: inserts them in the tiles.
@@ -548,8 +550,8 @@ struct CAPI {
    * The positions are a copy of the manager's data, kept by `view_gc_` with
    * `as_view` true (the caller keeps views into it) and by `gc_` otherwise
    * (the caller copies it before `free_gc`); see the group `capi`. The
-   * coordinates are stored per dimension (every x, then every
-   * y, ...).
+   * coordinates are stored per dimension (every x, then every y, ...), and
+   * `dimensions_` is set also without nodes.
    *
    * @param index population to export; unset for all populations
    * @param mask_parameters masks, of which the source mask selects the nodes
@@ -561,9 +563,9 @@ struct CAPI {
    * @throws std::invalid_argument for invalid masks
    * @see SpatialManager::get_nodes
    */
-  NodesViewStruct *view_node_positions(const OptionalIndex &index,
-                                       const MPStruct &mask_parameters,
-                                       const bool as_view = true);
+  CoordinatesViewStruct *view_node_positions(const OptionalIndex &index,
+                                             const MPStruct &mask_parameters,
+                                             const bool as_view = true);
 
   /**
    * @brief View of the connections of a connection call, by partner rank.

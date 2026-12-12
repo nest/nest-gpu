@@ -48,16 +48,16 @@ void empty_population_test(ApiTest &t, const split_t splits) {
   // population too
   std::size_t inserted = 0;
   t.expect_no_throw("empty insertion", [&] {
-    const PositionViewStruct no_positions{2, 0, nullptr};
+    const CoordinatesViewStruct no_positions{2, 0, nullptr, nullptr};
     const auto [counts, leftovers] =
         t.capi.insert_positions_in_grid(no_positions);
-    t.expect(leftovers->coord_count_ == 0, "no leftovers");
+    t.expect(leftovers->count_ == 0, "no leftovers");
     inserted = t.capi.insert_positions_in_tiles(RankNodeSequenceMap{});
   });
 
   std::size_t viewed = 1;
   t.expect_no_throw("view empty population", [&] {
-    viewed = t.capi.view_node_positions({true, empty}, MPStruct{})->node_count_;
+    viewed = t.capi.view_node_positions({true, empty}, MPStruct{})->count_;
   });
   t.expect(viewed == 0, "no nodes in the empty population",
            std::to_string(viewed));
@@ -100,7 +100,7 @@ void discard_test(ApiTest &t) {
       "Incorrect node generation data cache");
 
   t.expect_no_throw("abandoned insertion", [&] {
-    const PositionViewStruct no_positions{2, 0, nullptr};
+    const CoordinatesViewStruct no_positions{2, 0, nullptr, nullptr};
     t.capi.insert_positions_in_grid(no_positions);
   });
   t.expect(t.capi.discard_pending_node_insertion(),

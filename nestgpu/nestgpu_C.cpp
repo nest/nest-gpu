@@ -1929,17 +1929,17 @@ sapi::PairT<bool, sapi::SpatialNodeSequence> generate_nodes_in_grid(
   return pair;
 }
 
-sapi::TripletT<bool, sapi::SpatialNodeSequence, sapi::PositionViewStruct *>
+sapi::TripletT<bool, sapi::SpatialNodeSequence, sapi::CoordinatesViewStruct *>
 insert_positions_in_grid(const sapi::CharArray &model_name,
-                         const sapi::PositionViewStruct &positions,
+                         const sapi::CoordinatesViewStruct &positions,
                          int num_ports) {
-  sapi::TripletT<bool, sapi::SpatialNodeSequence, sapi::PositionViewStruct *>
+  sapi::TripletT<bool, sapi::SpatialNodeSequence, sapi::CoordinatesViewStruct *>
       triplet;
   BEGIN_ERR_PROP {
     const auto [nodes_per_rank, leftovers] =
         capi.insert_positions_in_grid(positions);
 
-    if (leftovers->coord_count_ == positions.coord_count_) {
+    if (leftovers->count_ == positions.count_) {
       // SAPI queued the (empty) insertion data; consume it as an empty
       // population, which no node sequence refers to, before rejecting
       capi.insert_positions_in_tiles(sapi::RankNodeSequenceMap{});
@@ -2044,7 +2044,7 @@ compute_spatial_connections(std::size_t source_index, std::size_t target_index,
   return opt;
 }
 
-sapi::NodesViewStruct *
+sapi::CoordinatesViewStruct *
 view_node_positions(sapi::OptionalIndex index,
                     const sapi::MPStruct &mask_parameters, bool as_view) {
   BEGIN_ERR_PROP {

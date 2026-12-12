@@ -262,25 +262,31 @@ std::size_t CAPI::generate_nodes_in_tiles(
       node_sequences_per_rank, get_distribution_mode(distribution_mode));
 }
 
-std::pair<NodeCountVector, PositionViewStruct *>
-CAPI::insert_positions_in_grid(const PositionViewStruct &positions) {
+std::pair<NodeCountVector, CoordinatesViewStruct *>
+CAPI::insert_positions_in_grid(const CoordinatesViewStruct &positions) {
   auto &manager = _manager();
 
   // No positions (an empty population) may come without a pointer
-  if (positions.coordinates_ == nullptr && positions.coord_count_ != 0)
+  if (positions.coordinates_ == nullptr && positions.count_ != 0)
     throw std::invalid_argument("Invalid positions to insert");
+  // The value count must not wrap around; the manager limits the count further
+  if (0 < positions.dimensions_ &&
+      std::numeric_limits<std::size_t>::max() / positions.dimensions_ <
+          positions.count_)
+    throw std::invalid_argument("Too many positions to insert");
 
   auto [node_counts_per_rank, leftovers] = manager.insert_positions_in_grid(
       positions.dimensions_,
-      std::span<const space_t>(positions.coordinates_, positions.coord_count_));
+      std::span<const space_t>(positions.coordinates_,
+                               positions.count_ * positions.dimensions_));
 
-  auto uptr = std::make_unique<std::vector<space_t>>(std::move(leftovers));
-  const auto ptr = uptr.get();
+  auto uptr = std::make_unique<CoordinatesVector>(std::move(leftovers));
+  // The data is collected only once its view is built, as in
+  // view_node_positions
+  const auto view = make_view_from_coordinates_vector(*uptr, gc_);
   gc_.collect(std::move(uptr));
 
-  return std::make_pair(
-      std::move(node_counts_per_rank),
-      make_view_from_positions(positions.dimensions_, *ptr, gc_));
+  return std::make_pair(std::move(node_counts_per_rank), view);
 }
 
 std::size_t CAPI::insert_positions_in_tiles(
@@ -306,21 +312,21 @@ CAPI::compute_spatial_connections(const std::size_t source_index,
       cpstruct_to_conn_params(connection_parameters));
 }
 
-NodesViewStruct *CAPI::view_node_positions(const OptionalIndex &index,
-                                           const MPStruct &mask_parameters,
-                                           const bool as_view) {
+CoordinatesViewStruct *
+CAPI::view_node_positions(const OptionalIndex &index,
+                          const MPStruct &mask_parameters, const bool as_view) {
   auto &manager = _manager();
 
   std::optional<std::size_t> opt_idx;
   if (index.first_)
     opt_idx.emplace(index.second_);
 
-  auto uptr = std::make_unique<IndexedNodeCoordinates>(
+  auto uptr = std::make_unique<CoordinatesVector>(
       manager.get_nodes(opt_idx, mpstruct_to_mask_params(mask_parameters)));
   // The data is collected only once its view is built, so a failed view
   // leaves only its empty view structure behind, not the data
   auto &collector = as_view ? view_gc_ : gc_;
-  const auto view = make_view_from_indexed_node_coords(*uptr, collector);
+  const auto view = make_view_from_coordinates_vector(*uptr, collector);
   collector.collect(std::move(uptr));
 
   return view;

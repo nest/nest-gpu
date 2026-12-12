@@ -9,11 +9,13 @@ and the structures mirror those of api_containers.h. check_abi_layout compares
 both with the library's own layout table, so a change on one side only fails
 with the names of the mismatched types instead of reading wrong bytes.
 
-The view structures (NodesViewStruct, PositionViewStruct, ConnectionViewStruct,
+The view structures (CoordinatesViewStruct, ConnectionViewStruct,
 ConnectionCountsViewStruct, GridViewStruct) convert in both directions:
-from_tuple copies Python data into ctypes arrays, to_tuple copies library data
-into lists, and to_np_data returns read-only NumPy arrays over the library's
-memory without copying. NumPy is optional: only to_np_data needs it.
+from_tuple (from_positions for CoordinatesViewStruct) copies Python data into
+ctypes arrays, to_tuple copies library data into lists, and to_np_data returns
+read-only NumPy arrays over the library's memory without copying. NumPy is
+optional: to_np_data needs it, and from_positions uses it to pass suitable
+arrays without copying.
 
 Authors: JoseJVS.
 
@@ -96,9 +98,9 @@ def nested_lists(flat: list, shape: typing.Tuple[int, ...]) -> list:
     empty lists. Each nesting level copies its slices, so the cost is about
     (len(shape) - 1) * len(flat) copied values.
 
-    The shape encodes the layout of flat: node coordinates are stored per
-    dimension, so their shape is (dimensions, nodes); positions are stored
-    point by point, so theirs is (positions, dimensions).
+    The shape encodes the layout of flat: coordinates are stored per
+    dimension, so their shape is (dimensions, points); grid vertices are
+    stored point by point, so theirs is (tiles, vertices, dimensions).
     """
     if len(shape) == 1:
         return flat
@@ -144,70 +146,148 @@ def filled_array_of(
     return array
 
 
-class NodesViewStruct(ctypes.Structure):
-    """Mirror of the library's nodes view: node indexes with their
-    coordinates. coordinates_ holds dimensions_ * node_count_ values stored
+def positions_point_major(
+    shape: typing.Tuple[int, int], point_major: bool | None
+) -> bool:
+    """Whether positions of shape (rows, columns) are read point by point:
+    point_major when given, otherwise per dimension. Without point_major,
+    raises ValueError for a square shape of 2 or 3 (as many points as
+    dimensions, which reads either way, e.g. [[x1, y1], [x2, y2]]) and for a
+    shape that fits only point by point."""
+    if point_major is not None:
+        return bool(point_major)
+    rows, columns = shape
+    if rows == columns and rows in (2, 3):
+        raise ValueError(
+            f"Ambiguous positions: {rows} points of {rows} coordinates read the "
+            "same per dimension and point by point; pass point_major=True or "
+            "point_major=False"
+        )
+    if rows not in (2, 3) and columns in (2, 3):
+        raise ValueError(
+            f"Positions of shape ({rows}, {columns}) are point by point; pass "
+            "point_major=True"
+        )
+    return False
+
+
+class CoordinatesViewStruct(ctypes.Structure):
+    """Mirror of the library's coordinates view: positions, with their node
+    indexes for nodes. coordinates_ holds dimensions_ * count_ values stored
     per dimension (every x, then every y, then every z), so as an array it
-    has shape (dimensions, nodes). A view without nodes has dimensions_ and
-    node_count_ 0 and null pointers."""
+    has shape (dimensions, points); indexes_ is set only for nodes. A view
+    without points has count_ 0 and null pointers; the library sets
+    dimensions_ also then."""
 
     _fields_ = [
         ("dimensions_", dim_t),
-        ("node_count_", ctypes.c_size_t),
+        ("count_", ctypes.c_size_t),
         ("indexes_", ctypes.POINTER(nix_t)),
         ("coordinates_", ctypes.POINTER(space_t)),
     ]
 
-    def from_tuple(
-        self,
-        t: typing.Tuple[
-            typing.Sequence[int],
-            typing.Sequence[typing.Sequence[float]],
-        ],
-    ) -> None:
-        """Fill from (indexes, coordinates), where coordinates[d][i] is the
-        coordinate d of node i: one row per dimension (2 or 3), each as long
-        as indexes. An empty tuple gives an empty struct; a wrong
-        structure raises ValueError, an element ctypes cannot convert raises
-        TypeError. Validation errors leave the struct unchanged; an error
-        while copying empties it."""
-        if len(t) < 1:
-            self.dimensions_ = 0
-            self.node_count_ = 0
-            self.indexes_ = None
-            self.coordinates_ = None
-            return
+    def from_positions(
+        self, positions: typing.Any, point_major: bool | None = None
+    ) -> bool:
+        """Fill with positions without node indexes, stored per dimension,
+        and return whether they were read point by point.
 
-        elif len(t) != 2:
-            raise ValueError("Invalid nodes coords tuple")
+        positions is a two-dimensional sequence or NumPy array, per dimension
+        ([xs, ys(, zs)], shape (dimensions, points)) with point_major False,
+        or point by point ([[x, y(, z)], ...], shape (points, dimensions))
+        with point_major True. Without point_major (None) it is read per
+        dimension, and ValueError is raised for an input that fits only point
+        by point and for one with as many points as dimensions (2 points in
+        2D, 3 in 3D), which would otherwise be read transposed without any
+        error (see positions_point_major).
 
-        indexes_length = len(t[0])
-        dimensions_length = len(t[1])
-        if (
-            indexes_length < 1
-            or dimensions_length < 2
-            or 3 < dimensions_length
-            or any(len(c) != indexes_length for c in t[1])
-        ):
-            raise ValueError("Invalid nodes coords tuple")
+        With NumPy, a C-contiguous float64 array of shape (dimensions, points)
+        is passed without copying; any other input is copied once into such
+        an array (by NumPy in C, or by ctypes without NumPy). The struct keeps
+        the buffer alive as _buffer, a Python attribute that a copy of the
+        struct does not carry: pass the struct itself to the library, which
+        copies the positions during the call that reads them. Raises
+        ValueError for a ragged, non-numeric or not two-dimensional input and
+        for a dimension count other than 2 or 3. On an error the struct is
+        left empty.
+        """
+        self.dimensions_ = 0
+        self.count_ = 0
+        self.indexes_ = None
+        self.coordinates_ = None
+        self._buffer = None
+        if NP is not None:
+            try:
+                array = NP.asarray(positions)
+            except (TypeError, ValueError) as e:
+                raise ValueError(f"Invalid positions: {e}") from e
+            # Numbers only, as without NumPy: no strings parsed as numbers
+            if array.dtype.kind not in "biuf":
+                raise ValueError(f"Invalid positions: values of type {array.dtype}")
+            array = NP.asarray(array, dtype=NP.dtype(space_t))
+            if array.ndim != 2:
+                raise ValueError(
+                    "Invalid positions: expected two dimensions of nesting"
+                )
+            shape = array.shape
+        else:
+            try:
+                rows = [list(row) for row in positions]
+            except TypeError as e:
+                raise ValueError(f"Invalid positions: {e}") from e
+            if len(rows) < 1 or len({len(row) for row in rows}) != 1:
+                raise ValueError("Invalid positions: empty or ragged sequence")
+            shape = (len(rows), len(rows[0]))
 
-        try:
-            self.dimensions_ = dimensions_length
-            self.node_count_ = indexes_length
-            self.indexes_ = filled_array_of(nix_t, t[0], indexes_length, "node indexes")
-            self.coordinates_ = filled_array_of(
-                space_t,
-                itertools.chain.from_iterable(t[1]),
-                indexes_length * dimensions_length,
-                "node coordinates",
+        point_major = positions_point_major(shape, point_major)
+        dimensions, count = reversed(shape) if point_major else shape
+        if dimensions not in (2, 3):
+            raise ValueError(
+                f"Invalid positions: {dimensions} coordinates per point, "
+                "expected 2 or 3"
             )
 
-        except Exception as e:
-            self.dimensions_ = 0
-            self.node_count_ = 0
-            self.indexes_ = None
-            self.coordinates_ = None
-            raise e
+        if NP is not None:
+            buffer = NP.ascontiguousarray(array.T if point_major else array)
+            pointer = buffer.ctypes.data_as(ctypes.POINTER(space_t)) if count else None
+        else:
+            values = itertools.chain.from_iterable(zip(*rows) if point_major else rows)
+            try:
+                buffer = filled_array_of(
+                    space_t, values, dimensions * count, "positions"
+                )
+            except TypeError as e:
+                raise ValueError(f"Invalid positions: {e}") from e
+            pointer = buffer if count else None
+        self.dimensions_ = dimensions
+        self.count_ = count
+        self.coordinates_ = pointer
+        self._buffer = buffer
+        return point_major
+
+    def _check(self, nodes: bool = False) -> None:
+        """Raise ValueError unless the struct is consistent, and with nodes
+        unless it has node indexes for its points"""
+        if (
+            (0 < self.count_ and self.dimensions_ not in (2, 3))
+            or (bool(self.indexes_) and self.count_ < 1)
+            or (nodes and 0 < self.count_ and not self.indexes_)
+        ):
+            raise ValueError("Corrupted CoordinatesViewStruct")
+        check_count_ptrs(self.count_, (self.coordinates_,), "CoordinatesViewStruct")
+
+    def to_positions(
+        self, point_major: bool = False
+    ) -> typing.List[typing.List[float]]:
+        """Copy the coordinates to lists: one list per dimension, each count_
+        long, or with point_major one [x, y(, z)] list per point. Without
+        points: one empty list per dimension, or []."""
+        self._check()
+        rows = nested_lists(
+            num_ptr_to_list(self.coordinates_, self.dimensions_ * self.count_),
+            (self.dimensions_, self.count_),
+        )
+        return [list(point) for point in zip(*rows)] if point_major else rows
 
     def to_tuple(
         self,
@@ -215,121 +295,27 @@ class NodesViewStruct(ctypes.Structure):
         typing.List[int],
         typing.List[typing.List[float]],
     ]:
-        """Copy to (indexes, coordinates) lists, with coordinates[d][i] the
-        coordinate d of node i; ([], []) without nodes"""
-        if (0 < self.node_count_) != (0 < self.dimensions_):
-            raise ValueError("Corrupted NodesViewStruct")
-
-        check_count_ptrs(
-            self.node_count_, (self.indexes_, self.coordinates_), "NodesViewStruct"
-        )
-        if self.node_count_ < 1:
-            return [], []
-
-        return self.indexes_[: self.node_count_], nested_lists(
-            self.coordinates_[: self.dimensions_ * self.node_count_],
-            (self.dimensions_, self.node_count_),
-        )
+        """Copy a view of nodes to (indexes, coordinates) lists: the node
+        indexes and the coordinates per dimension, with coordinates[d][i] the
+        coordinate d of node i (see to_positions). Raises ValueError for
+        points without node indexes."""
+        self._check(nodes=True)
+        return num_ptr_to_list(self.indexes_, self.count_), self.to_positions()
 
     def to_np_data(self) -> tuple:
-        """Read-only NumPy views (indexes, coordinates) of shapes (nodes,) and
-        (dimensions, nodes), over the library's memory without copying: they
-        are valid as long as the library keeps that memory (see the view_
-        wrappers of spatial_api). Without nodes they are empty arrays of the
-        same dtypes and shapes."""
+        """Read-only NumPy views (indexes, coordinates) of a view of nodes,
+        of shapes (nodes,) and (dimensions, nodes), over the library's memory
+        without copying: they are valid as long as the library keeps that
+        memory (see the view_ wrappers of spatial_api). Without nodes,
+        coordinates has shape (dimensions, 0). The transpose, coordinates.T,
+        is a (nodes, dimensions) view, also without copying. Raises
+        ValueError for points without node indexes."""
         if NP is None:
-            raise RuntimeError("Cannot create node views without Numpy")
-
-        elif (0 < self.node_count_) != (0 < self.dimensions_):
-            raise ValueError("Corrupted NodesViewStruct")
-
-        check_count_ptrs(
-            self.node_count_, (self.indexes_, self.coordinates_), "NodesViewStruct"
+            raise RuntimeError("Cannot create coordinate views without Numpy")
+        self._check(nodes=True)
+        return np_view(self.indexes_, (self.count_,)), np_view(
+            self.coordinates_, (self.dimensions_, self.count_)
         )
-        return np_view(self.indexes_, (self.node_count_,)), np_view(
-            self.coordinates_, (self.dimensions_, self.node_count_)
-        )
-
-
-class PositionViewStruct(ctypes.Structure):
-    """Mirror of the library's positions view. coordinates_ holds the points
-    one after the other (x, y(, z) of the first point, then of the second,
-    ...), so as an array it has shape (positions, dimensions). coord_count_
-    counts values, not points: it is dimensions_ times the number of points.
-    An empty view has coord_count_ 0 and a null pointer; the library still
-    sets dimensions_."""
-
-    _fields_ = [
-        ("dimensions_", dim_t),
-        ("coord_count_", ctypes.c_size_t),
-        ("coordinates_", ctypes.POINTER(space_t)),
-    ]
-
-    def from_tuple(
-        self,
-        t: typing.Sequence[typing.Sequence[float]],
-    ) -> None:
-        """Fill from point-major positions [[x, y(, z)], ...]. On an empty
-        sequence or an error the struct is left empty.
-
-        The values are flattened lazily by itertools.chain.from_iterable into
-        the order the library reads, and (space_t * coord_count) is the ctypes
-        array type of that length: calling it with the values allocates the
-        buffer and converts each element (TypeError for a value that is not a
-        number; the dimension check above guarantees the count). The array is
-        complete before any field is assigned, so a failed fill leaves the
-        struct empty. Assigning it to the pointer field keeps it alive through
-        the struct's _objects. The unpacking holds a temporary tuple of all
-        the Python values, which costs memory for very large inputs.
-        """
-        self.dimensions_ = 0
-        self.coord_count_ = 0
-        self.coordinates_ = None
-        if len(t) < 1:
-            return
-
-        dimensions_length = len(t[0])
-        if (
-            dimensions_length < 2
-            or 3 < dimensions_length
-            or any(len(c) != dimensions_length for c in t)
-        ):
-            raise ValueError("Mismatched dimensions in position sequence")
-
-        coord_count = len(t) * dimensions_length
-        coordinates = (space_t * coord_count)(*itertools.chain.from_iterable(t))
-        self.dimensions_ = dimensions_length
-        self.coord_count_ = coord_count
-        self.coordinates_ = coordinates
-
-    def _num_positions(self) -> int:
-        """The number of positions, after checking the struct is consistent"""
-        num_positions, remainder = divmod(self.coord_count_, max(self.dimensions_, 1))
-        if (
-            self.dimensions_ < 2
-            or 3 < self.dimensions_
-            or remainder != 0
-            or (0 < self.coord_count_) != bool(self.coordinates_)
-        ):
-            raise ValueError("Corrupted PositionViewStruct")
-        return num_positions
-
-    def to_tuple(self) -> typing.List[typing.List[float]]:
-        """Copy to point-major positions [[x, y(, z)], ...]"""
-        num_positions = self._num_positions()
-        if num_positions < 1:
-            return []
-        return nested_lists(
-            self.coordinates_[: self.coord_count_], (num_positions, self.dimensions_)
-        )
-
-    def to_np_data(self) -> typing.Any:
-        """Read-only NumPy view of shape (positions, dimensions) over the
-        library's memory, without copying: it is valid as long as the library
-        keeps that memory."""
-        if NP is None:
-            raise RuntimeError("Cannot create position views without Numpy")
-        return np_view(self.coordinates_, (self._num_positions(), self.dimensions_))
 
 
 class ConnectionViewStruct(ctypes.Structure):
@@ -857,7 +843,7 @@ ParameterNamesPairArray = pair_array_template(CharArray, NestedCharArray)
 SizeTArray = array_template(ctypes.c_size_t)
 NodeGenerationResult = pair_template(ctypes.c_bool, SpatialNodeSequence)
 NodeInsertionResult = triplet_template(
-    ctypes.c_bool, SpatialNodeSequence, ctypes.POINTER(PositionViewStruct)
+    ctypes.c_bool, SpatialNodeSequence, ctypes.POINTER(CoordinatesViewStruct)
 )
 AbiLayoutPairArray = pair_array_template(CharArray, SizeTArray)
 
@@ -1266,8 +1252,7 @@ _ABI_MIRRORS = {
     "size_t": ctypes.c_size_t,
     "uint8_t": ctypes.c_uint8,
     "int": ctypes.c_int,
-    "NodesViewStruct": NodesViewStruct,
-    "PositionViewStruct": PositionViewStruct,
+    "CoordinatesViewStruct": CoordinatesViewStruct,
     "ConnectionViewStruct": ConnectionViewStruct,
     "ConnectionCountsViewStruct": ConnectionCountsViewStruct,
     "GridViewStruct": GridViewStruct,

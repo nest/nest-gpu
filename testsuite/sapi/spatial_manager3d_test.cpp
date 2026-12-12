@@ -208,7 +208,7 @@ std::size_t populate(const largenodeidx_t count,
 std::vector<Node> local_nodes(const std::size_t population,
                               const MPStruct &mask = {}) {
   const auto *view = capi.view_node_positions({true, population}, mask);
-  const auto n = view->node_count_;
+  const auto n = view->count_;
   require(n == 0 || view->dimensions_ == 3, "node view is not 3D");
   std::vector<Node> nodes;
   for (std::size_t i = 0; i < n; ++i)
@@ -397,16 +397,24 @@ void test_insertion(const GridDef &g, const std::vector<Hull> &hulls) {
         coords.insert(coords.end(), {double(m.x), double(m.y), double(m.z)});
       }
 
-  PositionViewStruct positions{3, coords.size(), coords.data()};
+  // The library takes the positions per dimension: every x, then every y,
+  // then every z
+  const std::size_t num_points = coords.size() / 3;
+  std::vector<space_t> axes(coords.size());
+  for (std::size_t i = 0; i < num_points; ++i)
+    for (std::size_t axis = 0; axis < 3; ++axis)
+      axes[i + axis * num_points] = coords[3 * i + axis];
+  CoordinatesViewStruct positions{3, num_points, nullptr, axes.data()};
   const auto [counts, leftovers] = capi.insert_positions_in_grid(positions);
   std::multiset<std::array<space_t, 3>> remaining;
   for (std::size_t i = 0; i < coords.size(); i += 3)
     remaining.insert({coords[i], coords[i + 1], coords[i + 2]});
-  require(leftovers->coord_count_ % 3 == 0, "leftovers are not 3D");
-  for (std::size_t i = 0; i < leftovers->coord_count_; i += 3) {
+  require(leftovers->dimensions_ == 3, "leftovers are not 3D");
+  const auto num_left = leftovers->count_;
+  for (std::size_t i = 0; i < num_left; ++i) {
     const std::array<space_t, 3> c{leftovers->coordinates_[i],
-                                   leftovers->coordinates_[i + 1],
-                                   leftovers->coordinates_[i + 2]};
+                                   leftovers->coordinates_[i + num_left],
+                                   leftovers->coordinates_[i + 2 * num_left]};
     require(-TOL < grid_excess(hulls, {c[0], c[1], c[2]}),
             g.shape + ": a point inside the grid was left over");
     const auto it = remaining.find(c);
@@ -427,12 +435,12 @@ void test_insertion(const GridDef &g, const std::vector<Hull> &hulls) {
   require(inserted == remaining,
           g.shape + ": inserted points differ from the points not left over");
 
-  // 2D positions, and coordinates not a multiple of 3
-  PositionViewStruct planar{2, 4, coords.data()};
+  // 2D positions, and positions of 4 coordinates
+  CoordinatesViewStruct planar{2, 2, nullptr, axes.data()};
   expect_invalid([&] { capi.insert_positions_in_grid(planar); },
                  "2D positions in a 3D grid");
-  PositionViewStruct ragged{3, 4, coords.data()};
-  expect_invalid([&] { capi.insert_positions_in_grid(ragged); },
+  CoordinatesViewStruct four{4, 1, nullptr, axes.data()};
+  expect_invalid([&] { capi.insert_positions_in_grid(four); },
                  "positions of 4 coordinates in a 3D grid");
 }
 

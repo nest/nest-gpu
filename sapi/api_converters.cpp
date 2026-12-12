@@ -80,35 +80,21 @@ void copy_to_nested_charray_from_string_vector(
     copy_to_charray_from_string(cstrings.array_[idx++], str, gc);
 }
 
-void make_view_from_indexed_node_coords(NodesViewStruct &ncs,
-                                        const IndexedNodeCoordinates &inc) {
-  ncs.dimensions_ = inc.dimensions_;
-  ncs.node_count_ = inc.indexes_.size();
-  const auto total_coords = inc.coordinates_.size();
+void make_view_from_coordinates_vector(CoordinatesViewStruct &cvs,
+                                       const CoordinatesVector &cv) {
+  const auto total_coords = cv.coordinates_.size();
+  const auto count = 0 < cv.dimensions_ ? total_coords / cv.dimensions_ : 0;
 
-  if ((0 < ncs.node_count_) != (0 < ncs.dimensions_) ||
-      (total_coords != ncs.dimensions_ * ncs.node_count_))
-    throw std::runtime_error("Invalid indexed node coordinates");
+  if ((0 < total_coords && (cv.dimensions_ < 2 || 3 < cv.dimensions_)) ||
+      (0 < cv.dimensions_ && total_coords % cv.dimensions_ != 0) ||
+      (!cv.indexes_.empty() && cv.indexes_.size() != count))
+    throw std::runtime_error("Invalid coordinates vector");
 
-  if (0 < ncs.node_count_) {
-    ncs.indexes_ = inc.indexes_.data();
-    ncs.coordinates_ = inc.coordinates_.data();
-  } else {
-    ncs.indexes_ = nullptr;
-    ncs.coordinates_ = nullptr;
-  }
-}
-
-void make_view_from_positions(PositionViewStruct &pvs, const dim_t dimensions,
-                              const std::vector<space_t> &coordinates) {
-  if (dimensions < 2 || 3 < dimensions || coordinates.size() % dimensions != 0)
-    throw std::invalid_argument("Invalid coordinates");
-
-  pvs.dimensions_ = dimensions;
-  if (!coordinates.empty()) {
-    pvs.coord_count_ = coordinates.size();
-    pvs.coordinates_ = coordinates.data();
-  }
+  cvs.dimensions_ = cv.dimensions_;
+  cvs.count_ = count;
+  cvs.indexes_ =
+      0 < count && !cv.indexes_.empty() ? cv.indexes_.data() : nullptr;
+  cvs.coordinates_ = 0 < count ? cv.coordinates_.data() : nullptr;
 }
 
 void make_view_from_grid_vertex_map(GridViewStruct &cgrid_vertices,
@@ -334,9 +320,7 @@ template <typename T>
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                      std::type_identity<ArrayT<T>>);
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
-                     std::type_identity<NodesViewStruct>);
-void describe_layout(AbiLayoutEntries &entries, const std::string &path,
-                     std::type_identity<PositionViewStruct>);
+                     std::type_identity<CoordinatesViewStruct>);
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
                      std::type_identity<ConnectionViewStruct>);
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
@@ -494,7 +478,7 @@ void describe_layout(AbiLayoutEntries &entries, const std::string &path,
 }
 
 /**
- * @brief Adds the entries of `NodesViewStruct` and its fields.
+ * @brief Adds the entries of `CoordinatesViewStruct` and its fields.
  *
  * Overload of `describe_layout`.
  *
@@ -502,28 +486,12 @@ void describe_layout(AbiLayoutEntries &entries, const std::string &path,
  * @param path path of the structure
  */
 void describe_layout(AbiLayoutEntries &entries, const std::string &path,
-                     std::type_identity<NodesViewStruct>) {
-  describe_structure<NodesViewStruct>(
-      entries, path, SAPI_ABI_FIELD(NodesViewStruct, dimensions_),
-      SAPI_ABI_FIELD(NodesViewStruct, node_count_),
-      SAPI_ABI_FIELD(NodesViewStruct, indexes_),
-      SAPI_ABI_FIELD(NodesViewStruct, coordinates_));
-}
-
-/**
- * @brief Adds the entries of `PositionViewStruct` and its fields.
- *
- * Overload of `describe_layout`.
- *
- * @param[in,out] entries table to extend
- * @param path path of the structure
- */
-void describe_layout(AbiLayoutEntries &entries, const std::string &path,
-                     std::type_identity<PositionViewStruct>) {
-  describe_structure<PositionViewStruct>(
-      entries, path, SAPI_ABI_FIELD(PositionViewStruct, dimensions_),
-      SAPI_ABI_FIELD(PositionViewStruct, coord_count_),
-      SAPI_ABI_FIELD(PositionViewStruct, coordinates_));
+                     std::type_identity<CoordinatesViewStruct>) {
+  describe_structure<CoordinatesViewStruct>(
+      entries, path, SAPI_ABI_FIELD(CoordinatesViewStruct, dimensions_),
+      SAPI_ABI_FIELD(CoordinatesViewStruct, count_),
+      SAPI_ABI_FIELD(CoordinatesViewStruct, indexes_),
+      SAPI_ABI_FIELD(CoordinatesViewStruct, coordinates_));
 }
 
 /**
@@ -700,8 +668,7 @@ AbiLayoutPairArray *generate_abi_layout_pair_array(GC &gc) {
   add_layout<int>(entries, "int");
 
   // Every structure passed by value or pointer
-  add_layout<NodesViewStruct>(entries, "NodesViewStruct");
-  add_layout<PositionViewStruct>(entries, "PositionViewStruct");
+  add_layout<CoordinatesViewStruct>(entries, "CoordinatesViewStruct");
   add_layout<ConnectionViewStruct>(entries, "ConnectionViewStruct");
   add_layout<ConnectionCountsViewStruct>(entries, "ConnectionCountsViewStruct");
   add_layout<GridViewStruct>(entries, "GridViewStruct");
