@@ -30,17 +30,27 @@ import itertools
 import math
 import numbers
 import sys
+import types
 import typing
 import functools
 
-NP = None
 
-try:
-    import numpy as np
+@functools.cache
+def numpy_module() -> types.ModuleType | None:
+    """NumPy, imported on the first call so that importing nestgpu does not
+    import NumPy; None without it"""
+    try:
+        import numpy
+    except ImportError:
+        return None
+    return numpy
 
-    NP = np
-except ImportError:
-    pass
+
+def _imported_numpy() -> types.ModuleType | None:
+    """NumPy if something already imported it, else None, without importing
+    it: type checks need no import, since a NumPy value exists only once
+    NumPy is imported"""
+    return sys.modules.get("numpy")
 
 
 vp_t: typing.TypeAlias = ctypes.c_int32
@@ -74,11 +84,12 @@ def np_view(ptr: ctypes._Pointer, shape: typing.Tuple[int, ...]) -> typing.Any:
     ctypes type, without copying: the library owns the memory, so writes
     would change its results. A shape without elements gives an empty array
     of that type and shape (ptr may then be null)."""
+    np = numpy_module()
     if 0 in shape:
-        view = NP.empty(shape, dtype=NP.dtype(ptr._type_))
+        view = np.empty(shape, dtype=np.dtype(ptr._type_))
     else:
         check_ptr(ptr)
-        view = NP.ctypeslib.as_array(ptr, shape)
+        view = np.ctypeslib.as_array(ptr, shape)
     view.setflags(write=False)
     return view
 
@@ -126,8 +137,9 @@ def filled_array(
     value as an item assignment would: integers wrap, and a value ctype
     cannot hold raises TypeError. Values that are not an indexable sequence
     (sets, generators) are collected into a tuple first."""
+    numpy = _imported_numpy()
     if not isinstance(values, (list, tuple, range)) and not (
-        NP is not None and isinstance(values, NP.ndarray)
+        numpy is not None and isinstance(values, numpy.ndarray)
     ):
         values = tuple(values)
     array = (ctype * len(values))()
@@ -216,15 +228,16 @@ class CoordinatesViewStruct(ctypes.Structure):
         self.indexes_ = None
         self.coordinates_ = None
         self._buffer = None
-        if NP is not None:
+        np = numpy_module()
+        if np is not None:
             try:
-                array = NP.asarray(positions)
+                array = np.asarray(positions)
             except (TypeError, ValueError) as e:
                 raise ValueError(f"Invalid positions: {e}") from e
             # Numbers only, as without NumPy: no strings parsed as numbers
             if array.dtype.kind not in "biuf":
                 raise ValueError(f"Invalid positions: values of type {array.dtype}")
-            array = NP.asarray(array, dtype=NP.dtype(space_t))
+            array = np.asarray(array, dtype=np.dtype(space_t))
             if array.ndim != 2:
                 raise ValueError(
                     "Invalid positions: expected two dimensions of nesting"
@@ -247,8 +260,8 @@ class CoordinatesViewStruct(ctypes.Structure):
                 "expected 2 or 3"
             )
 
-        if NP is not None:
-            buffer = NP.ascontiguousarray(array.T if point_major else array)
+        if np is not None:
+            buffer = np.ascontiguousarray(array.T if point_major else array)
             pointer = buffer.ctypes.data_as(ctypes.POINTER(space_t)) if count else None
         else:
             values = itertools.chain.from_iterable(zip(*rows) if point_major else rows)
@@ -310,7 +323,7 @@ class CoordinatesViewStruct(ctypes.Structure):
         coordinates has shape (dimensions, 0). The transpose, coordinates.T,
         is a (nodes, dimensions) view, also without copying. Raises
         ValueError for points without node indexes."""
-        if NP is None:
+        if numpy_module() is None:
             raise RuntimeError("Cannot create coordinate views without Numpy")
         self._check(nodes=True)
         return np_view(self.indexes_, (self.count_,)), np_view(
@@ -448,7 +461,7 @@ class ConnectionsViewStruct(ctypes.Structure):
         read-only 1-D NumPy views per partition, over the library's memory
         without copying: they are valid as long as the library keeps that
         memory."""
-        if NP is None:
+        if numpy_module() is None:
             raise RuntimeError("Cannot create connection views without Numpy")
         return [
             tuple(np_view(array, (size,)) for array in arrays)
@@ -555,7 +568,7 @@ class ConnectionCountsViewStruct(ctypes.Structure):
         library's memory without copying: they are valid as long as the
         library keeps that memory. Empty ones are empty arrays of the same
         dtypes."""
-        if NP is None:
+        if numpy_module() is None:
             raise RuntimeError("Cannot create connection views without Numpy")
 
         self._check_pointers()
@@ -729,7 +742,7 @@ class GridViewStruct(ctypes.Structure):
         library keeps that memory. An empty grid gives empty arrays of the
         same dtypes. tile_vertices goes to Matplotlib's PolyCollection as it
         is."""
-        if NP is None:
+        if numpy_module() is None:
             raise RuntimeError("Cannot create grid views without Numpy")
 
         total_tile_size = self.num_tiles_ * self.vertices_per_tile_ * self.dimensions_
@@ -1020,7 +1033,10 @@ def int_range(ctype: type[ctypes._SimpleCData]) -> range:
 
 def is_bool(value: typing.Any) -> bool:
     """Whether value is a Python or NumPy bool"""
-    return isinstance(value, bool) or (NP is not None and isinstance(value, NP.bool_))
+    numpy = _imported_numpy()
+    return isinstance(value, bool) or (
+        numpy is not None and isinstance(value, numpy.bool_)
+    )
 
 
 def is_integer(
@@ -1048,9 +1064,10 @@ def is_sequence_of(
 ) -> bool:
     """An ordered collection (not a string) of a length in lengths whose
     elements all pass is_element"""
+    numpy = _imported_numpy()
     if isinstance(value, (str, bytes)) or not (
         isinstance(value, collections.abc.Sequence)
-        or (NP is not None and isinstance(value, NP.ndarray) and value.ndim > 0)
+        or (numpy is not None and isinstance(value, numpy.ndarray) and value.ndim > 0)
     ):
         return False
     return len(value) in lengths and all(is_element(v) for v in value)

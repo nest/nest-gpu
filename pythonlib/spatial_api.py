@@ -947,12 +947,12 @@ def get_grid_collections(
     collections of the grid's dimension. Raises RuntimeError without
     Matplotlib or NumPy, and ValueError as view_grid_vertices."""
     modules = _matplotlib_collections()
-    if modules is None or ll_sapi.NP is None:
+    np = ll_sapi.numpy_module()
+    if modules is None or np is None:
         raise RuntimeError(
             "Cannot create grid collections without Matplotlib and NumPy"
         )
     mpl_collections, mpl_art3d = modules
-    np = ll_sapi.NP
     # The zero-copy views of view_grid_vertices, and the dimension count,
     # which the library sets also for a rank without tiles
     dimensions, grid = _read_view(

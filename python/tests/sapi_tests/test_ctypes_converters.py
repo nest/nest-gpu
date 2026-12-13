@@ -14,6 +14,7 @@ import ctypes
 import gc
 import itertools
 import math
+import subprocess
 import sys
 import warnings
 from functools import reduce
@@ -147,7 +148,7 @@ def test_node_view_arrays():
     assert indexes.shape == (3,) and coordinates.shape == (2, 3)
     assert indexes.tolist() == t[0] and coordinates.tolist() == t[1]
     # The (points, dimensions) form is a transposed view, not a copy
-    assert coordinates.T.shape == (3, 2) and ll_sapi.NP.shares_memory(
+    assert coordinates.T.shape == (3, 2) and ll_sapi.numpy_module().shares_memory(
         coordinates.T, coordinates
     )
 
@@ -509,9 +510,11 @@ def test_empty_views():
     default = ll_sapi.CoordinatesViewStruct()
     assert default.to_tuple() == ([], [])
     indexes, coordinates = default.to_np_data()
-    assert indexes.shape == (0,) and indexes.dtype == ll_sapi.NP.dtype(ll_sapi.nix_t)
+    assert indexes.shape == (0,) and indexes.dtype == ll_sapi.numpy_module().dtype(
+        ll_sapi.nix_t
+    )
     assert coordinates.shape == (0, 0)
-    assert coordinates.dtype == ll_sapi.NP.dtype(ll_sapi.space_t)
+    assert coordinates.dtype == ll_sapi.numpy_module().dtype(ll_sapi.space_t)
 
     empty = ll_sapi.CoordinatesViewStruct()
     empty.dimensions_ = 3
@@ -525,7 +528,7 @@ def test_empty_views():
     for direction in counts.to_np_data():
         ranks, rank_counts = direction
         assert ranks.shape == rank_counts.shape == (0,)
-        assert ranks.dtype == ll_sapi.NP.dtype(ll_sapi.vp_t)
+        assert ranks.dtype == ll_sapi.numpy_module().dtype(ll_sapi.vp_t)
 
     rank_view = ll_sapi.ConnectionsViewPairArray()
     assert ll_sapi.connections_view_pair_array_to_dict(rank_view) == {}
@@ -599,16 +602,25 @@ def test_from_positions():
 
 
 def test_from_positions_without_numpy():
-    numpy = ll_sapi.NP
-    ll_sapi.NP = None
+    saved = ll_sapi.numpy_module, ll_sapi._imported_numpy
+    ll_sapi.numpy_module = ll_sapi._imported_numpy = lambda: None
     try:
         check_from_positions()
     finally:
-        ll_sapi.NP = numpy
+        ll_sapi.numpy_module, ll_sapi._imported_numpy = saved
+
+
+def test_numpy_imported_on_first_use():
+    # A fresh interpreter: this one has imported NumPy already. Exit 3 means
+    # NumPy was imported; a failed import of nestgpu exits 1 with its error.
+    code = "import sys, nestgpu; sys.exit(3 if 'numpy' in sys.modules else 0)"
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True)
+    assert result.returncode != 3, "importing nestgpu imported NumPy"
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
 
 
 def test_from_positions_arrays():
-    np = ll_sapi.NP
+    np = ll_sapi.numpy_module()
     positions = ll_sapi.CoordinatesViewStruct()
     data_address = lambda: ctypes.addressof(positions.coordinates_.contents)
     # A float64, C-contiguous (dimensions, points) array is passed as it is,
