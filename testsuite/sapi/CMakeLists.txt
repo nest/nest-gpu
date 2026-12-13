@@ -116,13 +116,6 @@ foreach( source IN LISTS sapi_tests_sources )
         OpenMP::OpenMP_CXX
     )
 
-    target_include_directories( "${target}" PRIVATE
-        ${PROJECT_SOURCE_DIR}/sapi
-        ${PROJECT_SOURCE_DIR}/sapi/thirdparty
-        ${PROJECT_BINARY_DIR}/libnestutil
-        ${PROJECT_SOURCE_DIR}/cpp/tests/sapi
-    )
-
     list( APPEND sapi_tests "${target}" )
 endforeach()
 

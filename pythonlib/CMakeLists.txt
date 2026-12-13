@@ -1,4 +1,4 @@
-# pynest/CMakeLists.txt
+# pythonlib/CMakeLists.txt
 #
 # This file is part of NEST GPU.
 #

@@ -1,4 +1,4 @@
-# NestVersionInfo.cmake
+# cmake/VersionInfo.cmake
 #
 # This file is part of NEST GPU.
 #

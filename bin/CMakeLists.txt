@@ -1,4 +1,4 @@
-# CMakeLists.txt
+# bin/CMakeLists.txt
 #
 # This file is part of NEST GPU.
 #

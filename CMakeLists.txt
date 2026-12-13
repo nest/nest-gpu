@@ -57,28 +57,28 @@ endif()
 ################################################################################
 
 # select parallelization scheme
-set( with-gpu-arch 80 CACHE STRING "Specify specific the GPU compute architecture [default=80]." )
-set( with-mpi ON CACHE STRING "Build with MPI parallelization [default=ON]." )
-set( with-openmp ON CACHE STRING "Build with OpenMP parallelization [default=ON]." )
+set( with-gpu-arch 80 CACHE STRING "Specify the GPU compute architecture [default=80]." )
+set( with-mpi ON CACHE STRING "Build with MPI parallelization [default=ON]. To use a specific MPI, give its install path." )
+set( with-openmp ON CACHE STRING "Build with OpenMP parallelization [default=ON]. To use a specific OpenMP, give its install path." )
 
 # external libraries
 # libltdl not yet needed but will be useful for NESTML
-set( with-ltdl OFF CACHE STRING "Build with ltdl library [default=OFF]. To set a specific ltdl, give the  install path. NEST GPU uses ltdl for dynamic loading of external user modules." )
+set( with-ltdl OFF CACHE STRING "Build with ltdl library [default=OFF]. To use a specific ltdl, give its install path. NEST GPU uses ltdl for dynamic loading of external user modules." )
 set( with-libraries OFF CACHE STRING "Link additional libraries [default=OFF]. Give full path. Separate multiple libraries by ';'." )
 set( with-includes OFF CACHE STRING "Add additional include paths [default=OFF]. Give full path without '-I'. Separate multiple include paths by ';'." )
 set( with-defines OFF CACHE STRING "Additional defines, e.g. '-DXYZ=1' [default=OFF]. Separate multiple defines by ';'." )
 
 # compiler options; explicit compiler flags can be given.
-set( with-maxrregcount "55" CACHE STRING "Set a maximum amount of register used when compiling [default=55]." )
-set( with-ptxas-options OFF CACHE STRING "Options for ptxas compiling [default=OFF]. Separate multiple flags by ';'." )
-set( with-optimize ON CACHE STRING "Enable user defined optimizations [default=ON (uses '-O3')]. When OFF, no '-O' flag is passed to the compiler. Separate multiple flags by ';'." )
-set( with-warning ON CACHE STRING "Enable user defined warnings [default=ON (uses '-Wall')]. Separate  multiple flags by ';'." )
-set( with-debug OFF CACHE STRING "Enable user defined debug flags [default=OFF]. When ON, '-g' is used. Separate  multiple flags by ';'." )
-set( with-static-libc OFF CACHE STRING "Statically link to libc and libc++ [default=OFF]" )
+set( with-maxrregcount "55" CACHE STRING "Set the maximum number of registers per thread of CUDA kernels (nvcc --maxrregcount) [default=55]." )
+set( with-ptxas-options OFF CACHE STRING "Options passed to ptxas (nvcc --ptxas-options) [default=OFF]. Separate multiple flags by ';'." )
+set( with-optimize ON CACHE STRING "Enable user defined optimizations [default=ON (uses '-O3;-march=native;-mtune=native')]. When OFF, no optimization flags are passed to the compilers. Separate multiple flags by ';'." )
+set( with-warning ON CACHE STRING "Enable user defined warnings [default=ON (uses '-Wall')]. Separate multiple flags by ';'." )
+set( with-debug OFF CACHE STRING "Enable user defined debug flags [default=OFF]. When ON, '-g' is used (CUDA: '-g;-G'). Separate multiple flags by ';'." )
+set( with-static-libc OFF CACHE STRING "Statically link the C++ runtime (libstdc++ and libgcc) [default=OFF]." )
 
 # generic build configuration
-set( with-version-suffix OFF CACHE STRING "Set a user defined version suffix [default='']." )
-set( with-cpp-tests OFF CACHE STRING "Compile C++ tests [default=ON]." )
+set( with-version-suffix OFF CACHE STRING "Set a user defined version suffix [default=OFF (no suffix)]." )
+set( with-cpp-tests OFF CACHE STRING "Compile the C++ SAPI tests [default=OFF]." )
 
 ################################################################################
 ##################      Project Directory variables           ##################
@@ -133,7 +133,7 @@ nest_process_version_suffix()
 
 include( VersionInfo )
 get_version_info()
-printInfo("-- NEST GPU version: ${NEST_GPU_VERSION_STRING}")
+printInfo("NEST GPU version: ${NEST_GPU_VERSION_STRING}")
 
 ################################################################################
 ##################        Define Subdirectories here          ##################
@@ -163,7 +163,7 @@ if( CMAKE_BUILD_TYPE )
     set( ALL_CXX_FLAGS "${CMAKE_CXX_FLAGS_DEBUG}" )
     set( ALL_CUDA_FLAGS "${CMAKE_CUDA_FLAGS_DEBUG}" )
   elseif( ${CMAKE_BUILD_TYPE} STREQUAL "Release" )
-    set( ALL_CXX_FLAGS "$${CMAKE_CXX_FLAGS_RELEASE}" )
+    set( ALL_CXX_FLAGS "${CMAKE_CXX_FLAGS_RELEASE}" )
     set( ALL_CUDA_FLAGS "${CMAKE_CUDA_FLAGS_RELEASE}" )
   elseif( ${CMAKE_BUILD_TYPE} STREQUAL "RelWithDebInfo" )
     set( ALL_CXX_FLAGS "${CMAKE_CXX_FLAGS_RELWITHDEBINFO}" )

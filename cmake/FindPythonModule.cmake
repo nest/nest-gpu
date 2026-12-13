@@ -1,4 +1,4 @@
-# FindPythonModule.cmake
+# cmake/FindPythonModule.cmake
 #
 # This file is part of NEST GPU.
 #

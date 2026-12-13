@@ -1,4 +1,4 @@
-# ColorMessages.cmake
+# cmake/ColorMessages.cmake
 #
 # This file is part of NEST GPU.
 #

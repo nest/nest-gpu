@@ -1,4 +1,4 @@
-# FindLTDL.cmake
+# cmake/FindLTDL.cmake
 #
 # This file is part of NEST GPU.
 #
