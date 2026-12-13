@@ -20,20 +20,41 @@
 # Here all user defined options will be processed.
 
 
+# Sets CMAKE_CUDA_ARCHITECTURES from with-gpu-arch; called before project().
+# A value given as -DCMAKE_CUDA_ARCHITECTURES or in the CUDAARCHS environment
+# variable wins. Otherwise with-gpu-arch sets it, and later changes of
+# with-gpu-arch apply as long as CMAKE_CUDA_ARCHITECTURES still holds the
+# value it set (NESTGPU_CUDA_ARCHITECTURES_FROM_OPTION, empty when a given
+# value won).
+# A build directory configured before this rule (project() wrote
+# nestgpu_BINARY_DIR, which no -D gives) has no marker; its
+# CMAKE_CUDA_ARCHITECTURES entry is CMake's default (nvcc's, e.g. 75), which
+# with-gpu-arch always overrode, so it is replaced as before.
 function( NESTGPU_PROCESS_CUDA_ARCH )
-  if( with-gpu-arch )
+  if ( NOT with-gpu-arch MATCHES "^(native|all|all-major|[0-9]+[af]?(-real|-virtual)?(;[0-9]+[af]?(-real|-virtual)?)*)$" )
+    # message() rather than printError(), which cuts its text at the first
+    # semicolon, and both the value and the example contain them.
+    message( FATAL_ERROR "with-gpu-arch='${with-gpu-arch}' is not a list of CUDA architectures (e.g. '80', '80;90-real') or 'native', 'all', 'all-major'." )
+  endif ()
 
-    if ( NOT "${with-gpu-arch}" MATCHES "^[0-9]+" )
-      printError( "Incorrect CUDA architecture" )
-    endif ()
+  set( replace_cached OFF )
+  if ( DEFINED CACHE{nestgpu_BINARY_DIR} AND NOT DEFINED CACHE{NESTGPU_CUDA_ARCHITECTURES_FROM_OPTION}
+       AND DEFINED CACHE{CMAKE_CUDA_ARCHITECTURES} )
+    set( replace_cached ON )
+    message( STATUS "Replacing the cached CMAKE_CUDA_ARCHITECTURES=${CMAKE_CUDA_ARCHITECTURES} of an earlier configure by with-gpu-arch=${with-gpu-arch} (from now on, -DCMAKE_CUDA_ARCHITECTURES takes precedence)" )
+  endif ()
 
-    set( CMAKE_CUDA_ARCHITECTURES ${with-gpu-arch} PARENT_SCOPE )
-
-  else()
-
-    set( CMAKE_CUDA_ARCHITECTURES 80 PARENT_SCOPE )
-
-  endif()
+  if ( ( NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND NOT DEFINED ENV{CUDAARCHS} )
+       OR replace_cached
+       OR ( DEFINED CACHE{NESTGPU_CUDA_ARCHITECTURES_FROM_OPTION}
+            AND CMAKE_CUDA_ARCHITECTURES STREQUAL NESTGPU_CUDA_ARCHITECTURES_FROM_OPTION ) )
+    set( CMAKE_CUDA_ARCHITECTURES "${with-gpu-arch}" CACHE STRING "CUDA architectures to build for." FORCE )
+    set( NESTGPU_CUDA_ARCHITECTURES_FROM_OPTION "${with-gpu-arch}" CACHE INTERNAL "with-gpu-arch value that set CMAKE_CUDA_ARCHITECTURES" )
+  elseif ( NOT DEFINED CACHE{NESTGPU_CUDA_ARCHITECTURES_FROM_OPTION} )
+    # The given value won; an empty marker keeps it from being taken for an
+    # earlier configure's default on the next run.
+    set( NESTGPU_CUDA_ARCHITECTURES_FROM_OPTION "" CACHE INTERNAL "with-gpu-arch value that set CMAKE_CUDA_ARCHITECTURES" )
+  endif ()
 endfunction ()
 
 
@@ -207,8 +228,8 @@ endfunction()
 function( NESTGPU_PROCESS_WITH_MAXRREGCOUNT )
   if( with-maxrregcount )
 
-    if ( NOT "${with-maxrregcount}" MATCHES "^[0-9]+" )
-      printError( "Incorrect maxrregcount" )
+    if ( NOT "${with-maxrregcount}" MATCHES "^[0-9]+$" )
+      printError( "with-maxrregcount='${with-maxrregcount}' is not a register count" )
     endif ()
 
     add_compile_options(

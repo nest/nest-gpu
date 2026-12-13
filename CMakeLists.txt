@@ -22,6 +22,15 @@ cmake_minimum_required( VERSION 3.31 )
 # add cmake modules: for all `include(...)` first look here
 list( APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake )
 
+include( ColorMessages )
+# Function definitions only; nestgpu_process_cuda_arch() runs before project().
+include( ProcessOptions )
+
+# The CUDA architectures are processed before project(), which reads
+# CMAKE_CUDA_ARCHITECTURES when it enables CUDA.
+set( with-gpu-arch 80 CACHE STRING "Specify the GPU compute architectures: a list such as '80;90', with optional '-real'/'-virtual' suffixes, or 'native', 'all', 'all-major'. Ignored when CMAKE_CUDA_ARCHITECTURES or CUDAARCHS is given [default=80]." )
+nestgpu_process_cuda_arch()
+
 project( nestgpu LANGUAGES CUDA CXX )
 set( CMAKE_CXX_STANDARD 20 )
 set( CMAKE_CXX_STANDARD_REQUIRED ON )
@@ -35,8 +44,6 @@ set( CMAKE_CUDA_STANDARD_REQUIRED ON )
 
 # reverse the search order for lib extensions
 set( CMAKE_FIND_LIBRARY_SUFFIXES ".so;.dylib;.a;.lib" )
-
-include( ColorMessages )
 
 # check if the given CMAKE_INSTALL_PREFIX is not empty
 if("${CMAKE_INSTALL_PREFIX}" STREQUAL "")
@@ -56,7 +63,7 @@ endif()
 ################################################################################
 
 # select parallelization scheme
-set( with-gpu-arch 80 CACHE STRING "Specify the GPU compute architecture [default=80]." )
+# with-gpu-arch is declared before project().
 set( with-mpi ON CACHE STRING "Build with MPI parallelization [default=ON]. To use a specific MPI, give its install path." )
 set( with-openmp ON CACHE STRING "Build with OpenMP parallelization [default=ON]. To use a specific OpenMP, give its install path." )
 
@@ -77,7 +84,10 @@ set( with-static-libc OFF CACHE STRING "Statically link the C++ runtime (libstdc
 
 # generic build configuration
 set( with-version-suffix OFF CACHE STRING "Set a user defined version suffix [default=OFF (no suffix)]." )
-set( with-cpp-tests OFF CACHE STRING "Compile the C++ SAPI tests [default=OFF]." )
+option( with-cpp-tests "Compile the C++ SAPI tests [default=OFF]." OFF )
+
+# ON, OFF or an install path: the GUI lists ON and OFF, a path can be typed.
+set_property( CACHE with-mpi with-openmp with-ltdl PROPERTY STRINGS ON OFF )
 
 ################################################################################
 ##################                Load includes               ##################
@@ -88,8 +98,8 @@ include( NestGpuDependencies )
 # environment.
 include( NestGpuPython )
 
-# These includes publish function names.
-include( ProcessOptions )
+# These includes publish function names (ProcessOptions is included before
+# project()).
 include( ConfigureSummary )
 include( GetTriple )
 
@@ -100,7 +110,6 @@ get_target_triple( NEST_TARGET_TRIPLE NEST_TARGET_ARCH NEST_TARGET_VENDOR NEST_T
 include( GNUInstallDirs )
 nest_post_process_with_python()
 
-nestgpu_process_cuda_arch()
 nest_process_with_mpi()
 nest_process_with_openmp()
 
