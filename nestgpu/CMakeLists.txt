@@ -30,12 +30,15 @@ target_link_libraries( nestgpu PRIVATE
     sapi_kernel
 )
 
-# Export only the symbols defined here (the C API Python calls), none from
-# the static archives linked in: with with-static-runtime the archives
-# include libstdc++, and exported copies of its symbols get mixed with the
-# libstdc++ that the Python process has already loaded (a crash in
-# std::ostream). Calls between the library's own functions also skip the PLT.
-target_link_options( nestgpu PRIVATE "$<$<PLATFORM_ID:Linux>:-Wl,--exclude-libs,ALL>" )
+# With with-static-runtime, export only the symbols defined here (the C API
+# Python calls), none from the static archives linked in: they then include
+# libstdc++, and exported copies of its symbols get mixed with the libstdc++
+# that the Python process has already loaded (a crash in std::ostream).
+# Without it, everything stays exported, so C++ programs can use the NESTGPU
+# and SAPI classes through this library.
+if ( with-static-runtime )
+  target_link_options( nestgpu PRIVATE "$<$<PLATFORM_ID:Linux>:-Wl,--exclude-libs,ALL>" )
+endif ()
 
 # The installed library finds the CUDA runtime, cuRAND and MPI where it was
 # linked against them (RUNPATH), without LD_LIBRARY_PATH. With

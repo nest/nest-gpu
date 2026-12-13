@@ -59,7 +59,8 @@ External libraries
 +-----------------------------------------------+----------------------------------------------------------------+
 | ``-Dwith-ltdl=[OFF|ON|<path>]``               | Build with ltdl library. To use a specific ltdl, give its      |
 |                                               | install path. NEST GPU uses ltdl for dynamic loading of        |
-|                                               | external user modules. [default=OFF]                           |
+|                                               | external user modules, which needs the shared runtime (not     |
+|                                               | with with-static-runtime). [default=OFF]                       |
 +-----------------------------------------------+----------------------------------------------------------------+
 | ``-Dwith-libraries=<list;of;libraries>``      | Link additional libraries. Give full path. Separate multiple   |
 |                                               | libraries by ';'. [default=OFF]                                |
@@ -103,7 +104,9 @@ Explicit compiler flags can be given, separately for C++ and CUDA sources, as li
 +-----------------------------------------------+----------------------------------------------------------------+
 | ``-Dwith-static-runtime=[OFF|ON]``            | Link the CUDA runtime, cuRAND and the C++ runtime (libstdc++,  |
 |                                               | libgcc) statically. The CUDA driver, MPI, OpenMP and the C     |
-|                                               | library stay shared. [default=OFF]                             |
+|                                               | library stay shared. libnestgpu.so then exports only its C     |
+|                                               | API, not the C++ classes, and with-ltdl cannot be used.        |
+|                                               | [default=OFF]                                                  |
 +-----------------------------------------------+----------------------------------------------------------------+
 
 CUDA options

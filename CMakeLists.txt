@@ -69,7 +69,7 @@ set( with-openmp ON CACHE STRING "Build with OpenMP parallelization [default=ON]
 
 # external libraries
 # libltdl not yet needed but will be useful for NESTML
-set( with-ltdl OFF CACHE STRING "Build with ltdl library [default=OFF]. To use a specific ltdl, give its install path. NEST GPU uses ltdl for dynamic loading of external user modules." )
+set( with-ltdl OFF CACHE STRING "Build with ltdl library [default=OFF]. To use a specific ltdl, give its install path. NEST GPU uses ltdl for dynamic loading of external user modules, which needs the shared runtime (not with with-static-runtime)." )
 set( with-libraries OFF CACHE STRING "Link additional libraries [default=OFF]. Give full path. Separate multiple libraries by ';'." )
 set( with-includes OFF CACHE STRING "Add additional include paths [default=OFF]. Give full path without '-I'. Separate multiple include paths by ';'." )
 set( with-defines OFF CACHE STRING "Additional defines, e.g. '-DXYZ=1' [default=OFF]. Separate multiple defines by ';'." )
@@ -86,7 +86,7 @@ set( with-cxx-warning ON CACHE STRING "C++ warning flags [default=ON (uses '-Wal
 set( with-cuda-warning ON CACHE STRING "CUDA (nvcc) warning flags [default=ON (uses '-Xcompiler=-Wall')]. When OFF, none are passed. Host-compiler flags take '-Xcompiler='. Separate multiple flags by ';'." )
 set( with-cxx-debug OFF CACHE STRING "C++ debug flags [default=OFF; when ON, uses '-g']. Separate multiple flags by ';'." )
 set( with-cuda-debug OFF CACHE STRING "CUDA (nvcc) debug flags [default=OFF; when ON, uses '-g;-G']. '-G' turns off device optimization and adds no host debug information (that needs '-g'). Separate multiple flags by ';'." )
-option( with-static-runtime "Link the CUDA runtime, cuRAND and the C++ runtime (libstdc++, libgcc) statically; the CUDA driver, MPI, OpenMP and the C library stay shared [default=OFF]." OFF )
+option( with-static-runtime "Link the CUDA runtime, cuRAND and the C++ runtime (libstdc++, libgcc) statically; the CUDA driver, MPI, OpenMP and the C library stay shared. libnestgpu.so then exports only its C API (no C++ classes), and with-ltdl cannot be used [default=OFF]." OFF )
 
 # generic build configuration
 set( with-version-suffix OFF CACHE STRING "Set a user defined version suffix [default=OFF (no suffix)]." )

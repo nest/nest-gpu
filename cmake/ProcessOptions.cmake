@@ -318,6 +318,11 @@ function( NESTGPU_PROCESS_STATIC_RUNTIME )
     printError( "with-static-libc was replaced by with-static-runtime: remove it with -Uwith-static-libc or configure a fresh build directory." )
   endif ()
 
+  string( TOUPPER "${with-ltdl}" with_ltdl )
+  if ( with-static-runtime AND NOT with_ltdl STREQUAL "OFF" )
+    printError( "with-static-runtime and with-ltdl exclude each other: dynamically loaded modules need the symbols of libnestgpu.so, which the static runtime hides. Use the shared runtime (with-static-runtime=OFF) for dynamic loading." )
+  endif ()
+
   if ( with-static-runtime )
     set( CMAKE_CUDA_RUNTIME_LIBRARY Static PARENT_SCOPE )
     set( NESTGPU_CUDA_RUNTIME_LIBRARIES CUDA::cudart_static CUDA::curand_static PARENT_SCOPE )
