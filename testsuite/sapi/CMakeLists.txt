@@ -125,6 +125,11 @@ foreach( source IN LISTS sapi_tests_sources )
     list( APPEND sapi_tests "${target}" )
 endforeach()
 
+# The only test that includes a third-party header (randutils.hpp); the
+# library keeps that directory PRIVATE.
+target_include_directories( finite_parameters_test SYSTEM PRIVATE
+    ${PROJECT_SOURCE_DIR}/sapi/thirdparty )
+
 install( TARGETS ${sapi_tests}
     RUNTIME DESTINATION "${PROJECT_BINARY_DIR}/tests/sapi" )
 

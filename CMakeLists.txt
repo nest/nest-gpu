@@ -120,6 +120,11 @@ nest_process_with_mpi()
 nest_process_with_openmp()
 
 nest_process_with_libltdl()
+# with-libraries, with-includes and with-defines: usage requirements of this
+# target, which the SAPI and CUDA kernel libraries pass on (PUBLIC) to every
+# target that links them, so a define reaches every compilation of their
+# headers.
+add_library( nestgpu_user_options INTERFACE )
 nest_process_with_libraries()
 nest_process_with_includes()
 nest_process_with_defines()

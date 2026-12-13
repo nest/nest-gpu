@@ -146,19 +146,24 @@ if ( with-static-libc )
     target_link_options( sapi_kernel PUBLIC -static-libstdc++ -static-libgcc )
 endif()
 
+# PUBLIC: the headers include mpi.h and contain OpenMP pragmas, and the user
+# options must reach every compilation of them. libm is only linked (a static
+# library still passes PRIVATE libraries on to the final link).
 target_link_libraries( sapi_kernel PUBLIC
-    m
     MPI::MPI_CXX
     OpenMP::OpenMP_CXX
+    nestgpu_user_options
 )
+target_link_libraries( sapi_kernel PRIVATE m )
 
 target_include_directories( sapi_kernel PUBLIC
     ${PROJECT_SOURCE_DIR}/sapi
     ${PROJECT_BINARY_DIR}/libnestutil
 )
-# SYSTEM (-isystem): warnings inside the third-party headers are not ours to
-# fix. The headers exist only there, so lookup finds the same files.
-target_include_directories( sapi_kernel SYSTEM PUBLIC
+# PRIVATE: only rng_creators.cpp includes the third-party headers, no SAPI
+# header does. SYSTEM (-isystem): warnings inside them are not ours to fix;
+# they exist only there, so lookup finds the same files.
+target_include_directories( sapi_kernel SYSTEM PRIVATE
     ${PROJECT_SOURCE_DIR}/sapi/thirdparty
 )
 

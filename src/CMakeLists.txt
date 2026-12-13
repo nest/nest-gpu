@@ -166,13 +166,22 @@ set_target_properties( nestgpu_kernel PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 
+# PUBLIC: the headers that nestgpu_C.cpp includes use the CUDA runtime,
+# driver and cuRAND headers and mpi.h, and the user options must reach every
+# compilation of them. libm is only linked (a static library still passes
+# PRIVATE libraries on to the final link).
 target_link_libraries( nestgpu_kernel PUBLIC
-    m
     cuda
     CUDA::cudart
     CUDA::curand
     MPI::MPI_CXX
+    nestgpu_user_options
 )
+target_link_libraries( nestgpu_kernel PRIVATE m )
+
+# --maxrregcount and --ptxas-options (with-maxrregcount, with-ptxas-options).
+target_compile_options( nestgpu_kernel PRIVATE
+  "$<$<COMPILE_LANGUAGE:CUDA>:${NESTGPU_CUDA_KERNEL_OPTIONS}>" )
 
 # Only with -Dwith-ltdl; a static library passes it on to the final link.
 if ( TARGET LTDL::LTDL )

@@ -176,7 +176,7 @@ function( NEST_PROCESS_WITH_LIBRARIES )
 
     foreach ( lib ${with-libraries} )
       if ( EXISTS "${lib}" )
-        link_libraries( "${lib}" )
+        target_link_libraries( nestgpu_user_options INTERFACE "${lib}" )
       else ()
         printError( "Library '${lib}' does not exist!" )
       endif ()
@@ -195,7 +195,7 @@ function( NEST_PROCESS_WITH_INCLUDES )
 
     foreach ( inc ${with-includes} )
       if ( IS_DIRECTORY "${inc}" )
-        include_directories( "${inc}" )
+        target_include_directories( nestgpu_user_options INTERFACE "${inc}" )
       else ()
         printError( "Include path '${inc}' does not exist!" )
       endif ()
@@ -214,10 +214,14 @@ function( NEST_PROCESS_WITH_DEFINES )
     endif ()
 
     foreach ( def ${with-defines} )
-      if ( "${def}" MATCHES "^-D.*" )
-        add_definitions( "${def}" )
+      # "-D" followed by at least one character that is not "=": a name is
+      # required, its syntax (and any value) is left to the compiler, which
+      # also accepts function-like macros such as -D'MAX(a,b)=...'.
+      if ( "${def}" MATCHES "^-D[^=]" )
+        string( REGEX REPLACE "^-D" "" def "${def}" )
+        target_compile_definitions( nestgpu_user_options INTERFACE "${def}" )
       else ()
-        printError( "Define '${def}' does not match '-D.*' !" )
+        printError( "Define '${def}' is not of the form -D<name> or -D<name>=<value>." )
       endif ()
     endforeach ()
 
@@ -225,6 +229,8 @@ function( NEST_PROCESS_WITH_DEFINES )
 endfunction()
 
 
+# Appends --maxrregcount to NESTGPU_CUDA_KERNEL_OPTIONS, the options of the
+# CUDA kernel library (src/CMakeLists.txt).
 function( NESTGPU_PROCESS_WITH_MAXRREGCOUNT )
   if( with-maxrregcount )
 
@@ -232,22 +238,21 @@ function( NESTGPU_PROCESS_WITH_MAXRREGCOUNT )
       printError( "with-maxrregcount='${with-maxrregcount}' is not a register count" )
     endif ()
 
-    add_compile_options(
-      $<$<COMPILE_LANGUAGE:CUDA>:--maxrregcount=${with-maxrregcount}>
-    )
+    set( NESTGPU_CUDA_KERNEL_OPTIONS ${NESTGPU_CUDA_KERNEL_OPTIONS}
+      "--maxrregcount=${with-maxrregcount}" PARENT_SCOPE )
 
   endif()
 endfunction()
 
 
+# Appends --ptxas-options to NESTGPU_CUDA_KERNEL_OPTIONS.
 function( NESTGPU_PROCESS_WITH_PTXAS_OPTIONS )
   if ( with-ptxas-options )
 
     set( CUDA_PTXAS "" )
     string( JOIN "," CUDA_PTXAS ${with-ptxas-options} )
-    add_compile_options(
-      $<$<COMPILE_LANGUAGE:CUDA>:--ptxas-options=${CUDA_PTXAS}>
-    )
+    set( NESTGPU_CUDA_KERNEL_OPTIONS ${NESTGPU_CUDA_KERNEL_OPTIONS}
+      "--ptxas-options=${CUDA_PTXAS}" PARENT_SCOPE )
 
   endif ()
 endfunction()
