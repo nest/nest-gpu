@@ -17,12 +17,8 @@
 # You should have received a copy of the GNU General Public License
 # along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>.
 
-set( nestgpu_lib_sources
-    nestgpu_C.cpp nestgpu_C.h
-    propagate_error.h
-)
-
-add_library( nestgpu SHARED ${nestgpu_lib_sources} )
+add_library( nestgpu SHARED nestgpu_C.cpp )
+target_sources( nestgpu PUBLIC FILE_SET HEADERS FILES nestgpu_C.h propagate_error.h )
 set_target_properties( nestgpu PROPERTIES POSITION_INDEPENDENT_CODE ON )
 
 target_link_libraries( nestgpu PRIVATE
@@ -49,8 +45,5 @@ set_target_properties( nestgpu PROPERTIES INSTALL_RPATH_USE_LINK_PATH ON )
 # Relative to the prefix, so cmake --install --prefix relocates it.
 install( TARGETS nestgpu
     LIBRARY DESTINATION ${PYEXECDIR}/nestgpu
+    FILE_SET HEADERS DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/nestgpu
 )
-
-FILTER_HEADERS( "${nestgpu_lib_sources}" install_headers )
-install( FILES ${install_headers}
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/nestgpu )
