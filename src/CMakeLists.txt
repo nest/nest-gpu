@@ -160,6 +160,10 @@ utilities.cu
 )
 
 add_library( nestgpu_kernel STATIC ${nestgpu_kernel_sources} )
+# Separable compilation: kernels call device functions defined in other .cu
+# files. libnestgpu.so is built from C++ only, so nothing would device-link
+# these objects there: CUDA_RESOLVE_DEVICE_SYMBOLS makes this static library
+# do the device link itself.
 set_target_properties( nestgpu_kernel PROPERTIES
     CUDA_SEPARABLE_COMPILATION ON
     CUDA_RESOLVE_DEVICE_SYMBOLS ON
@@ -171,9 +175,8 @@ set_target_properties( nestgpu_kernel PROPERTIES
 # compilation of them. libm is only linked (a static library still passes
 # PRIVATE libraries on to the final link).
 target_link_libraries( nestgpu_kernel PUBLIC
-    cuda
-    CUDA::cudart
-    CUDA::curand
+    CUDA::cuda_driver
+    ${NESTGPU_CUDA_RUNTIME_LIBRARIES}
     MPI::MPI_CXX
     nestgpu_user_options
 )

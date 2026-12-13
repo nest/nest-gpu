@@ -101,8 +101,9 @@ Explicit compiler flags can be given, separately for C++ and CUDA sources, as li
 |                                               | and adds no host debug information, which needs '-g'.          |
 |                                               | [default=OFF; when ON, uses '-g;-G']                           |
 +-----------------------------------------------+----------------------------------------------------------------+
-| ``-Dwith-static-libc=[OFF|ON]``               | Statically link the C++ runtime (libstdc++ and libgcc).        |
-|                                               | [default=OFF]                                                  |
+| ``-Dwith-static-runtime=[OFF|ON]``            | Link the CUDA runtime, cuRAND and the C++ runtime (libstdc++,  |
+|                                               | libgcc) statically. The CUDA driver, MPI, OpenMP and the C     |
+|                                               | library stay shared. [default=OFF]                             |
 +-----------------------------------------------+----------------------------------------------------------------+
 
 CUDA options

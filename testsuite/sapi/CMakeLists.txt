@@ -104,11 +104,6 @@ foreach( source IN LISTS sapi_tests_sources )
 
     set_target_properties( "${target}" PROPERTIES POSITION_INDEPENDENT_CODE ON )
 
-    if ( with-static-libc )
-        target_link_options( "${target}" PRIVATE
-            -static-libstdc++ -static-libgcc )
-    endif()
-
     target_link_libraries( "${target}" PRIVATE
         sapi_kernel
         m

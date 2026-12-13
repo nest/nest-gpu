@@ -86,7 +86,7 @@ set( with-cxx-warning ON CACHE STRING "C++ warning flags [default=ON (uses '-Wal
 set( with-cuda-warning ON CACHE STRING "CUDA (nvcc) warning flags [default=ON (uses '-Xcompiler=-Wall')]. When OFF, none are passed. Host-compiler flags take '-Xcompiler='. Separate multiple flags by ';'." )
 set( with-cxx-debug OFF CACHE STRING "C++ debug flags [default=OFF; when ON, uses '-g']. Separate multiple flags by ';'." )
 set( with-cuda-debug OFF CACHE STRING "CUDA (nvcc) debug flags [default=OFF; when ON, uses '-g;-G']. '-G' turns off device optimization and adds no host debug information (that needs '-g'). Separate multiple flags by ';'." )
-set( with-static-libc OFF CACHE STRING "Statically link the C++ runtime (libstdc++ and libgcc) [default=OFF]." )
+option( with-static-runtime "Link the CUDA runtime, cuRAND and the C++ runtime (libstdc++, libgcc) statically; the CUDA driver, MPI, OpenMP and the C library stay shared [default=OFF]." OFF )
 
 # generic build configuration
 set( with-version-suffix OFF CACHE STRING "Set a user defined version suffix [default=OFF (no suffix)]." )
@@ -120,14 +120,17 @@ nest_process_with_mpi()
 nest_process_with_openmp()
 
 nest_process_with_libltdl()
-# with-libraries, with-includes and with-defines: usage requirements of this
-# target, which the SAPI and CUDA kernel libraries pass on (PUBLIC) to every
-# target that links them, so a define reaches every compilation of their
-# headers.
+# with-libraries, with-includes, with-defines and with-static-runtime: usage
+# requirements of this target, which the SAPI and CUDA kernel libraries pass
+# on (PUBLIC) to every target that links them, so a define reaches every
+# compilation of their headers and the runtime choice every final link.
 add_library( nestgpu_user_options INTERFACE )
 nest_process_with_libraries()
 nest_process_with_includes()
 nest_process_with_defines()
+# Before the targets: CMAKE_CUDA_RUNTIME_LIBRARY initializes their
+# CUDA_RUNTIME_LIBRARY property.
+nestgpu_process_static_runtime()
 
 nestgpu_process_with_maxrregcount()
 nestgpu_process_with_ptxas_options()

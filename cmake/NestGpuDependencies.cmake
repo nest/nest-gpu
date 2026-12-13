@@ -20,7 +20,6 @@
 # Required packages that no option selects (MPI, OpenMP and libltdl are
 # found in ProcessOptions.cmake, Python in NestGpuPython.cmake).
 find_package( CUDAToolkit REQUIRED )
-find_library( MATH_LIBRARY m REQUIRED )
 
 
 # given a list, filter all header files

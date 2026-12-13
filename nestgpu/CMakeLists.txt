@@ -30,6 +30,13 @@ target_link_libraries( nestgpu PRIVATE
     sapi_kernel
 )
 
+# Export only the symbols defined here (the C API Python calls), none from
+# the static archives linked in: with with-static-runtime the archives
+# include libstdc++, and exported copies of its symbols get mixed with the
+# libstdc++ that the Python process has already loaded (a crash in
+# std::ostream). Calls between the library's own functions also skip the PLT.
+target_link_options( nestgpu PRIVATE "$<$<PLATFORM_ID:Linux>:-Wl,--exclude-libs,ALL>" )
+
 install( TARGETS nestgpu
     LIBRARY DESTINATION ${CMAKE_INSTALL_PREFIX}/${PYEXECDIR}/nestgpu
 )

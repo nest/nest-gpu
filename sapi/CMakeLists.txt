@@ -142,10 +142,6 @@ if ( with-cxx-warning )
     "$<$<CXX_COMPILER_ID:GNU,Clang>:-Wextra;-Wconversion;-Wsign-conversion;-Wfloat-conversion>" )
 endif ()
 
-if ( with-static-libc )
-    target_link_options( sapi_kernel PUBLIC -static-libstdc++ -static-libgcc )
-endif()
-
 # PUBLIC: the headers include mpi.h and contain OpenMP pragmas, and the user
 # options must reach every compilation of them. libm is only linked (a static
 # library still passes PRIVATE libraries on to the final link).

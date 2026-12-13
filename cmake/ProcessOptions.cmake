@@ -307,6 +307,29 @@ function( NESTGPU_PROCESS_COMPILER_FLAGS )
 endfunction()
 
 
+# with-static-runtime: the CUDA runtime and cuRAND (static archives, or the
+# shared libraries) and, when ON, the static C++ runtime on every final link
+# (libnestgpu.so, the tests) through nestgpu_user_options. Sets
+# CMAKE_CUDA_RUNTIME_LIBRARY, which must agree with the runtime linked here
+# (CMake links it into every CUDA link), and NESTGPU_CUDA_RUNTIME_LIBRARIES.
+# The CUDA driver, MPI, OpenMP and the C library stay shared.
+function( NESTGPU_PROCESS_STATIC_RUNTIME )
+  if ( DEFINED with-static-libc )
+    printError( "with-static-libc was replaced by with-static-runtime: remove it with -Uwith-static-libc or configure a fresh build directory." )
+  endif ()
+
+  if ( with-static-runtime )
+    set( CMAKE_CUDA_RUNTIME_LIBRARY Static PARENT_SCOPE )
+    set( NESTGPU_CUDA_RUNTIME_LIBRARIES CUDA::cudart_static CUDA::curand_static PARENT_SCOPE )
+    target_link_options( nestgpu_user_options INTERFACE
+      "$<$<LINK_LANG_AND_ID:CXX,GNU,Clang>:-static-libstdc++;-static-libgcc>" )
+  else ()
+    set( CMAKE_CUDA_RUNTIME_LIBRARY Shared PARENT_SCOPE )
+    set( NESTGPU_CUDA_RUNTIME_LIBRARIES CUDA::cudart CUDA::curand PARENT_SCOPE )
+  endif ()
+endfunction()
+
+
 function( NEST_PROCESS_VERSION_SUFFIX )
   if ( with-version-suffix )
 
