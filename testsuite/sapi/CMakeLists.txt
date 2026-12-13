@@ -116,6 +116,12 @@ foreach( source IN LISTS sapi_tests_sources )
         OpenMP::OpenMP_CXX
     )
 
+    # -Wextra as for the library (its warning options are PRIVATE).
+    if ( with-cxx-warning )
+        target_compile_options( "${target}" PRIVATE
+            $<$<CXX_COMPILER_ID:GNU,Clang>:-Wextra> )
+    endif ()
+
     list( APPEND sapi_tests "${target}" )
 endforeach()
 

@@ -133,6 +133,15 @@ if ( CMAKE_CXX_COMPILER_ID STREQUAL "GNU" )
     --param=max-inline-insns-single=800 )
 endif ()
 
+# SAPI's own warnings, on every build unless with-cxx-warning turns warnings
+# off: -Wextra, and implicit conversions that can change a value (narrowing,
+# signedness, float to integer). PRIVATE, so code that only includes SAPI
+# headers is not held to them. Warning flags do not change the generated code.
+if ( with-cxx-warning )
+  target_compile_options( sapi_kernel PRIVATE
+    "$<$<CXX_COMPILER_ID:GNU,Clang>:-Wextra;-Wconversion;-Wsign-conversion;-Wfloat-conversion>" )
+endif ()
+
 if ( with-static-libc )
     target_link_options( sapi_kernel PUBLIC -static-libstdc++ -static-libgcc )
 endif()
@@ -145,8 +154,12 @@ target_link_libraries( sapi_kernel PUBLIC
 
 target_include_directories( sapi_kernel PUBLIC
     ${PROJECT_SOURCE_DIR}/sapi
-    ${PROJECT_SOURCE_DIR}/sapi/thirdparty
     ${PROJECT_BINARY_DIR}/libnestutil
+)
+# SYSTEM (-isystem): warnings inside the third-party headers are not ours to
+# fix. The headers exist only there, so lookup finds the same files.
+target_include_directories( sapi_kernel SYSTEM PUBLIC
+    ${PROJECT_SOURCE_DIR}/sapi/thirdparty
 )
 
 FILTER_HEADERS( "${sapi_kernel_sources}" install_headers )

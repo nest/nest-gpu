@@ -74,19 +74,32 @@ External libraries
 Compiler options
 ----------------
 
-Explicit compiler flags can be given. These options apply to C++ and CUDA sources.
+Explicit compiler flags can be given, separately for C++ and CUDA sources, as lists separated by ';'. The CUDA lists are passed to nvcc as they are: host-compiler flags take '-Xcompiler=', as one token (or 'SHELL:-Xcompiler <flag>'), because CMake removes repeated options and keeps the first occurrence.
 
 +-----------------------------------------------+----------------------------------------------------------------+
-| ``-Dwith-optimize=[OFF|ON|<list;of;flags>]``  | Enable user defined optimizations. When OFF, no optimization   |
-|                                               | flags are passed to the compilers. Separate multiple flags by  |
-|                                               | ';'. [default=ON (uses '-O3;-march=native;-mtune=native')]     |
+| ``-Dwith-cxx-optimize=[OFF|ON|<list>]``       | C++ optimization flags. When OFF, none are passed. [default=ON |
+|                                               | (uses '-O3;-march=native;-mtune=native')]                      |
 +-----------------------------------------------+----------------------------------------------------------------+
-| ``-Dwith-warning=[OFF|ON|<list;of;flags>]``   | Enable user defined warnings; for CUDA sources they are passed |
-|                                               | to the host compiler. Separate multiple flags by ';'.          |
-|                                               | [default=ON (uses '-Wall')]                                    |
+| ``-Dwith-cuda-optimize=[OFF|ON|<list>]``      | CUDA (nvcc) optimization flags. When OFF, none are passed.     |
+|                                               | [default=ON (uses                                              |
+|                                               | '-O3;-Xcompiler=-march=native;-Xcompiler=-mtune=native')]      |
 +-----------------------------------------------+----------------------------------------------------------------+
-| ``-Dwith-debug=[OFF|ON|<list;of;flags>]``     | Enable user defined debug flags. Separate multiple flags by    |
-|                                               | ';'. [default=OFF; when ON, '-g' (CUDA: '-g;-G')]              |
+| ``-Dwith-cxx-warning=[OFF|ON|<list>]``        | C++ warning flags. When OFF, none are passed, and the SAPI     |
+|                                               | library and its tests get no extra warnings either. SAPI's     |
+|                                               | flags come after the list, so a '-Wno-...' in it does not turn |
+|                                               | them off for SAPI. [default=ON (uses '-Wall'; the SAPI library |
+|                                               | also gets                                                      |
+|                                               | '-Wextra;-Wconversion;-Wsign-conversion;-Wfloat-conversion',   |
+|                                               | its tests '-Wextra')]                                          |
++-----------------------------------------------+----------------------------------------------------------------+
+| ``-Dwith-cuda-warning=[OFF|ON|<list>]``       | CUDA (nvcc) warning flags. When OFF, none are passed.          |
+|                                               | [default=ON (uses '-Xcompiler=-Wall')]                         |
++-----------------------------------------------+----------------------------------------------------------------+
+| ``-Dwith-cxx-debug=[OFF|ON|<list>]``          | C++ debug flags. [default=OFF; when ON, uses '-g']             |
++-----------------------------------------------+----------------------------------------------------------------+
+| ``-Dwith-cuda-debug=[OFF|ON|<list>]``         | CUDA (nvcc) debug flags. '-G' turns off device optimization    |
+|                                               | and adds no host debug information, which needs '-g'.          |
+|                                               | [default=OFF; when ON, uses '-g;-G']                           |
 +-----------------------------------------------+----------------------------------------------------------------+
 | ``-Dwith-static-libc=[OFF|ON]``               | Statically link the C++ runtime (libstdc++ and libgcc).        |
 |                                               | [default=OFF]                                                  |

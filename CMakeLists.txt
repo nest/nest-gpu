@@ -77,9 +77,15 @@ set( with-defines OFF CACHE STRING "Additional defines, e.g. '-DXYZ=1' [default=
 # compiler options; explicit compiler flags can be given.
 set( with-maxrregcount "55" CACHE STRING "Set the maximum number of registers per thread of CUDA kernels (nvcc --maxrregcount) [default=55]." )
 set( with-ptxas-options OFF CACHE STRING "Options passed to ptxas (nvcc --ptxas-options) [default=OFF]. Separate multiple flags by ';'." )
-set( with-optimize ON CACHE STRING "Enable user defined optimizations [default=ON (uses '-O3;-march=native;-mtune=native')]. When OFF, no optimization flags are passed to the compilers. Separate multiple flags by ';'." )
-set( with-warning ON CACHE STRING "Enable user defined warnings [default=ON (uses '-Wall')]. Separate multiple flags by ';'." )
-set( with-debug OFF CACHE STRING "Enable user defined debug flags [default=OFF]. When ON, '-g' is used (CUDA: '-g;-G'). Separate multiple flags by ';'." )
+# Per language: the C++ lists go to the C++ compiler, the CUDA lists to nvcc as
+# they are (host-compiler flags as one token, -Xcompiler=<flag>: CMake removes
+# repeated options, which can break a separate -Xcompiler <flag> pair).
+set( with-cxx-optimize ON CACHE STRING "C++ optimization flags [default=ON (uses '-O3;-march=native;-mtune=native')]. When OFF, none are passed. Separate multiple flags by ';'." )
+set( with-cuda-optimize ON CACHE STRING "CUDA (nvcc) optimization flags [default=ON (uses '-O3;-Xcompiler=-march=native;-Xcompiler=-mtune=native')]. When OFF, none are passed. Host-compiler flags take '-Xcompiler='. Separate multiple flags by ';'." )
+set( with-cxx-warning ON CACHE STRING "C++ warning flags [default=ON (uses '-Wall'; the SAPI library also gets '-Wextra;-Wconversion;-Wsign-conversion;-Wfloat-conversion', its tests '-Wextra')]. When OFF, none are passed, SAPI's included. Separate multiple flags by ';'." )
+set( with-cuda-warning ON CACHE STRING "CUDA (nvcc) warning flags [default=ON (uses '-Xcompiler=-Wall')]. When OFF, none are passed. Host-compiler flags take '-Xcompiler='. Separate multiple flags by ';'." )
+set( with-cxx-debug OFF CACHE STRING "C++ debug flags [default=OFF; when ON, uses '-g']. Separate multiple flags by ';'." )
+set( with-cuda-debug OFF CACHE STRING "CUDA (nvcc) debug flags [default=OFF; when ON, uses '-g;-G']. '-G' turns off device optimization and adds no host debug information (that needs '-g'). Separate multiple flags by ';'." )
 set( with-static-libc OFF CACHE STRING "Statically link the C++ runtime (libstdc++ and libgcc) [default=OFF]." )
 
 # generic build configuration
@@ -120,9 +126,7 @@ nest_process_with_defines()
 
 nestgpu_process_with_maxrregcount()
 nestgpu_process_with_ptxas_options()
-nest_process_with_optimize()
-nest_process_with_debug()
-nest_process_with_warning()
+nestgpu_process_compiler_flags()
 
 nest_process_version_suffix()
 

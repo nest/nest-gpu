@@ -253,85 +253,52 @@ function( NESTGPU_PROCESS_WITH_PTXAS_OPTIONS )
 endfunction()
 
 
-function( NEST_PROCESS_WITH_OPTIMIZE )
-  if ( with-optimize )
-
-    string( TOUPPER "${with-optimize}" WITHOPTIMIZE )
-    if ( WITHOPTIMIZE STREQUAL "ON" )
-      set( with-optimize "-O3;-march=native;-mtune=native" ) # For visibility on local scope
-    endif ()
-
-    foreach( flag ${with-optimize} )
-      add_compile_options(
-        $<$<COMPILE_LANGUAGE:CXX>:${flag}>
-        $<$<COMPILE_LANGUAGE:CUDA>:${flag}>
-      )
-    endforeach()
-
-    if ( WITHOPTIMIZE STREQUAL "ON" )
-      set( with-optimize "-O3;-march=native;-mtune=native" PARENT_SCOPE )
-    endif ()
-
+# Resolves a flag option: OFF (or another false value, or empty) gives no
+# flags, ON (or YES, TRUE, Y, 1) gives the flags after <option>, any other
+# value is the flag list itself.
+function( NESTGPU_RESOLVE_FLAGS option out_var )
+  string( TOUPPER "${${option}}" value )
+  if ( value MATCHES "^(ON|YES|TRUE|Y|1)$" )
+    set( flags ${ARGN} )
+  elseif ( NOT ${option} )
+    set( flags "" )
+  else ()
+    set( flags ${${option}} )
   endif ()
+  set( ${out_var} ${flags} PARENT_SCOPE )
 endfunction()
 
 
-function( NEST_PROCESS_WITH_DEBUG )
-  if ( with-debug )
-
-    string( TOUPPER "${with-debug}" WITHDEBUG )
-    if ( WITHDEBUG STREQUAL "ON" )
-      add_compile_options(
-        $<$<COMPILE_LANGUAGE:CXX>:-g>
-        $<$<COMPILE_LANGUAGE:CUDA>:-g>
-        $<$<COMPILE_LANGUAGE:CUDA>:-G>
-      )
-    else()
-      foreach( flag ${with-debug} )
-        add_compile_options(
-          $<$<COMPILE_LANGUAGE:CXX>:${flag}>
-          $<$<COMPILE_LANGUAGE:CUDA>:${flag}>
-        )
-      endforeach()
+# The optimize, debug and warning flags of each language, in this order.
+# The CUDA lists go to nvcc as they are, so host-compiler flags in them take
+# -Xcompiler=. Sets NESTGPU_CXX_OPTION_FLAGS and NESTGPU_CUDA_OPTION_FLAGS
+# for the configure summary.
+function( NESTGPU_PROCESS_COMPILER_FLAGS )
+  foreach ( old optimize warning debug )
+    if ( DEFINED with-${old} )
+      printError( "with-${old} was replaced by with-cxx-${old} and with-cuda-${old}: remove it with -Uwith-${old} or configure a fresh build directory." )
     endif ()
+  endforeach ()
 
-    if ( WITHDEBUG STREQUAL "ON" )
-      set( CXX_DBG "-g" PARENT_SCOPE )
-      set( CUDA_DBG "-g;-G" PARENT_SCOPE )
-    else()
-      set( CXX_DBG "${with-debug}" PARENT_SCOPE )
-      set( CUDA_DBG "${with-debug}" PARENT_SCOPE )
-    endif ()
+  nestgpu_resolve_flags( with-cxx-optimize cxx_optimize -O3 -march=native -mtune=native )
+  nestgpu_resolve_flags( with-cuda-optimize cuda_optimize
+    -O3 -Xcompiler=-march=native -Xcompiler=-mtune=native )
+  nestgpu_resolve_flags( with-cxx-debug cxx_debug -g )
+  nestgpu_resolve_flags( with-cuda-debug cuda_debug -g -G )
+  nestgpu_resolve_flags( with-cxx-warning cxx_warning -Wall )
+  nestgpu_resolve_flags( with-cuda-warning cuda_warning -Xcompiler=-Wall )
 
-  endif ()
-endfunction()
+  set( cxx_flags ${cxx_optimize} ${cxx_debug} ${cxx_warning} )
+  set( cuda_flags ${cuda_optimize} ${cuda_debug} ${cuda_warning} )
+  foreach ( flag IN LISTS cxx_flags )
+    add_compile_options( $<$<COMPILE_LANGUAGE:CXX>:${flag}> )
+  endforeach ()
+  foreach ( flag IN LISTS cuda_flags )
+    add_compile_options( $<$<COMPILE_LANGUAGE:CUDA>:${flag}> )
+  endforeach ()
 
-
-function( NEST_PROCESS_WITH_WARNING )
-  if ( with-warning )
-
-    string( TOUPPER "${with-warning}" WITHWARNING )
-    if ( WITHWARNING STREQUAL "ON" )
-      set( with-warning "-Wall" ) # For visibility on local scope
-    endif ()
-
-    foreach( flag ${with-warning} )
-      add_compile_options(
-        $<$<COMPILE_LANGUAGE:CXX>:${flag}>
-      )
-    endforeach()
-
-    set( CUDA_WARN "" )
-    string( JOIN "," CUDA_WARN ${with-warning} )
-    add_compile_options(
-      $<$<COMPILE_LANGUAGE:CUDA>:--compiler-options=${CUDA_WARN}>
-    )
-
-    if ( WITHWARNING STREQUAL "ON" )
-      set( with-warning "-Wall" PARENT_SCOPE )
-    endif ()
-
-  endif ()
+  set( NESTGPU_CXX_OPTION_FLAGS ${cxx_flags} PARENT_SCOPE )
+  set( NESTGPU_CUDA_OPTION_FLAGS ${cuda_flags} PARENT_SCOPE )
 endfunction()
 
 
