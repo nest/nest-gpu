@@ -31,7 +31,16 @@ include( ProcessOptions )
 set( with-gpu-arch 80 CACHE STRING "Specify the GPU compute architectures: a list such as '80;90', with optional '-real'/'-virtual' suffixes, or 'native', 'all', 'all-major'. Ignored when CMAKE_CUDA_ARCHITECTURES or CUDAARCHS is given [default=80]." )
 nestgpu_process_cuda_arch()
 
-project( nestgpu LANGUAGES CUDA CXX )
+# The release number lives in the VERSION file (major.minor.patch, numbers
+# only, as project() requires; a pre-release tag goes in with-version-suffix);
+# editing it reconfigures.
+file( STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" nestgpu_version LIMIT_COUNT 1 )
+string( STRIP "${nestgpu_version}" nestgpu_version )
+if ( NOT nestgpu_version MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$" )
+  message( FATAL_ERROR "VERSION must hold major.minor.patch (e.g. 2.0.0), not '${nestgpu_version}'." )
+endif ()
+set_property( DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS VERSION )
+project( nestgpu VERSION ${nestgpu_version} LANGUAGES CUDA CXX )
 set( CMAKE_CXX_STANDARD 20 )
 set( CMAKE_CXX_STANDARD_REQUIRED ON )
 # GNU dialect (-std=gnu++20): the flags SAPI is tuned and benchmarked with.
@@ -144,7 +153,7 @@ nest_process_version_suffix()
 
 include( VersionInfo )
 get_version_info()
-printInfo("NEST GPU version: ${NEST_GPU_VERSION_STRING}")
+printInfo("NEST GPU version: ${PROJECT_VERSION} (${NEST_GPU_VERSION_STRING})")
 
 ################################################################################
 ##################        Define Subdirectories here          ##################
