@@ -168,11 +168,6 @@ configure_file(
     "${PROJECT_BINARY_DIR}/libnestutil/config.h" @ONLY
 )
 
-configure_file(
-    "${PROJECT_SOURCE_DIR}/bin/nestgpu_vars.sh.in"
-    "${PROJECT_BINARY_DIR}/bin/nestgpu_vars.sh" @ONLY
-)
-
 ################################################################################
 ##################            Install Extra Files             ##################
 ################################################################################

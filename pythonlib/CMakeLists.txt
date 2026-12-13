@@ -25,4 +25,4 @@ set( PY_FILES
     spatial_functors.py
 )
 
-install( FILES ${PY_FILES} DESTINATION ${CMAKE_INSTALL_PREFIX}/${PYEXECDIR}/nestgpu )
+install( FILES ${PY_FILES} DESTINATION ${PYEXECDIR}/nestgpu )

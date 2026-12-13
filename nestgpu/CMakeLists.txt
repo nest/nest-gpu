@@ -37,8 +37,15 @@ target_link_libraries( nestgpu PRIVATE
 # std::ostream). Calls between the library's own functions also skip the PLT.
 target_link_options( nestgpu PRIVATE "$<$<PLATFORM_ID:Linux>:-Wl,--exclude-libs,ALL>" )
 
+# The installed library finds the CUDA runtime, cuRAND and MPI where it was
+# linked against them (RUNPATH), without LD_LIBRARY_PATH. With
+# with-static-runtime the CUDA libraries are static archives, so the RUNPATH
+# holds only MPI's directory.
+set_target_properties( nestgpu PROPERTIES INSTALL_RPATH_USE_LINK_PATH ON )
+
+# Relative to the prefix, so cmake --install --prefix relocates it.
 install( TARGETS nestgpu
-    LIBRARY DESTINATION ${CMAKE_INSTALL_PREFIX}/${PYEXECDIR}/nestgpu
+    LIBRARY DESTINATION ${PYEXECDIR}/nestgpu
 )
 
 FILTER_HEADERS( "${nestgpu_lib_sources}" install_headers )

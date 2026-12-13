@@ -41,7 +41,31 @@ if ( CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT )
   set ( CMAKE_INSTALL_PREFIX "${Python_EnvRoot}" CACHE PATH "Default install prefix for the active Python interpreter" FORCE )
 endif ()
 
-# define python execution path
+set( NESTGPU_PYTHON_INSTALL_DIR "" CACHE STRING "Directory, relative to CMAKE_INSTALL_PREFIX, that receives the nestgpu Python package [default: the interpreter's site-packages when it lies inside the prefix, else lib/pythonX.Y/site-packages]." )
+
+# PYEXECDIR: where the nestgpu package goes, relative to the prefix, so that
+# cmake --install --prefix relocates it. The package holds the compiled
+# libnestgpu.so, so the interpreter's platform-dependent site-packages
+# (Python_SITEARCH) is the right one; the CMAKE_INSTALL_LIBDIR form remains
+# for prefixes outside the interpreter's environment. Real paths are compared,
+# so a prefix given through a symbolic link still matches.
 function( NEST_POST_PROCESS_WITH_PYTHON )
-  set( PYEXECDIR "${CMAKE_INSTALL_LIBDIR}/python${Python_VERSION_MAJOR}.${Python_VERSION_MINOR}/site-packages" PARENT_SCOPE )
+  get_filename_component( prefix "${CMAKE_INSTALL_PREFIX}" REALPATH )
+  get_filename_component( sitearch "${Python_SITEARCH}" REALPATH )
+  cmake_path( IS_PREFIX prefix "${sitearch}" NORMALIZE sitearch_in_prefix )
+  if ( NESTGPU_PYTHON_INSTALL_DIR )
+    if ( IS_ABSOLUTE "${NESTGPU_PYTHON_INSTALL_DIR}" )
+      printError( "NESTGPU_PYTHON_INSTALL_DIR='${NESTGPU_PYTHON_INSTALL_DIR}' must be relative to CMAKE_INSTALL_PREFIX." )
+    endif ()
+    set( dir "${NESTGPU_PYTHON_INSTALL_DIR}" )
+  elseif ( sitearch_in_prefix )
+    file( RELATIVE_PATH dir "${prefix}" "${sitearch}" )
+    # The prefix is site-packages itself: the package goes directly into it.
+    if ( dir STREQUAL "" )
+      set( dir "." )
+    endif ()
+  else ()
+    set( dir "${CMAKE_INSTALL_LIBDIR}/python${Python_VERSION_MAJOR}.${Python_VERSION_MINOR}/site-packages" )
+  endif ()
+  set( PYEXECDIR "${dir}" PARENT_SCOPE )
 endfunction()
