@@ -167,13 +167,17 @@ set_target_properties( nestgpu_kernel PROPERTIES
 )
 
 target_link_libraries( nestgpu_kernel PUBLIC
-    ${LTDL_LIBRARIES}
     m
     cuda
     CUDA::cudart
     CUDA::curand
     MPI::MPI_CXX
 )
+
+# Only with -Dwith-ltdl; a static library passes it on to the final link.
+if ( TARGET LTDL::LTDL )
+  target_link_libraries( nestgpu_kernel PRIVATE LTDL::LTDL )
+endif ()
 
 target_include_directories( nestgpu_kernel PUBLIC
     ${PROJECT_SOURCE_DIR}/src

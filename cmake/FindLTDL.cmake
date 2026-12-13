@@ -21,27 +21,20 @@
 #
 # This module defines
 #  LTDL_FOUND, if false, do not try to use LTDL.
+#  LTDL::LTDL, imported target with the library and its include directory.
 #  LTDL_INCLUDE_DIRS, where to find ltdl.h.
 #  LTDL_LIBRARIES, the libraries to link against to use libltdl.
 #  LTDL_VERSION, the library version
 #  LIBTOOL_EXECUTABLE, executable that provide generalized library-building support services.
 #
-# As a hint allows LTDL_ROOT_DIR
+# find_package( LTDL ) also searches the prefix in LTDL_ROOT (policy CMP0074),
+# which -Dwith-ltdl=<path> sets.
 
-find_path( LTDL_INCLUDE_DIR
-    NAMES ltdl.h
-    HINTS ${LTDL_ROOT_DIR}/include
-    )
-find_library( LTDL_LIBRARY
-    NAMES ltdl
-    HINTS ${LTDL_ROOT_DIR}/lib
-    )
-find_program( LIBTOOL_EXECUTABLE
-    NAMES glibtool libtool libtoolize
-    HINTS ${LTDL_ROOT_DIR}/bin
-    )
+find_path( LTDL_INCLUDE_DIR NAMES ltdl.h )
+find_library( LTDL_LIBRARY NAMES ltdl )
+find_program( LIBTOOL_EXECUTABLE NAMES glibtool libtool libtoolize )
 
-if ( NOT LIBTOOL_EXECUTABLE STREQUAL "LIBTOOL_EXECUTABLE-NOTFOUND" )
+if ( LIBTOOL_EXECUTABLE )
   execute_process(
       COMMAND ${LIBTOOL_EXECUTABLE} --version
       RESULT_VARIABLE RESULT
@@ -68,6 +61,12 @@ find_package_handle_standard_args( LTDL
 if ( LTDL_FOUND )
   set( LTDL_INCLUDE_DIRS "${LTDL_INCLUDE_DIR}" )
   set( LTDL_LIBRARIES "${LTDL_LIBRARY}" )
+  if ( NOT TARGET LTDL::LTDL )
+    add_library( LTDL::LTDL UNKNOWN IMPORTED )
+    set_target_properties( LTDL::LTDL PROPERTIES
+      IMPORTED_LOCATION "${LTDL_LIBRARY}"
+      INTERFACE_INCLUDE_DIRECTORIES "${LTDL_INCLUDE_DIR}" )
+  endif ()
 endif ()
 
-mark_as_advanced( LTDL_ROOT_DIR LTDL_INCLUDE_DIR LTDL_LIBRARY LIBTOOL_EXECUTABLE )
+mark_as_advanced( LTDL_INCLUDE_DIR LTDL_LIBRARY LIBTOOL_EXECUTABLE )

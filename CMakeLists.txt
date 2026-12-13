@@ -32,7 +32,6 @@ set( CMAKE_CXX_EXTENSIONS ON )
 set( CMAKE_CXX_SCAN_FOR_MODULES OFF )
 set( CMAKE_CUDA_STANDARD 20 )
 set( CMAKE_CUDA_STANDARD_REQUIRED ON )
-set( NEST_GPU_USER_EMAIL "users@nest-simulator.org" )
 
 # reverse the search order for lib extensions
 set( CMAKE_FIND_LIBRARY_SUFFIXES ".so;.dylib;.a;.lib" )
@@ -81,21 +80,13 @@ set( with-version-suffix OFF CACHE STRING "Set a user defined version suffix [de
 set( with-cpp-tests OFF CACHE STRING "Compile the C++ SAPI tests [default=OFF]." )
 
 ################################################################################
-##################      Project Directory variables           ##################
-################################################################################
-
-# In general use the CMAKE_INSTALL_<dir> and CMAKE_INSTALL_FULL_<dir> vars from
-# GNUInstallDirs (included after calling nest_process_with_python()), but the
-# CMAKE_INSTALL_DATADIR is usually just CMAKE_INSTALL_DATAROOTDIR
-# and we want it to be CMAKE_INSTALL_DATAROOTDIR/PROJECT_NAME
-set( CMAKE_INSTALL_DATADIR "share/${PROJECT_NAME}" CACHE STRING "Relative directory, where NEST GPU installs its data (share/nest)" )
-
-################################################################################
 ##################                Load includes               ##################
 ################################################################################
 
-# This include checks the symbols, etc.
-include( CheckIncludesSymbols )
+include( NestGpuDependencies )
+# Before GNUInstallDirs: it can set CMAKE_INSTALL_PREFIX to the virtual
+# environment.
+include( NestGpuPython )
 
 # These includes publish function names.
 include( ProcessOptions )
@@ -124,7 +115,6 @@ nest_process_with_optimize()
 nest_process_with_debug()
 nest_process_with_warning()
 
-nest_process_with_mpi4py()
 nest_process_version_suffix()
 
 ################################################################################
@@ -147,110 +137,6 @@ add_subdirectory( nestgpu )
 add_subdirectory( pythonlib )
 add_subdirectory( bin )
 add_subdirectory( testsuite )
-
-################################################################################
-##################           Summary of flags                 ##################
-################################################################################
-
-# used in nest-config
-
-# all compiler flags
-set( ALL_CXX_FLAGS "" )
-set( ALL_CUDA_FLAGS "" )
-
-if( CMAKE_BUILD_TYPE )
-  if ( ${CMAKE_BUILD_TYPE} STREQUAL "Debug" )
-    set( ALL_CXX_FLAGS "${CMAKE_CXX_FLAGS_DEBUG}" )
-    set( ALL_CUDA_FLAGS "${CMAKE_CUDA_FLAGS_DEBUG}" )
-  elseif( ${CMAKE_BUILD_TYPE} STREQUAL "Release" )
-    set( ALL_CXX_FLAGS "${CMAKE_CXX_FLAGS_RELEASE}" )
-    set( ALL_CUDA_FLAGS "${CMAKE_CUDA_FLAGS_RELEASE}" )
-  elseif( ${CMAKE_BUILD_TYPE} STREQUAL "RelWithDebInfo" )
-    set( ALL_CXX_FLAGS "${CMAKE_CXX_FLAGS_RELWITHDEBINFO}" )
-    set( ALL_CUDA_FLAGS "${CMAKE_CUDA_FLAGS_RELWITHDEBINFO}" )
-  elseif( ${CMAKE_BUILD_TYPE} STREQUAL "MinSizeRel" )
-    set( ALL_CXX_FLAGS "${CMAKE_CXX_FLAGS_MINSIZEREL}" )
-    set( ALL_CUDA_FLAGS "${CMAKE_CUDA_FLAGS_MINSIZEREL}" )
-  endif()
-endif()
-
-if ( with-defines )
-  set( FLAGS "" )
-  string( JOIN " " FLAGS ${with-defines} )
-  string( REPLACE ";" " " ALL_CXX_FLAGS "${ALL_CXX_FLAGS};${FLAGS}")
-  string( REPLACE ";" " " ALL_CUDA_FLAGS "${ALL_CUDA_FLAGS};${FLAGS}")
-endif ()
-
-if( with-maxrregcount )
-  string( REPLACE ";" " " ALL_CUDA_FLAGS "${ALL_CUDA_FLAGS};--maxrregcount=${with-maxrregcount}")
-endif()
-
-if( with-ptxas-options )
-  set( FLAGS "" )
-  string( JOIN "," FLAGS ${with-ptxas-options} )
-  string( REPLACE ";" " " ALL_CUDA_FLAGS "${ALL_CUDA_FLAGS};--ptxas-options=${FLAGS}")
-endif()
-
-if( with-optimize )
-  set( FLAGS "" )
-  string( JOIN " " FLAGS ${with-optimize} )
-  string( REPLACE ";" " " ALL_CXX_FLAGS "${ALL_CXX_FLAGS};${FLAGS}")
-  string( REPLACE ";" " " ALL_CUDA_FLAGS "${ALL_CUDA_FLAGS};${FLAGS}")
-endif()
-
-if( with-debug )
-  string( REPLACE ";" " " ALL_CXX_FLAGS "${ALL_CXX_FLAGS};${CXX_DBG}")
-  string( REPLACE ";" " " ALL_CUDA_FLAGS "${ALL_CUDA_FLAGS};${CUDA_DBG}")
-endif()
-
-if( with-warning )
-  set( FLAGS "" )
-  string( JOIN " " FLAGS ${with-warning} )
-  string( REPLACE ";" " " ALL_CXX_FLAGS "${ALL_CXX_FLAGS};${FLAGS}")
-  set( FLAGS "" )
-  string( JOIN "," FLAGS ${with-warning} )
-  string( REPLACE ";" " " ALL_CUDA_FLAGS "${ALL_CUDA_FLAGS};--compiler-options=${FLAGS}")
-endif()
-
-string( STRIP "${ALL_CXX_FLAGS}" ALL_CXX_FLAGS )
-string( STRIP "${ALL_CUDA_FLAGS}" ALL_CUDA_FLAGS )
-
-# libraries required to link extension modules
-set( ALL_LIBS
-  "-lsapi"
-  "-lsrc" # to be renamed to -lnestgpukernel
-  "-lcuda"
-  "-lcudart"
-  "-lcurand"
-  "${MATH_LIBRARY}"
-  "${MPI_CXX_LIBRARIES}"
-  "${OpenMP_CXX_LIBRARIES}"
-  "${LTDL_LIBRARIES}"
-)
-
-if ( with-libraries )
-  set( ALL_LIBS "${ALL_LIBS};${with-libraries}" )
-endif ()
-
-string( REPLACE ";" " " ALL_LIBS "-lnestgpu;${ALL_LIBS}" )
-string( STRIP "${ALL_LIBS}" ALL_LIBS )
-
-# all includes
-set( ALL_INCLUDES
-  "${CMAKE_INSTALL_FULL_INCLUDEDIR}/nestgpu"
-  "${CUDAToolkit_LIBRARY_DIR}"
-  "${MPI_CXX_INCLUDE_DIRS}"
-  "${OpenMP_CXX_INCLUDE_DIRS}"
-  "${LTDL_INCLUDE_DIRS}"
-  "${MPI4PY_INCLUDE_DIRS}"
-)
-
-if( with-includes )
-  set( ALL_INCLUDES "${ALL_INCLUDES};${with-includes}" )
-endif()
-
-string( REPLACE ";" " " ALL_INCLUDES "${ALL_INCLUDES}" )
-string( STRIP "${ALL_INCLUDES}" ALL_INCLUDES )
 
 ################################################################################
 ##################           File generation here             ##################

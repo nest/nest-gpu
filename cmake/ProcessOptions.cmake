@@ -134,9 +134,8 @@ function( NEST_PROCESS_WITH_LIBLTDL )
     if ( LTDL_FOUND )
       set( HAVE_LIBLTDL ON PARENT_SCOPE )
 
-      include_directories( ${LTDL_INCLUDE_DIRS} )
-
-      # export found variables to parent scope
+      # The target LTDL::LTDL carries the include directory; these variables
+      # are for the configure summary.
       set( LTDL_FOUND ON PARENT_SCOPE )
       set( LTDL_VERSION "${LTDL_VERSION}" PARENT_SCOPE )
       set( LTDL_LIBRARIES "${LTDL_LIBRARIES}" PARENT_SCOPE )
@@ -313,22 +312,6 @@ function( NEST_PROCESS_WITH_WARNING )
 
   endif ()
 endfunction()
-
-
-function( NEST_PROCESS_WITH_MPI4PY )
-  if ( HAVE_MPI AND HAVE_PYTHON )
-
-    include( FindPythonModule )
-    find_python_module( mpi4py )
-
-    if ( HAVE_MPI4PY )
-      include_directories( "${PY_MPI4PY}/include" )
-
-      set( MPI4PY_INCLUDE_DIRS "${PY_MPI4PY}/include" PARENT_SCOPE )
-    endif ()
-
-  endif ()
-endfunction ()
 
 
 function( NEST_PROCESS_VERSION_SUFFIX )
