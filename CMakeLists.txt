@@ -17,7 +17,7 @@
 # You should have received a copy of the GNU General Public License
 # along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>
 
-cmake_minimum_required( VERSION 3.18 )
+cmake_minimum_required( VERSION 3.31 )
 
 # add cmake modules: for all `include(...)` first look here
 list( APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake )
@@ -25,6 +25,11 @@ list( APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake )
 project( nestgpu LANGUAGES CUDA CXX )
 set( CMAKE_CXX_STANDARD 20 )
 set( CMAKE_CXX_STANDARD_REQUIRED ON )
+# GNU dialect (-std=gnu++20): the flags SAPI is tuned and benchmarked with.
+set( CMAKE_CXX_EXTENSIONS ON )
+# No C++20 modules are used; with the Ninja and Visual Studio generators,
+# scanning for them would add a scan step and flags to every C++ compilation.
+set( CMAKE_CXX_SCAN_FOR_MODULES OFF )
 set( CMAKE_CUDA_STANDARD 20 )
 set( CMAKE_CUDA_STANDARD_REQUIRED ON )
 set( NEST_GPU_USER_EMAIL "users@nest-simulator.org" )

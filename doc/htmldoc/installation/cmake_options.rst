@@ -2,7 +2,7 @@
 CMake Options for NEST GPU
 ==========================
 
-NEST GPU is installed with ``cmake`` (at least version 3.17). In the simplest case, the commands::
+NEST GPU is installed with ``cmake`` (at least version 3.31). In the simplest case, the commands::
 
     cmake -DCMAKE_INSTALL_PREFIX:PATH=<nestgpu_install_dir> <nestgpu_source_dir>
     make
