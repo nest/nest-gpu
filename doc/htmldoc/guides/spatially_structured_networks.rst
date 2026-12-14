@@ -314,8 +314,8 @@ applies ``status_dict`` to the neurons of the local rank. The positions are
 drawn uniformly within the tiles, in two stages: first the number of neurons of
 each tile is drawn according to ``grid_distribution_mode``, then the neurons a
 rank holds in a tile are distributed over the tile's leaves according to
-``tile_distribution_mode``, uniformly within each leaf. The modes are given by
-name or by index:
+``tile_distribution_mode``, uniformly within the area or volume of each leaf.
+The modes are given by name or by index:
 
 .. list-table::
    :header-rows: 1
@@ -426,15 +426,183 @@ positions change with the number of threads.
 Inserting neuron positions in a tile grid
 -----------------------------------------
 
-``insert_positions_in_grid`` creates one neuron at each given position.
+``insert_positions_in_grid`` creates one neuron at each given position, for
+example positions taken from data or computed by the script. Every rank passes
+the same positions, since each rank decides from them which neurons it holds.
+It returns the population handle and the positions that were not placed (the
+leftovers):
+
+.. code-block:: python
+
+   ngpu.generate_tile_grid(ngpu.centered_grid_params(4, 2, 4.0), "round_robin")
+
+   xs = [-0.5, 0.25, 0.75, 5.0]
+   ys = [0.5, -0.25, 0.75, 5.0]
+   neurons, leftovers = ngpu.insert_positions_in_grid("iaf_psc_exp", [xs, ys])
+   # neurons.total_length == 3, leftovers == [[5.0], [5.0]]
+
+The positions are given per dimension (``[xs, ys]``, or ``[xs, ys, zs]`` in
+3D), the layout that ``get_node_positions`` returns, or a NumPy array of shape
+``(dimensions, points)``. With ``point_major=True`` they are given point by
+point instead (``[[x0, y0], [x1, y1], ...]``, or an array of shape
+``(points, dimensions)``). Without ``point_major``, an input that fits only
+point by point (such as five points of two coordinates) raises ``ValueError``,
+and so does an input with as many points as dimensions (such as two points in
+2D which is ambiguous). The number of coordinates per point must equal the
+dimension of the grid. A C-contiguous ``float64`` array of shape
+``(dimensions, points)`` reaches the library without a copy. As for generated
+neurons, ``num_ports`` sets the receptor ports and ``status_dict`` is applied
+to the neurons of the local rank.
+
+A position gets no neuron and is returned as a leftover when it lies in no
+tile, lies in a tile that no rank owns, or has a NaN or infinite coordinate.
+Leftovers keep the layout and the order of the input, and are the same on every
+rank. If no position can be placed, the call raises ``ValueError``. A position
+on the border between two tiles counts as inside both, but is placed in exactly
+one of them, the same on every rank. Duplicate positions each get their own
+neuron.
+
+Within a tile, neurons are numbered leaf by leaf, so their node indexes do not
+follow the order of the input positions: ``get_node_positions`` gives the
+position of each node. When a tile has several owners, its positions are
+divided among them in shares that differ by at most one position.
+
+Inserted positions are not random. The only random draw of an insertion chooses
+which owners of a shared tile get one of the remaining positions when they
+cannot all get the same number. It depends on the seed, the generator, the
+ownership and the order of spatial calls, but not on the number of threads.
+An insertion that places at least one position counts as the first random draw
+for the settings of the random generators (see :ref:`spatial_rng`), even when
+no number is drawn.
 
 .. _spatial_slicing:
 
 Slicing a spatially distributed population
 ------------------------------------------
 
-A mask placed at a fixed position selects the neurons of a population that lie
-inside it.
+``get_node_positions(population, mask_params)`` returns the node indexes and
+positions of the neurons of a population that lie inside a mask. The mask is
+absolute: it is placed at a fixed position in space, given by the keys
+``source_mask_name``, ``source_mask_params``, ``source_mask_origin`` and
+``source_mask_offset``. Like every query, it returns only the neurons the local
+rank holds; gather the results of all ranks (for example with ``mpi4py``) for
+the whole slice.
+
+.. code-block:: python
+
+   indexes, (xs, ys) = ngpu.get_node_positions(
+       neurons,
+       {
+           "source_mask_name": "circular",
+           "source_mask_params": [0.5],
+           "source_mask_origin": [0.25, 0.0],
+       },
+   )
+   if indexes:  # neurons of the slice held by the local rank
+       ngpu.SetStatus(indexes, {"I_e": 100.0})
+
+The mask's anchor is ``source_mask_origin + source_mask_offset``; both are
+optional and default to zero, so without them the mask is anchored at the
+origin. A neuron exactly on the mask's border counts as inside. Masks do not
+wrap around the edges of the grid. The indexes are listed in no particular
+order. Only the ``source_mask_*`` keys select neurons: without
+``source_mask_name`` (for example with ``mask_params`` ``None`` or empty), all
+local neurons of the population are returned, and without a population, those of
+all populations. The keys of the connection masks (see
+:ref:`spatial_connections`) are checked but have no effect here.
+``view_node_positions`` takes the same arguments and returns read-only NumPy
+arrays, valid until ``ngpu.free_view_gc()``.
+
+.. _spatial_mask_shapes:
+
+Mask shapes
+~~~~~~~~~~~
+
+The same mask shapes and parameters serve for slicing and, in
+:ref:`spatial_connections`, for the masks of connections, where a mask moves
+with each source neuron instead of staying at a fixed position. Lengths are in
+the units of the positions, angles in degrees, turning clockwise. The anchor is
+the center of the shape, except for triangular and tetrahedral masks, where it
+is a vertex.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 8 18 30 44
+
+   * - Dim.
+     - Name
+     - Parameters
+     - Shape
+   * - 2D
+     - ``circular``
+     - ``[radius]``
+     - Disk of the given radius.
+   * - 2D
+     - ``elliptical``
+     - ``[semi_axis_x, semi_axis_y]`` or ``[semi_axis_x, semi_axis_y,
+       angle]``
+     - Ellipse with the given semi-axes along x and y, optionally turned by
+       ``angle``.
+   * - 2D
+     - ``annular``
+     - ``[inner_radius, outer_radius]``
+     - Ring between the two radii (both borders included); an inner radius of
+       0 gives a disk.
+   * - 2D
+     - ``parallelogram``
+     - ``[e0x, e0y, e1x, e1y]``
+     - Parallelogram with corners ``anchor ± e0 ± e1``: ``e0`` and ``e1`` are
+       half the edge vectors. ``[0.5, 0, 0, 0.25]`` is a 1 x 0.5 rectangle.
+   * - 2D
+     - ``triangular``
+     - ``[a0x, a0y, a1x, a1y]``
+     - Triangle with vertices ``anchor``, ``anchor + a0`` and
+       ``anchor + a1``.
+   * - 3D
+     - ``spherical``
+     - ``[radius]``
+     - Ball of the given radius.
+   * - 3D
+     - ``ellipsoidal``
+     - ``[semi_axis_x, semi_axis_y, semi_axis_z]``, optionally followed by
+       up to three angles ``alpha``, ``beta``, ``gamma``
+     - Ellipsoid with the given semi-axes, optionally turned about z, y and x
+       (as the grid angles).
+   * - 3D
+     - ``spherical_shell``
+     - ``[inner_radius, outer_radius]``
+     - Shell between the two radii (both borders included); an inner radius
+       of 0 gives a ball.
+   * - 3D
+     - ``parallelepiped``
+     - ``[e0x, e0y, e0z, e1x, e1y, e1z, e2x, e2y, e2z]``
+     - Parallelepiped with corners ``anchor ± e0 ± e1 ± e2`` (half edge
+       vectors).
+   * - 3D
+     - ``tetrahedral``
+     - ``[a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z]``
+     - Tetrahedron with vertices ``anchor``, ``anchor + a0``,
+       ``anchor + a1`` and ``anchor + a2``.
+
+Radii and semi-axes must be positive (an inner radius may be 0, but must be
+smaller than the outer radius), and the edge vectors of parallelograms,
+triangles, parallelepipeds and tetrahedra must not be degenerate (collinear or
+coplanar). Calls with incorrect parameters raises ``ValueError``, also if the
+dimension of the shape does not match the dimension of the grid.
+In 3D, for example, a slice of the neurons in a shell around a point:
+
+.. code-block:: python
+
+   ngpu.generate_tile_grid(ngpu.centered_grid_params(8, 3, 1.0), "round_robin")
+   neurons = ngpu.generate_nodes_in_grid("iaf_psc_exp", 2000)
+   indexes, (xs, ys, zs) = ngpu.get_node_positions(
+       neurons,
+       {
+           "source_mask_name": "spherical_shell",
+           "source_mask_params": [0.1, 0.3],
+           "source_mask_origin": [0.1, 0.0, 0.0],
+       },
+   )
 
 .. _spatial_connections:
 
