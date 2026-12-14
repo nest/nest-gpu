@@ -31,7 +31,7 @@ if ( CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT )
     OUTPUT_VARIABLE Python_InVirtualEnv OUTPUT_STRIP_TRAILING_WHITESPACE )
 
   if ( NOT Python_InVirtualEnv )
-    printError( "No virtual Python environment found and no installation prefix specified. "
+    message( FATAL_ERROR "No virtual Python environment found and no installation prefix specified. "
       "Please either build and install NEST in a virtual Python environment or specify CMake option -DCMAKE_INSTALL_PREFIX=<nest_install_dir>.")
   endif()
 
@@ -55,7 +55,7 @@ function( NEST_POST_PROCESS_WITH_PYTHON )
   cmake_path( IS_PREFIX prefix "${sitearch}" NORMALIZE sitearch_in_prefix )
   if ( NESTGPU_PYTHON_INSTALL_DIR )
     if ( IS_ABSOLUTE "${NESTGPU_PYTHON_INSTALL_DIR}" )
-      printError( "NESTGPU_PYTHON_INSTALL_DIR='${NESTGPU_PYTHON_INSTALL_DIR}' must be relative to CMAKE_INSTALL_PREFIX." )
+      message( FATAL_ERROR "NESTGPU_PYTHON_INSTALL_DIR='${NESTGPU_PYTHON_INSTALL_DIR}' must be relative to CMAKE_INSTALL_PREFIX." )
     endif ()
     set( dir "${NESTGPU_PYTHON_INSTALL_DIR}" )
   elseif ( sitearch_in_prefix )

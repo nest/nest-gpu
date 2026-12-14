@@ -121,7 +121,7 @@ set( memory_capped_tests
 set( SAPI_TEST_MEMORY_CAP_KB "4000000" CACHE STRING
     "Virtual memory limit (KiB, per process) for SAPI tests with oversized inputs" )
 if ( NOT SAPI_TEST_MEMORY_CAP_KB MATCHES "^[0-9]+$" )
-  printError( "SAPI_TEST_MEMORY_CAP_KB='${SAPI_TEST_MEMORY_CAP_KB}' is not a number of KiB." )
+  message( FATAL_ERROR "SAPI_TEST_MEMORY_CAP_KB='${SAPI_TEST_MEMORY_CAP_KB}' is not a number of KiB." )
 endif ()
 
 # A test source that is not listed is never built; a misspelled name in the
@@ -134,7 +134,7 @@ foreach ( source IN LISTS on_disk )
 endforeach ()
 foreach ( name IN LISTS multi_processing_tests memory_capped_tests )
   if ( NOT "${name}.cpp" IN_LIST sapi_tests_sources )
-    printError( "${name} (multi_processing_tests or memory_capped_tests) is not in sapi_tests_sources." )
+    message( FATAL_ERROR "${name} (multi_processing_tests or memory_capped_tests) is not in sapi_tests_sources." )
   endif ()
 endforeach ()
 

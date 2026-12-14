@@ -22,7 +22,6 @@ cmake_minimum_required( VERSION 3.31 )
 # add cmake modules: for all `include(...)` first look here
 list( APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake )
 
-include( ColorMessages )
 # Function definitions only; nestgpu_process_cuda_arch() runs before project().
 include( ProcessOptions )
 
@@ -56,7 +55,7 @@ set( CMAKE_FIND_LIBRARY_SUFFIXES ".so;.dylib;.a;.lib" )
 
 # check if the given CMAKE_INSTALL_PREFIX is not empty
 if("${CMAKE_INSTALL_PREFIX}" STREQUAL "")
-  printError("CMAKE_INSTALL_PREFIX cannot be an empty string")
+  message( FATAL_ERROR "CMAKE_INSTALL_PREFIX cannot be an empty string")
 endif()
 
 # handle relative installation prefixes
@@ -64,7 +63,7 @@ if( NOT IS_ABSOLUTE ${CMAKE_INSTALL_PREFIX})
     # convert relative path to absolute path
     get_filename_component(absPath ${CMAKE_INSTALL_PREFIX} ABSOLUTE BASE_DIR ${CMAKE_BINARY_DIR})
     set(CMAKE_INSTALL_PREFIX ${absPath})
-    printInfo("Relative CMAKE_INSTALL_PREFIX has been converted to absolute path ${CMAKE_INSTALL_PREFIX}")
+    message( STATUS "Relative CMAKE_INSTALL_PREFIX has been converted to absolute path ${CMAKE_INSTALL_PREFIX}")
 endif()
 
 ################################################################################
@@ -116,11 +115,6 @@ include( NestGpuPython )
 # These includes publish function names (ProcessOptions is included before
 # project()).
 include( ConfigureSummary )
-include( GetTriple )
-
-# get triples arch-vendor-os
-get_host_triple( NEST_HOST_TRIPLE NEST_HOST_ARCH NEST_HOST_VENDOR NEST_HOST_OS )
-get_target_triple( NEST_TARGET_TRIPLE NEST_TARGET_ARCH NEST_TARGET_VENDOR NEST_TARGET_OS )
 
 include( GNUInstallDirs )
 nest_post_process_with_python()
@@ -153,7 +147,7 @@ nest_process_version_suffix()
 
 include( VersionInfo )
 get_version_info()
-printInfo("NEST GPU version: ${PROJECT_VERSION} (${NEST_GPU_VERSION_STRING})")
+message( STATUS "NEST GPU version: ${PROJECT_VERSION} (${NEST_GPU_VERSION_STRING})")
 
 ################################################################################
 ##################        Define Subdirectories here          ##################

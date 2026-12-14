@@ -11,6 +11,14 @@ NEST GPU is installed with ``cmake`` (at least version 3.31). In the simplest ca
 should build and install NEST GPU to ``nestgpu_install_dir``, which should be an absolute
 path.
 
+The source tree also has CMake presets (``cmake --list-presets``), which build in
+``build/<preset>`` inside the source tree:
+
+- ``default``: the default options, e.g. ``cmake --preset default -DCMAKE_INSTALL_PREFIX:PATH=<nestgpu_install_dir>``,
+  then ``cmake --build --preset default`` and ``cmake --install build/default``.
+- ``dev``: also the C++ SAPI tests and ``compile_commands.json`` for editors; run the tests
+  with ``ctest --preset dev`` (all) or ``ctest --preset sapi`` (C++ SAPI tests only).
+
 
 Options for configuring NEST GPU
 ================================

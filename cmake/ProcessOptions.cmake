@@ -32,8 +32,6 @@
 # with-gpu-arch always overrode, so it is replaced as before.
 function( NESTGPU_PROCESS_CUDA_ARCH )
   if ( NOT with-gpu-arch MATCHES "^(native|all|all-major|[0-9]+[af]?(-real|-virtual)?(;[0-9]+[af]?(-real|-virtual)?)*)$" )
-    # message() rather than printError(), which cuts its text at the first
-    # semicolon, and both the value and the example contain them.
     message( FATAL_ERROR "with-gpu-arch='${with-gpu-arch}' is not a list of CUDA architectures (e.g. '80', '80;90-real') or 'native', 'all', 'all-major'." )
   endif ()
 
@@ -171,14 +169,14 @@ function( NEST_PROCESS_WITH_LIBRARIES )
   if ( with-libraries )
 
     if ( with-libraries STREQUAL "ON" )
-      printError( "-Dwith-libraries requires full library paths." )
+      message( FATAL_ERROR "-Dwith-libraries requires full library paths." )
     endif ()
 
     foreach ( lib ${with-libraries} )
       if ( EXISTS "${lib}" )
         target_link_libraries( nestgpu_user_options INTERFACE "${lib}" )
       else ()
-        printError( "Library '${lib}' does not exist!" )
+        message( FATAL_ERROR "Library '${lib}' does not exist!" )
       endif ()
     endforeach ()
 
@@ -190,14 +188,14 @@ function( NEST_PROCESS_WITH_INCLUDES )
   if ( with-includes )
 
     if ( with-includes STREQUAL "ON" )
-      printError( "-Dwith-includes requires full paths." )
+      message( FATAL_ERROR "-Dwith-includes requires full paths." )
     endif ()
 
     foreach ( inc ${with-includes} )
       if ( IS_DIRECTORY "${inc}" )
         target_include_directories( nestgpu_user_options INTERFACE "${inc}" )
       else ()
-        printError( "Include path '${inc}' does not exist!" )
+        message( FATAL_ERROR "Include path '${inc}' does not exist!" )
       endif ()
     endforeach ()
 
@@ -210,7 +208,7 @@ function( NEST_PROCESS_WITH_DEFINES )
 
     string( TOUPPER "${with-defines}" WITHDEFINES )
     if ( WITHDEFINES STREQUAL "ON" )
-      printError( "-Dwith-defines requires compiler defines -DXYZ=... ." )
+      message( FATAL_ERROR "-Dwith-defines requires compiler defines -DXYZ=... ." )
     endif ()
 
     foreach ( def ${with-defines} )
@@ -221,7 +219,7 @@ function( NEST_PROCESS_WITH_DEFINES )
         string( REGEX REPLACE "^-D" "" def "${def}" )
         target_compile_definitions( nestgpu_user_options INTERFACE "${def}" )
       else ()
-        printError( "Define '${def}' is not of the form -D<name> or -D<name>=<value>." )
+        message( FATAL_ERROR "Define '${def}' is not of the form -D<name> or -D<name>=<value>." )
       endif ()
     endforeach ()
 
@@ -235,7 +233,7 @@ function( NESTGPU_PROCESS_WITH_MAXRREGCOUNT )
   if( with-maxrregcount )
 
     if ( NOT "${with-maxrregcount}" MATCHES "^[0-9]+$" )
-      printError( "with-maxrregcount='${with-maxrregcount}' is not a register count" )
+      message( FATAL_ERROR "with-maxrregcount='${with-maxrregcount}' is not a register count" )
     endif ()
 
     set( NESTGPU_CUDA_KERNEL_OPTIONS ${NESTGPU_CUDA_KERNEL_OPTIONS}
@@ -281,7 +279,7 @@ endfunction()
 function( NESTGPU_PROCESS_COMPILER_FLAGS )
   foreach ( old optimize warning debug )
     if ( DEFINED with-${old} )
-      printError( "with-${old} was replaced by with-cxx-${old} and with-cuda-${old}: remove it with -Uwith-${old} or configure a fresh build directory." )
+      message( FATAL_ERROR "with-${old} was replaced by with-cxx-${old} and with-cuda-${old}: remove it with -Uwith-${old} or configure a fresh build directory." )
     endif ()
   endforeach ()
 
@@ -315,12 +313,12 @@ endfunction()
 # The CUDA driver, MPI, OpenMP and the C library stay shared.
 function( NESTGPU_PROCESS_STATIC_RUNTIME )
   if ( DEFINED with-static-libc )
-    printError( "with-static-libc was replaced by with-static-runtime: remove it with -Uwith-static-libc or configure a fresh build directory." )
+    message( FATAL_ERROR "with-static-libc was replaced by with-static-runtime: remove it with -Uwith-static-libc or configure a fresh build directory." )
   endif ()
 
   string( TOUPPER "${with-ltdl}" with_ltdl )
   if ( with-static-runtime AND NOT with_ltdl STREQUAL "OFF" )
-    printError( "with-static-runtime and with-ltdl exclude each other: dynamically loaded modules need the symbols of libnestgpu.so, which the static runtime hides. Use the shared runtime (with-static-runtime=OFF) for dynamic loading." )
+    message( FATAL_ERROR "with-static-runtime and with-ltdl exclude each other: dynamically loaded modules need the symbols of libnestgpu.so, which the static runtime hides. Use the shared runtime (with-static-runtime=OFF) for dynamic loading." )
   endif ()
 
   if ( with-static-runtime )
