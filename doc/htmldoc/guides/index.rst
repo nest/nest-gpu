@@ -8,6 +8,7 @@ Here you can find details on some topics about NEST GPU:
 
     differences_nest-gpu_nest
     connectivity_concepts
+    spatially_structured_networks
     randomness_in_nestgpu_simulations
     kernel_parameters
     implement_new_neuron_models

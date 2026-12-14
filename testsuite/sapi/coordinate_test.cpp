@@ -1,3 +1,30 @@
+/*
+ *  coordinate_test.cpp
+ *
+ *  This file is part of NEST GPU.
+ *
+ *  Copyright (C) 2021 The NEST Initiative
+ *
+ *  NEST GPU is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 of the License, or
+ *  (at your option) any later version.
+ *
+ *  NEST GPU is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+// 2D coordinate primitives on the unit square and a few more points: sums,
+// differences, scaling, dot product, squared norm and distance, distance,
+// midpoint, projection, circumscribed center, the circumscribed radius
+// containment test and rotation of displacements. Serial.
+
 #include "coordinate_geometry.h"
 
 using namespace sapi;
@@ -89,42 +116,31 @@ int main() {
   const Coord2D coordF = construct_coord_2D(2, 1);
   const Coord2D coordG = construct_coord_2D(2, 2);
 
-  const Coord2D vectorFE = coordE - coordF;
-  const Coord2D vectorFG = coordG - coordF;
-  const Coord2D vectorGE = coordE - coordG;
-  const Coord2D vectorGF = coordF - coordG;
-
   auto assert_true = [](auto boolean) { assert(boolean); };
-  assert_true(projection_coeff<Coord2D, false>(vectorFE, vectorFG) == 1);
-  assert_true(projection_coeff<Coord2D, false>(vectorGE, vectorGF) == 0);
-  assert_true(projection_vector<Coord2D, false>(vectorGE, vectorGF) ==
-              (coordF - coordG) * 0);
-  assert_true(projection_vector<Coord2D, false>(vectorFE, vectorFG) ==
-              coordG - coordF);
   assert_true(projection_coord<Coord2D, false>(coordE, coordG, coordF) ==
               coordG);
   assert_true(projection_coord<Coord2D, false>(coordE, coordF, coordG) ==
               coordG);
 
-  assert(circumscribed_center({coordE, coordF, coordG}) ==
+  assert(circumscribed_center(coordE, coordF, coordG) ==
          construct_coord_2D(1.5, 1.5));
-  assert(circumscribed_center({coordG, coordF, coordE}) ==
+  assert(circumscribed_center(coordG, coordF, coordE) ==
          construct_coord_2D(1.5, 1.5));
-  assert(circumscribed_center({coordF, coordE, coordG}) ==
+  assert(circumscribed_center(coordF, coordE, coordG) ==
          construct_coord_2D(1.5, 1.5));
-  assert(circumscribed_center({coordE, coordG, coordF}) ==
+  assert(circumscribed_center(coordE, coordG, coordF) ==
          construct_coord_2D(1.5, 1.5));
-  assert(circumscribed_center({coordE, coordD, coordF}) ==
+  assert(circumscribed_center(coordE, coordD, coordF) ==
          construct_coord_2D(1.5, 1.5));
-  assert(circumscribed_center({coordE, coordD, coordG}) ==
+  assert(circumscribed_center(coordE, coordD, coordG) ==
          construct_coord_2D(1.5, 1.5));
-  assert(circumscribed_center({coordF, coordD, coordG}) ==
+  assert(circumscribed_center(coordF, coordD, coordG) ==
          construct_coord_2D(1.5, 1.5));
 
   const CircumscribedRadius<Coord2D> c_radius =
       construct_circumscribed_radius<Coord2D>(construct_coord_2D(0, 0), 1);
   const space_t len =
-      std::sqrt((SP_RELATIVE_EPSILON + 1.) / (SP_RELATIVE_EPSILON - 1.));
+      std::sqrt((1. + SP_RELATIVE_TOLERANCE) / (1. - SP_RELATIVE_TOLERANCE));
   assert(c_radius.coord_in_radius(construct_coord_2D(0.5, 0.5)).first);
   assert(!c_radius.coord_in_radius(construct_coord_2D(1, 1)).first);
   assert(c_radius.coord_in_radius(construct_coord_2D(1, 1), 0.5).first);

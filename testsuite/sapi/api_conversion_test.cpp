@@ -1,9 +1,44 @@
+/*
+ *  api_conversion_test.cpp
+ *
+ *  This file is part of NEST GPU.
+ *
+ *  Copyright (C) 2021 The NEST Initiative
+ *
+ *  NEST GPU is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 of the License, or
+ *  (at your option) any later version.
+ *
+ *  NEST GPU is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+// Round trips between C++ containers and their C ABI mirrors: strings, nested
+// arrays, grid, mask and connection parameter structs, timer data, tiled node
+// sequences, node position and rank connection views, and the exported
+// parameter names against the name lists. Serial.
+
+#include <cstdio>
+#include <cstdlib>
+#include <iterator>
+#include <stdexcept>
+#include <type_traits>
+
 #include "api_converters.h"
 #include "enum_store.h"
 #include "test_helpers.h"
 #include "timer_manager.h"
 
 using namespace sapi;
+
+namespace {
 
 void array_test(GC &gc) {
   std::string str_test = "Null";
@@ -192,29 +227,40 @@ void timer_data_test(GC &gc) {
   }
 }
 
-void indexed_node_coord_test(GC &gc) {
-  IndexedNodeCoordinates inc;
-  inc.dimensions_ = 2;
-  inc.indexes_ = {10, 2};
-  inc.coordinates_ = {1, 2, 3, 4};
+void coordinates_vector_test(GC &gc) {
+  CoordinatesVector cv;
+  cv.dimensions_ = 2;
+  cv.indexes_ = {10, 2};
+  cv.coordinates_ = {1, 2, 3, 4};
 
-  const auto ncs = make_view_from_indexed_node_coords(inc, gc);
+  const auto ncs = make_view_from_coordinates_vector(cv, gc);
 
   assert(ncs != nullptr);
-  assert(ncs->node_count_ == 2 && ncs->dimensions_ == 2);
+  assert(ncs->count_ == 2 && ncs->dimensions_ == 2);
   assert(ncs->indexes_ != nullptr && ncs->coordinates_ != nullptr);
   assert(ncs->indexes_[0] == 10 && ncs->indexes_[1] == 2);
   assert(ncs->coordinates_[0] == 1 && ncs->coordinates_[1] == 2 &&
          ncs->coordinates_[2] == 3 && ncs->coordinates_[3] == 4);
 }
 
+// Positions without node indexes (the leftovers of an insertion) count points
+// and have no index pointer; without points the dimensions stay set
 void positions_view_test(GC &gc) {
-  std::vector<space_t> coords = {1, 2, 3, 4, 5, 6, 7, 8, 9};
+  CoordinatesVector cv;
+  cv.dimensions_ = 3;
+  cv.coordinates_ = {1, 2, 3, 4, 5, 6, 7, 8, 9};
 
-  const auto pvs = make_view_from_positions(3, coords, gc);
+  const auto pvs = make_view_from_coordinates_vector(cv, gc);
 
-  assert(pvs->dimensions_ == 3 && pvs->coord_count_ == 9 &&
-         pvs->coordinates_ == coords.data());
+  assert(pvs->dimensions_ == 3 && pvs->count_ == 3 &&
+         pvs->indexes_ == nullptr &&
+         pvs->coordinates_ == cv.coordinates_.data());
+
+  CoordinatesVector none;
+  none.dimensions_ = 2;
+  const auto empty = make_view_from_coordinates_vector(none, gc);
+  assert(empty->dimensions_ == 2 && empty->count_ == 0 &&
+         empty->indexes_ == nullptr && empty->coordinates_ == nullptr);
 }
 
 void grid_vertices_test(GC &gc) {
@@ -238,6 +284,39 @@ void grid_vertices_test(GC &gc) {
          gvs->tile_indexes_ == gvm.tile_indexes_.data() &&
          gvs->tile_vertices_ == gvm.tile_vertices_.data() &&
          gvs->leaf_vertices_ == gvm.leaf_vertices_.data());
+}
+
+// Unsplit grids keep no leaf copy: the leaf view shows the tile vertices, and
+// a map claiming so with other leaf counts or a leaf copy is rejected
+void grid_leaves_are_tiles_test(GC &gc) {
+  GridVertexMap gvm;
+  gvm.dimensions_ = 2;
+  gvm.num_tiles_ = 2;
+  gvm.leaves_per_tile_ = 1;
+  gvm.vertices_per_tile_ = 3;
+  gvm.vertices_per_leaf_ = 3;
+  gvm.tile_indexes_ = {4, 7};
+  gvm.tile_vertices_ = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+  gvm.leaves_are_tiles_ = true;
+
+  const auto gvs = make_view_from_grid_vertex_map(gvm, gc);
+  assert(gvs->leaf_vertices_ == gvm.tile_vertices_.data() &&
+         gvs->tile_vertices_ == gvm.tile_vertices_.data());
+
+  const auto rejected = [&gc](const GridVertexMap &map) {
+    try {
+      make_view_from_grid_vertex_map(map, gc);
+    } catch (const std::runtime_error &) {
+      return true;
+    }
+    return false;
+  };
+  gvm.leaves_per_tile_ = 2;
+  gvm.vertices_per_leaf_ = 3;
+  assert(rejected(gvm));
+  gvm.leaves_per_tile_ = 1;
+  gvm.leaf_vertices_ = gvm.tile_vertices_;
+  assert(rejected(gvm));
 }
 
 void dtns_test(GC &gc) {
@@ -403,34 +482,28 @@ void rci_view_test(GC &gc) {
   }
 }
 
+// Every entry of a name array, so appended names are covered without edits
+template <std::size_t N>
+std::vector<std::string> all_names(const char *const (&names)[N]) {
+  return {std::begin(names), std::end(names)};
+}
+
+// The exported table holds every name of each list (checked also under NDEBUG)
 void test_parameter_names(GC &gc) {
   std::unordered_map<std::string, std::vector<std::string>> names;
 
-  names["tile_shapes"] = {TILE_SHAPE_NAMES[0], TILE_SHAPE_NAMES[1],
-                          TILE_SHAPE_NAMES[2]};
-  names["mask_shapes"] = {MASK_SHAPE_NAMES[0], MASK_SHAPE_NAMES[1],
-                          MASK_SHAPE_NAMES[2], MASK_SHAPE_NAMES[3]};
-  names["distribution_modes"] = {DISTRIBUTION_MODE_NAMES[0],
-                                 DISTRIBUTION_MODE_NAMES[1],
-                                 DISTRIBUTION_MODE_NAMES[2]};
-  names["connection_rules"] = {
-      CONNECTION_RULE_NAMES[0], CONNECTION_RULE_NAMES[1],
-      CONNECTION_RULE_NAMES[2], CONNECTION_RULE_NAMES[3]};
-  names["unary_functions"] = {UNARY_FUNCTION_NAMES[0], UNARY_FUNCTION_NAMES[1],
-                              UNARY_FUNCTION_NAMES[2], UNARY_FUNCTION_NAMES[3],
-                              UNARY_FUNCTION_NAMES[4], UNARY_FUNCTION_NAMES[5],
-                              UNARY_FUNCTION_NAMES[6], UNARY_FUNCTION_NAMES[7],
-                              UNARY_FUNCTION_NAMES[8], UNARY_FUNCTION_NAMES[9]};
-  names["displacement_functions"] = {
-      DISPLACEMENT_FUNCTION_NAMES[0], DISPLACEMENT_FUNCTION_NAMES[1],
-      DISPLACEMENT_FUNCTION_NAMES[2], DISPLACEMENT_FUNCTION_NAMES[3],
-      DISPLACEMENT_FUNCTION_NAMES[4], DISPLACEMENT_FUNCTION_NAMES[5],
-      DISPLACEMENT_FUNCTION_NAMES[6], DISPLACEMENT_FUNCTION_NAMES[7],
-  };
-  names["random_generators"] = {RNG_NAMES_32BIT[0], RNG_NAMES_32BIT[1]};
+  names["tile_shapes"] = all_names(TILE_SHAPE_NAMES);
+  names["mask_shapes"] = all_names(MASK_SHAPE_NAMES);
+  names["distribution_modes"] = all_names(DISTRIBUTION_MODE_NAMES);
+  names["connection_rules"] = all_names(CONNECTION_RULE_NAMES);
+  names["unary_functions"] = all_names(UNARY_FUNCTION_NAMES);
+  names["displacement_functions"] = all_names(DISPLACEMENT_FUNCTION_NAMES);
+  if constexpr (std::is_same_v<rng_bits_t, uint32_t>)
+    names["random_generators"] = all_names(RNG_NAMES_32BIT);
+  else
+    names["random_generators"] = all_names(RNG_NAMES_64BIT);
 
-  ParameterNamesPairArray pnpa;
-  generate_param_name_pair_array(pnpa, gc);
+  const auto &pnpa = *generate_param_name_pair_array(gc);
 
   std::unordered_map<std::string, std::vector<std::string>> test;
 
@@ -440,7 +513,10 @@ void test_parameter_names(GC &gc) {
         nested_charray_to_string_vector(entry.second_);
   }
 
-  assert(names == test);
+  if (names != test) {
+    std::fprintf(stderr, "exported parameter names differ from the lists\n");
+    std::abort();
+  }
 }
 
 void test_conn_counts(GC &gc) {
@@ -457,6 +533,7 @@ void test_conn_counts(GC &gc) {
   auto tr_it = cc.target_ranks_.begin();
   for (vp_t rank = 5; rank < 8; ++rank)
     (*tr_it++) = rank;
+  cc.outgoing_counts_.resize(3, 4);
 
   const auto cc_view = make_view_from_connection_counts(cc, gc);
   assert(cc_view != nullptr);
@@ -468,6 +545,8 @@ void test_conn_counts(GC &gc) {
   assert(cc_view->outgoing_counts_ == cc.outgoing_counts_.data());
 }
 
+} // namespace
+
 int main() {
   GC gc;
   array_test(gc);
@@ -477,7 +556,13 @@ int main() {
   timer_data_test(gc);
   dtns_test(gc);
   rci_test(gc);
+  coordinates_vector_test(gc);
   positions_view_test(gc);
+  grid_vertices_test(gc);
+  grid_leaves_are_tiles_test(gc);
+  rci_view_test(gc);
+  test_parameter_names(gc);
+  test_conn_counts(gc);
 
   return 0;
 }

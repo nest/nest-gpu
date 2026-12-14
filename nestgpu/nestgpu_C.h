@@ -420,6 +420,10 @@ int NESTGPU_ConnectDistributedFixedIndegreeGroupGroup(
 
 sapi::ParameterNamesPairArray *get_parameter_names();
 
+sapi::AbiLayoutPairArray *get_abi_layout();
+
+sapi::SpaceTArray *centered_grid_origin(const sapi::GPStruct &grid_parameters);
+
 bool free_gc();
 
 bool free_view_gc();
@@ -443,14 +447,14 @@ bool set_rng_type(const sapi::CharArray &rng_type);
 bool generate_tile_grid(const sapi::NestedTileIdxArray &rank_tiles_ownership,
                         const sapi::GPStruct &grid_parameters);
 
-sapi::PairT<bool, sapi::SpatialNodeSequence> generate_nodes_in_grid(
+sapi::NodeGenerationResult generate_nodes_in_grid(
     const sapi::CharArray &model_name, sapi::largenodeidx_t num_nodes,
     const sapi::TileIdxArray &target_tiles, int num_ports,
     uint8_t grid_distribution_mode, uint8_t tile_distribution_mode);
 
-sapi::TripletT<bool, sapi::SpatialNodeSequence, sapi::PositionViewStruct *>
+sapi::NodeInsertionResult
 insert_positions_in_grid(const sapi::CharArray &model_name,
-                         const sapi::PositionViewStruct &positions,
+                         const sapi::CoordinatesViewStruct &positions,
                          int num_ports);
 
 sapi::OptionalIndex
@@ -458,15 +462,17 @@ compute_spatial_connections(std::size_t source_index, std::size_t target_index,
                             const sapi::MPStruct &mask_parameters,
                             const sapi::CPStruct &connection_parameters);
 
-sapi::NodesViewStruct *
+sapi::CoordinatesViewStruct *
 view_node_positions(sapi::OptionalIndex index,
-                    const sapi::MPStruct &mask_parameters);
+                    const sapi::MPStruct &mask_parameters, bool as_view);
 
-sapi::RemoteConnectionViewPair *view_spatial_connections(std::size_t index);
+sapi::RemoteConnectionsViewPair *view_spatial_connections(std::size_t index,
+                                                          bool as_view);
 
-sapi::ConnectionCountsViewStruct *view_connection_counts(std::size_t index);
+sapi::ConnectionCountsViewStruct *view_connection_counts(std::size_t index,
+                                                         bool as_view);
 
-sapi::GridViewStruct *view_grid_vertices();
+sapi::GridViewStruct *view_grid_vertices(bool as_view);
 
 sapi::TiledNodeSequencePairArray *
 get_distributed_node_sequences(std::size_t index);

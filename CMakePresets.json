@@ -1,0 +1,45 @@
+{
+  "version": 10,
+  "$comment": [
+    "Configure, build and test presets. Paths are relative to the source tree;",
+    "pass -B <dir> to build elsewhere. CPU pinning of the compilers (taskset)",
+    "belongs on the command line, not here."
+  ],
+  "cmakeMinimumRequired": { "major": 3, "minor": 31, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "default",
+      "displayName": "Default",
+      "description": "The library and the Python package, with the default options.",
+      "binaryDir": "${sourceDir}/build/${presetName}"
+    },
+    {
+      "name": "dev",
+      "inherits": "default",
+      "displayName": "Development",
+      "description": "Also the C++ SAPI tests, SAPI warnings as errors and compile_commands.json for editors.",
+      "cacheVariables": {
+        "with-cpp-tests": { "type": "BOOL", "value": "ON" },
+        "with-sapi-werror": { "type": "BOOL", "value": "ON" },
+        "CMAKE_EXPORT_COMPILE_COMMANDS": { "type": "BOOL", "value": "ON" }
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "default", "configurePreset": "default" },
+    { "name": "dev", "configurePreset": "dev" }
+  ],
+  "testPresets": [
+    {
+      "name": "dev",
+      "configurePreset": "dev",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "sapi",
+      "inherits": "dev",
+      "description": "Only the C++ SAPI tests.",
+      "filter": { "include": { "label": "^sapi$" } }
+    }
+  ]
+}

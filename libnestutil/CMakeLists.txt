@@ -17,5 +17,18 @@
 # You should have received a copy of the GNU General Public License
 # along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>.
 
-install( FILES ${PROJECT_BINARY_DIR}/libnestutil/config.h
+# config.h: the configuration (HAVE_MPI, HAVE_OMP) for the sources;
+# nestgpu_config carries its directory to the libraries that link it. The
+# version is in its own header: it changes with every commit, and config.h is
+# included by most sources, which would then all recompile.
+configure_file( config.h.in "${CMAKE_CURRENT_BINARY_DIR}/config.h" @ONLY )
+configure_file( nestgpu_version.h.in "${CMAKE_CURRENT_BINARY_DIR}/nestgpu_version.h" @ONLY )
+
+add_library( nestgpu_config INTERFACE )
+target_include_directories( nestgpu_config INTERFACE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/nestgpu> )
+
+install( FILES "${CMAKE_CURRENT_BINARY_DIR}/config.h"
+    "${CMAKE_CURRENT_BINARY_DIR}/nestgpu_version.h"
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/nestgpu )

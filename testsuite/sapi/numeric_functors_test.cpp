@@ -1,3 +1,30 @@
+/*
+ *  numeric_functors_test.cpp
+ *
+ *  This file is part of NEST GPU.
+ *
+ *  Copyright (C) 2021 The NEST Initiative
+ *
+ *  NEST GPU is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 of the License, or
+ *  (at your option) any later version.
+ *
+ *  NEST GPU is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+// Numeric functors: the registered unary and displacement functors are
+// created with the expected function and parameters, and chained unary
+// functors, displacement functors and numeric functors built from names give
+// the same value as a manual evaluation.
+
 #include "coordinate_geometry.h"
 #include "creator_registry.h"
 #include "type_erasure_helpers.h"
@@ -6,6 +33,8 @@
 #include "numeric_functors.h"
 
 using namespace sapi;
+
+namespace {
 
 void test_uf() {
   const auto func = [](const space_t &val) {
@@ -31,15 +60,17 @@ void test_uf() {
   }
 }
 
-conn_param_t manual_cf_value(const Displacement<Coord2D> &dc,
-                             const DisplacementFunctor &df,
-                             const std::vector<UnaryFunctor> &ufs) {
+[[maybe_unused]] conn_param_t
+manual_cf_value(const Displacement<Coord2D> &dc, const DisplacementFunctor &df,
+                const std::vector<UnaryFunctor> &ufs) {
   auto val = df(dc);
   for (const auto &uf : ufs)
     val = uf(val);
   return std::fmin(std::fmax(val, std::numeric_limits<conn_param_t>::lowest()),
                    std::numeric_limits<conn_param_t>::max());
 };
+
+} // namespace
 
 int main() {
   test_uf();

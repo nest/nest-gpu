@@ -1,3 +1,31 @@
+/*
+ *  c_api_test.cpp
+ *
+ *  This file is part of NEST GPU.
+ *
+ *  Copyright (C) 2021 The NEST Initiative
+ *
+ *  NEST GPU is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 of the License, or
+ *  (at your option) any later version.
+ *
+ *  NEST GPU is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+// The CAPI end to end on square grids with random or fixed positions: the
+// node positions gathered from all ranks are distinct and add up to the
+// expected total (0 to 3 splits), and circular-mask pairwise Bernoulli
+// connections (probability 1, edge wrap, 0 or 2 splits) give every target
+// each source once, with or without self connections. Any process count.
+
 #include <cstdio>
 
 #include <unordered_set>
@@ -10,9 +38,11 @@
 
 using namespace sapi;
 
-static GC gc;
-static CAPI capi;
-static std::vector<nodeidx_t> total_nodes_per_rank;
+namespace {
+
+GC gc;
+CAPI capi;
+std::vector<nodeidx_t> total_nodes_per_rank;
 
 inline void reset_api() {
   capi.reset();
@@ -51,13 +81,13 @@ inline combined_idx_t get_global_index(const nodeidx_t local_index,
 }
 
 std::size_t insert_nodes(const std::vector<space_t> &anycoord_vec) {
-  PositionViewStruct pos;
+  CoordinatesViewStruct pos;
   pos.dimensions_ = 2;
-  pos.coord_count_ = anycoord_vec.size();
+  pos.count_ = anycoord_vec.size() / 2;
   pos.coordinates_ = anycoord_vec.data();
   const auto [node_counts_per_rank, leftovers] =
       capi.insert_positions_in_grid(pos);
-  assert(leftovers->coord_count_ == 0);
+  assert(leftovers->count_ == 0);
 
   RankNodeSequenceMap rns_map;
   for (tileidx_t rank = 0; rank < capi.get_num_processes(); ++rank) {
@@ -96,16 +126,16 @@ std::size_t generate_nodes(const nodeidx_t num_nodes) {
   return capi.generate_nodes_in_tiles(rns_map, 2);
 }
 
-void communicate_all_nodes(const NodesViewStruct &nodes,
+void communicate_all_nodes(const CoordinatesViewStruct &nodes,
                            const std::size_t total_size) {
-  assert(0 < nodes.node_count_);
+  assert(0 < nodes.count_);
 
   std::unordered_set<uint64_t> indexes;
-  for (std::size_t index = 0; index < nodes.node_count_; ++index)
+  for (std::size_t index = 0; index < nodes.count_; ++index)
     indexes.insert(get_global_index(nodes.indexes_[index]));
 
   if (1 < capi.get_num_processes()) {
-    assert(nodes.node_count_ < total_size);
+    assert(nodes.count_ < total_size);
 #ifdef HAVE_MPI
 
     std::vector<MPI_Request> requests(capi.get_num_processes() - 1);
@@ -113,7 +143,7 @@ void communicate_all_nodes(const NodesViewStruct &nodes,
     for (vp_t rank = 0; rank < capi.get_num_processes(); ++rank) {
       if (rank == capi.get_rank())
         continue;
-      MPI_Isend(nodes.indexes_, nodes.node_count_, MPI_INT32_T, rank, 0,
+      MPI_Isend(nodes.indexes_, nodes.count_, MPI_INT32_T, rank, 0,
                 MPI_COMM_WORLD, &(*req_it++));
     }
 
@@ -193,17 +223,18 @@ generate_fixed_positions(const nodeidx_t num_positions) {
   for (space_t s = -num_positions; s <= num_positions; ++s)
     *s_it++ = s / num_positions;
 
-  const std::size_t total_size = stride.size() * stride.size() * 2;
-  std::vector<space_t> anycoord_vec(total_size);
+  // Per dimension: every x, then every y
+  const std::size_t num_points = stride.size() * stride.size();
+  std::vector<space_t> anycoord_vec(2 * num_points);
 
   std::size_t index = 0;
   for (const auto &x : stride) {
     for (const auto &y : stride) {
-      anycoord_vec[index++] = x;
-      anycoord_vec[index++] = y;
+      anycoord_vec[index] = x;
+      anycoord_vec[num_points + index++] = y;
     }
   }
-  assert(index == total_size);
+  assert(index == num_points);
 
   return std::make_pair(insert_nodes(anycoord_vec), anycoord_vec.size() / 2);
 }
@@ -229,7 +260,7 @@ void stable_positions_test() {
   }
 }
 
-std::pair<std::size_t, RemoteConnectionViewPair *>
+std::pair<std::size_t, RemoteConnectionsViewPair *>
 generate_connections(const std::size_t dtns_idx,
                      const bool allow_self_connections,
                      const bool partition_by_source) {
@@ -322,6 +353,8 @@ void stable_connections_test() {
   }
   assert(success);
 }
+
+} // namespace
 
 int main(int argc, char **argv) {
   init_mpi(&argc, &argv);

@@ -23,18 +23,47 @@
 #ifndef MASK_CREATORS_H
 #define MASK_CREATORS_H
 
+/**
+ * @file mask_creators.h
+ * @brief The registries that hold the mask creators by shape name.
+ *
+ * A registry maps each mask shape name of its dimension (`MASK_SHAPE_NAMES`)
+ * to a creator that builds a `Mask` of that shape from its origin, parameters
+ * and offset (`construct_mask`). `create_mask_collection` (`mask_collection.h`)
+ * looks the creators up by name; a name of the other dimension is not
+ * registered and fails the lookup. The registry mechanism is
+ * `CreatorRegistry` (`creator_registry.h`). The functions are defined in
+ * `mask_creators.cpp`. The terms of masks are defined in `mask.h`.
+ *
+ * @ingroup masks
+ */
+
+#include "coordinates.h"
+#include "sapi_forward_declarations.h"
+
 namespace sapi {
-// Forward definition to creator_registry.h
-template <typename RT> class CreatorRegistry;
-
-// Forward definition to coordinates.h
-struct Coord2D;
-struct Coord3D;
-
-// Forward definition to mask.h
-template <typename CoordT> struct Mask;
-
+/**
+ * @brief Registers the creators of the 2D mask shapes.
+ *
+ * Registers the circle, ellipse, parallelogram, triangle and annulus under
+ * their names in `MASK_SHAPE_NAMES`.
+ *
+ * @param[in,out] mkr registry to fill
+ * @throws std::invalid_argument if a name is already registered
+ * @ingroup masks
+ */
 void initialize_mk_registry(CreatorRegistry<Mask<Coord2D>> &mkr);
+
+/**
+ * @brief Registers the creators of the 3D mask shapes.
+ *
+ * Registers the ball, ellipsoid, parallelepiped, tetrahedron and spherical
+ * shell under their names in `MASK_SHAPE_NAMES`.
+ *
+ * @param[in,out] mkr registry to fill
+ * @throws std::invalid_argument if a name is already registered
+ * @ingroup masks
+ */
 void initialize_mk_registry(CreatorRegistry<Mask<Coord3D>> &mkr);
 } // namespace sapi
 

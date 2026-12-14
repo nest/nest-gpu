@@ -23,24 +23,51 @@
 #ifndef RNG_CREATORS_H
 #define RNG_CREATORS_H
 
-#include <type_traits>
+/**
+ * @file rng_creators.h
+ * @brief Registration of the random engines by name.
+ *
+ * Declares `initialize_rng_registry`, which fills a `CreatorRegistry` of
+ * type-erased engines (`AnyRNG_T`) with the engines of one result width. The
+ * `RandomManager` calls the overload for `AnyRNG` (the width `rng_bits_t`) and
+ * selects an engine by one of the names of the table that matches the width
+ * (`RNG_NAMES_32BIT` for a 32-bit `rng_bits_t`; the 64-bit overload and
+ * `RNG_NAMES_64BIT` serve a 64-bit `rng_bits_t`; `enum_store.h`).
+ *
+ * @ingroup runtime
+ */
 
 #include "sapi_config.h"
+#include "sapi_forward_declarations.h"
 
 namespace sapi {
-// Forward definition to creator_registry.h
-template <typename RT> class CreatorRegistry;
+/**
+ * @brief Registers the 32-bit random engines in a registry.
+ *
+ * Names and engines (`RNG32`): `"pcg"` is `pcg32_k1024_fast`; `"fake"` is a
+ * counter that returns 0, 1, 2, ... and restarts at 0 when seeded, whatever
+ * the seed, for tests; `"mersenne_twister"` is `std::mt19937` through
+ * `std::independent_bits_engine`, which takes its 32 output bits and gives
+ * `std::uint32_t` results.
+ *
+ * @param anr registry to fill
+ * @throws std::invalid_argument if one of the names is already registered
+ * @see RandomManager
+ */
+void initialize_rng_registry(CreatorRegistry<AnyRNG_T<uint32_t>> &anr);
 
-// Forward definition to link with type_erasure_helpers.h
-template <typename RT, typename std::enable_if_t<
-                           std::disjunction_v<std::is_same<RT, uint32_t>,
-                                              std::is_same<RT, uint64_t>>,
-                           bool>
-                           b>
-class AnyRNG_T;
-
-void initialize_rng_registry(CreatorRegistry<AnyRNG_T<uint32_t, true>> &anr);
-void initialize_rng_registry(CreatorRegistry<AnyRNG_T<uint64_t, true>> &anr);
+/**
+ * @brief Registers the 64-bit random engines in a registry.
+ *
+ * Names and engines (`RNG64`): `"pcg"` is `pcg64_k1024_fast`;
+ * `"mersenne_twister"` is `std::mt19937_64`; `"fake"` is the counter engine
+ * of the 32-bit overload with 64-bit results.
+ *
+ * @param anr registry to fill
+ * @throws std::invalid_argument if one of the names is already registered
+ * @see RandomManager
+ */
+void initialize_rng_registry(CreatorRegistry<AnyRNG_T<uint64_t>> &anr);
 } // namespace sapi
 
 #endif
