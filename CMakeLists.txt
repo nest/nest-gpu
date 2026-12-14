@@ -54,6 +54,11 @@ set( CMAKE_CUDA_STANDARD_REQUIRED ON )
 # reverse the search order for lib extensions
 set( CMAKE_FIND_LIBRARY_SUFFIXES ".so;.dylib;.a;.lib" )
 
+# 12.0: the first nvcc with C++20, which the CUDA sources are compiled with
+# (CMAKE_CUDA_STANDARD 20). CUB, used by the sorting code, ships with the
+# toolkit since 11.0.
+find_package( CUDAToolkit 12.0 REQUIRED )
+
 # check if the given CMAKE_INSTALL_PREFIX is not empty
 if("${CMAKE_INSTALL_PREFIX}" STREQUAL "")
   message( FATAL_ERROR "CMAKE_INSTALL_PREFIX cannot be an empty string")
@@ -109,7 +114,6 @@ set_property( CACHE with-mpi with-openmp with-ltdl PROPERTY STRINGS ON OFF )
 ##################                Load includes               ##################
 ################################################################################
 
-include( NestGpuDependencies )
 # Before GNUInstallDirs: it can set CMAKE_INSTALL_PREFIX to the virtual
 # environment.
 include( NestGpuPython )
