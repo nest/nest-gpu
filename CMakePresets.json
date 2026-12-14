@@ -17,9 +17,10 @@
       "name": "dev",
       "inherits": "default",
       "displayName": "Development",
-      "description": "Also the C++ SAPI tests and compile_commands.json for editors.",
+      "description": "Also the C++ SAPI tests, SAPI warnings as errors and compile_commands.json for editors.",
       "cacheVariables": {
         "with-cpp-tests": { "type": "BOOL", "value": "ON" },
+        "with-sapi-werror": { "type": "BOOL", "value": "ON" },
         "CMAKE_EXPORT_COMPILE_COMMANDS": { "type": "BOOL", "value": "ON" }
       }
     }

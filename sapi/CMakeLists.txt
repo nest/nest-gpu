@@ -138,12 +138,17 @@ if ( CMAKE_CXX_COMPILER_ID STREQUAL "GNU" )
 endif ()
 
 # SAPI's own warnings, on every build unless with-cxx-warning turns warnings
-# off: -Wextra, and implicit conversions that can change a value (narrowing,
-# signedness, float to integer). PRIVATE, so code that only includes SAPI
-# headers is not held to them. Warning flags do not change the generated code.
+# off: -Wextra, -pedantic (no compiler extensions), and implicit conversions
+# that can change a value (narrowing, signedness, float to integer). PRIVATE,
+# so code that only includes SAPI headers is not held to them. Warning flags
+# do not change the generated code. with-sapi-werror makes them errors, for CI:
+# off by default, so that a newer compiler's new warnings cannot break a build.
 if ( with-cxx-warning )
   target_compile_options( sapi_kernel PRIVATE
-    "$<$<CXX_COMPILER_ID:GNU,Clang>:-Wextra;-Wconversion;-Wsign-conversion;-Wfloat-conversion>" )
+    "$<$<CXX_COMPILER_ID:GNU,Clang>:-Wextra;-pedantic;-Wconversion;-Wsign-conversion;-Wfloat-conversion>" )
+endif ()
+if ( with-sapi-werror )
+  target_compile_options( sapi_kernel PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Werror> )
 endif ()
 
 # PUBLIC: the headers include mpi.h and contain OpenMP pragmas, and the user

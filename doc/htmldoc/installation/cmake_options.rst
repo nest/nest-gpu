@@ -16,7 +16,8 @@ The source tree also has CMake presets (``cmake --list-presets``), which build i
 
 - ``default``: the default options, e.g. ``cmake --preset default -DCMAKE_INSTALL_PREFIX:PATH=<nestgpu_install_dir>``,
   then ``cmake --build --preset default`` and ``cmake --install build/default``.
-- ``dev``: also the C++ SAPI tests and ``compile_commands.json`` for editors; run the tests
+- ``dev``: also the C++ SAPI tests, ``with-sapi-werror`` (SAPI warnings are errors) and
+  ``compile_commands.json`` for editors; run the tests
   with ``ctest --preset dev`` (all) or ``ctest --preset sapi`` (C++ SAPI tests only).
 
 
@@ -97,9 +98,12 @@ Explicit compiler flags can be given, separately for C++ and CUDA sources, as li
 |                                               | library and its tests get no extra warnings either. SAPI's     |
 |                                               | flags come after the list, so a '-Wno-...' in it does not turn |
 |                                               | them off for SAPI. [default=ON (uses '-Wall'; the SAPI library |
-|                                               | also gets                                                      |
-|                                               | '-Wextra;-Wconversion;-Wsign-conversion;-Wfloat-conversion',   |
-|                                               | its tests '-Wextra')]                                          |
+|                                               | also gets '-Wextra;-pedantic;-Wconversion;-Wsign-conversion;   |
+|                                               | -Wfloat-conversion', its tests '-Wextra;-pedantic')]           |
++-----------------------------------------------+----------------------------------------------------------------+
+| ``-Dwith-sapi-werror=[OFF|ON]``               | Treat warnings in the SAPI library and its tests as errors     |
+|                                               | ('-Werror'), for CI: a newer compiler can add warnings, so it  |
+|                                               | is off by default. [default=OFF]                               |
 +-----------------------------------------------+----------------------------------------------------------------+
 | ``-Dwith-cuda-warning=[OFF|ON|<list>]``       | CUDA (nvcc) warning flags. When OFF, none are passed.          |
 |                                               | [default=ON (uses '-Xcompiler=-Wall')]                         |

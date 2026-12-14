@@ -42,8 +42,9 @@ set_property( DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS VERSION )
 project( nestgpu VERSION ${nestgpu_version} LANGUAGES CUDA CXX )
 set( CMAKE_CXX_STANDARD 20 )
 set( CMAKE_CXX_STANDARD_REQUIRED ON )
-# GNU dialect (-std=gnu++20): the flags SAPI is tuned and benchmarked with.
-set( CMAKE_CXX_EXTENSIONS ON )
+# Standard dialect (-std=c++20): the code needs no GNU extensions, and the
+# library objects are byte-identical to a -std=gnu++20 build.
+set( CMAKE_CXX_EXTENSIONS OFF )
 # No C++20 modules are used; with the Ninja and Visual Studio generators,
 # scanning for them would add a scan step and flags to every C++ compilation.
 set( CMAKE_CXX_SCAN_FOR_MODULES OFF )
@@ -90,7 +91,8 @@ set( with-ptxas-options OFF CACHE STRING "Options passed to ptxas (nvcc --ptxas-
 # repeated options, which can break a separate -Xcompiler <flag> pair).
 set( with-cxx-optimize ON CACHE STRING "C++ optimization flags [default=ON (uses '-O3;-march=native;-mtune=native')]. When OFF, none are passed. Separate multiple flags by ';'." )
 set( with-cuda-optimize ON CACHE STRING "CUDA (nvcc) optimization flags [default=ON (uses '-O3;-Xcompiler=-march=native;-Xcompiler=-mtune=native')]. When OFF, none are passed. Host-compiler flags take '-Xcompiler='. Separate multiple flags by ';'." )
-set( with-cxx-warning ON CACHE STRING "C++ warning flags [default=ON (uses '-Wall'; the SAPI library also gets '-Wextra;-Wconversion;-Wsign-conversion;-Wfloat-conversion', its tests '-Wextra')]. When OFF, none are passed, SAPI's included. Separate multiple flags by ';'." )
+set( with-cxx-warning ON CACHE STRING "C++ warning flags [default=ON (uses '-Wall'; the SAPI library also gets '-Wextra;-pedantic;-Wconversion;-Wsign-conversion;-Wfloat-conversion', its tests '-Wextra;-pedantic')]. When OFF, none are passed, SAPI's included. Separate multiple flags by ';'." )
+option( with-sapi-werror "Treat warnings in the SAPI library and its tests as errors, for CI: a newer compiler can add warnings [default=OFF]." OFF )
 set( with-cuda-warning ON CACHE STRING "CUDA (nvcc) warning flags [default=ON (uses '-Xcompiler=-Wall')]. When OFF, none are passed. Host-compiler flags take '-Xcompiler='. Separate multiple flags by ';'." )
 set( with-cxx-debug OFF CACHE STRING "C++ debug flags [default=OFF; when ON, uses '-g']. Separate multiple flags by ';'." )
 set( with-cuda-debug OFF CACHE STRING "CUDA (nvcc) debug flags [default=OFF; when ON, uses '-g;-G']. '-G' turns off device optimization and adds no host debug information (that needs '-g'). Separate multiple flags by ';'." )

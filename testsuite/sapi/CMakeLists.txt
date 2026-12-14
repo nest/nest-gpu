@@ -159,10 +159,14 @@ foreach( source IN LISTS sapi_tests_sources )
     # MPI, OpenMP and libm come with sapi_kernel.
     target_link_libraries( "${target}" PRIVATE sapi_kernel )
 
-    # -Wextra as for the library (its warning options are PRIVATE).
+    # -Wextra and -pedantic as for the library (its warning options are
+    # PRIVATE), and -Werror with with-sapi-werror.
     if ( with-cxx-warning )
         target_compile_options( "${target}" PRIVATE
-            $<$<CXX_COMPILER_ID:GNU,Clang>:-Wextra> )
+            "$<$<CXX_COMPILER_ID:GNU,Clang>:-Wextra;-pedantic>" )
+    endif ()
+    if ( with-sapi-werror )
+        target_compile_options( "${target}" PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Werror> )
     endif ()
 
     set( process_counts 1 )
