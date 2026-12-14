@@ -645,7 +645,7 @@ candidates connect. The blueprint is required and is given by the keys
 :ref:`spatial_mask_shapes`), and optionally ``mask_blueprint_offset``: the
 mask's anchor is placed at the source position plus this offset, so the mask
 moves with each source neuron. A neuron is never connected to itself unless
-``allow_self_connections`` is set (see below).
+``allow_autapses`` is set (see below).
 
 The blueprint is placed at the source neuron for every rule, so the candidates
 of a target neuron under ``fixed_indegree`` are the sources whose masks contain
@@ -689,7 +689,7 @@ Connection rules
        most once.
    * - ``pairwise_poisson``
      - Each candidate pair draws a number of connections from a Poisson
-       distribution with mean ``p``. Without ``allow_multiplicity`` the pair
+       distribution with mean ``p``. Without ``allow_multapses`` the pair
        connects once if the number is positive, that is with probability
        ``1 - exp(-p)``.
    * - ``fixed_outdegree``
@@ -702,8 +702,8 @@ Connection rules
 For the fixed-degree rules ``p`` is optional: when given, its values weight
 the choice of the candidates (candidates with weight 0 are never chosen);
 otherwise every candidate is equally likely. A neuron with fewer candidates
-than the degree connects to all of them, unless ``allow_multiplicity`` is
-set, in which case candidates are drawn with replacement. With several MPI
+than the degree connects to all of them, unless ``allow_multapses`` is set,
+in which case candidates are drawn with replacement. With several MPI
 processes the degree is drawn per pair of ranks: a neuron gets
 ``connection_counts`` connections from (or to) the neurons of each rank that
 holds candidates, so its total degree can be up to the degree times the number
@@ -723,9 +723,9 @@ The other keys of ``conn_params`` are:
        connections with the neurons of each rank (default 0, no cap). Once
        it is reached, the remaining candidates of that source are skipped in
        the order they are visited, not at random.
-   * - ``allow_self_connections``
+   * - ``allow_autapses``
      - Allow a neuron to connect to itself (default ``False``).
-   * - ``allow_multiplicity``
+   * - ``allow_multapses``
      - Allow a pair to connect more than once (default ``False``).
    * - ``edge_wrap``
      - Wrap the grid around its edges (default ``False``), see below.
@@ -738,7 +738,10 @@ The other keys of ``conn_params`` are:
      - Group the stored connections into partitions in which no source occurs
        twice (default ``False``).
 
-The flags take Python or NumPy booleans.
+The flags take Python or NumPy booleans. ``allow_autapses`` and
+``allow_multapses`` are NEST's names; the same flags can also be given under
+their library names ``allow_self_connections`` and ``allow_multiplicity``, but
+not both names for the same flag.
 
 Spatial functions for probabilities, weights and delays
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -872,7 +875,7 @@ views until ``ngpu.free_view_gc()``. ``clear_spatial_connections`` frees
 SAPI's copy; the index is not reused.
 
 RNG reproducibility of connections
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The random draws of the rules come from the generators set as described in
 :ref:`spatial_rng`. The connection algorithm itself does not depend on the

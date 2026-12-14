@@ -646,6 +646,25 @@ def insert_positions_in_grid(
 
 
 _SYNSPEC_KEYS = ("receptor", "synapse_group")
+# NEST's names for the conn_params flags (allow_autapses and allow_multapses of
+# its conn_spec), translated before the ctypes mirror reads the dictionary
+_CONN_PARAM_ALIASES = {
+    "allow_autapses": "allow_self_connections",
+    "allow_multapses": "allow_multiplicity",
+}
+
+
+def _translate_conn_param_aliases(conn_params: dict) -> dict:
+    """A copy of conn_params with "allow_autapses" and "allow_multapses"
+    renamed to allow_self_connections and allow_multiplicity. Raises
+    ValueError when a flag is given under both names."""
+    translated = dict(conn_params)
+    for alias, name in _CONN_PARAM_ALIASES.items():
+        if alias in translated:
+            if name in translated:
+                raise ValueError(f"Give either {alias} or {name}, not both")
+            translated[name] = translated.pop(alias)
+    return translated
 
 
 @_spatial_call
@@ -665,6 +684,9 @@ def compute_spatial_connections(
     are given either as nestgpu.spatial expressions (or real numbers) under
     "p", "weight" and "delay", or as the raw keys prob_*, weight_* and delay_*
     (see spatial.expand_connection_params); not both for the same quantity.
+    "allow_autapses" and "allow_multapses" (NEST's names) are alternative
+    names of the flags allow_self_connections and allow_multiplicity; not both
+    for the same flag.
     synspec_params accepts only "receptor" and "synapse_group" (an int or a
     SynGroup); it sets the global SynSpec after mask_params and conn_params
     were validated. Returns the connection index
@@ -682,6 +704,7 @@ def compute_spatial_connections(
     mps = ll_sapi.MPStruct()
     mps.from_dict(mask_params, _parameter_names())
     cps = ll_sapi.CPStruct()
+    conn_params = _translate_conn_param_aliases(conn_params)
     cps.from_dict(spatial.expand_connection_params(conn_params), _parameter_names())
     for param_name, val in synspec_params.items():
         if (param_name == "synapse_group") and isinstance(val, SynGroup):

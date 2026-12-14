@@ -793,6 +793,69 @@ def check_raw_key_equivalence(eq_ns, ball_name: str, ball_radius: float) -> None
     assert 0 < MPI.COMM_WORLD.allreduce(local_count), "no connections to compare"
 
 
+def check_conn_param_aliases(eq_ns, ball_name: str) -> None:
+    """NEST's names allow_autapses and allow_multapses reach the library as
+    allow_self_connections and allow_multiplicity, without changing the
+    caller's dictionary, and a flag given under both names raises. A mask
+    smaller than any node distance leaves each source only itself, so a fixed
+    out-degree of 2 needs both flags and connects every node to itself twice
+    (once with allow_autapses alone), with no random draw deciding a
+    connection."""
+    mask_params = {"mask_blueprint_name": ball_name, "mask_blueprint_params": (1e-6,)}
+    common = {
+        name: value
+        for name, value in COMMON.items()
+        if name not in ("allow_self_connections", "allow_multiplicity")
+    }
+    common.update(rule="fixed_outdegree", connection_counts=2, weight=1.0, delay=1.0)
+    nest_names = dict(common, allow_autapses=True, allow_multapses=True)
+    nest_names_copy = dict(nest_names)
+    alias_index = nestgpu.compute_spatial_connections(
+        eq_ns, eq_ns, mask_params, nest_names
+    )
+    assert nest_names == nest_names_copy, nest_names
+    library_index = nestgpu.compute_spatial_connections(
+        eq_ns,
+        eq_ns,
+        mask_params,
+        dict(common, allow_self_connections=True, allow_multiplicity=True),
+    )
+    alias_connections = connection_multiset(alias_index)
+    assert alias_connections == connection_multiset(library_index)
+    incoming, outgoing = alias_connections
+    rank = nestgpu.get_rank()
+    assert not outgoing, outgoing
+    pair_counts = collections.Counter(
+        (conn_rank, source, target) for conn_rank, source, target, _, _ in incoming
+    )
+    assert all(
+        conn_rank == rank and source == target and count == 2
+        for (conn_rank, source, target), count in pair_counts.items()
+    ), pair_counts
+    local_nodes = eq_ns.local_length or 0
+    assert len(pair_counts) == local_nodes, (len(pair_counts), local_nodes)
+    assert 0 < MPI.COMM_WORLD.allreduce(local_nodes), "no nodes to connect"
+    # allow_autapses alone: each node is its own single candidate, connected once
+    autapses_only = connection_multiset(
+        nestgpu.compute_spatial_connections(
+            eq_ns, eq_ns, mask_params, dict(common, allow_autapses=True)
+        )
+    )[0]
+    assert sorted(set(incoming)) == autapses_only, autapses_only
+    for alias, name in (
+        ("allow_autapses", "allow_self_connections"),
+        ("allow_multapses", "allow_multiplicity"),
+    ):
+        expect_value_error(
+            nestgpu.compute_spatial_connections,
+            eq_ns,
+            eq_ns,
+            mask_params,
+            dict(common, **{alias: True, name: True}),
+            match="not both",
+        )
+
+
 def check_views(sp_ns, conn_index: int) -> None:
     """Each view_* call returns the data of its get_* call as read-only
     arrays, which stay valid across later get_* calls until free_view_gc"""
@@ -900,6 +963,7 @@ def main() -> None:
         MODEL, EQUIVALENCE_NODES_PER_PROCESS * num_processes, **population
     )
     check_raw_key_equivalence(eq_ns, ball_name, ball_radius)
+    check_conn_param_aliases(eq_ns, ball_name)
 
     LOG.info("RANK %i: checking views, errors and clearing", rank)
     check_views(sp_ns, conn_indexes[0])

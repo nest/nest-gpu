@@ -135,6 +135,8 @@ uniformly with replacement.
 NEST CPU, so this cannot be turned off.
 The mathematical details of the rules below therefore always apply in their
 "with multapses" variant.
+Spatial connections have both switches (see
+:ref:`spatially_structured_networks`).
 
 .. _deterministic_rules:
 
