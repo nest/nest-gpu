@@ -69,4 +69,13 @@ function( NEST_POST_PROCESS_WITH_PYTHON )
     set( dir "${CMAKE_INSTALL_LIBDIR}/python${Python_VERSION_MAJOR}.${Python_VERSION_MINOR}/site-packages" )
   endif ()
   set( PYEXECDIR "${dir}" PARENT_SCOPE )
+  # Whether the package lands where the configuring interpreter looks for
+  # packages (an active venv, or a prefix that matches the interpreter's):
+  # then no PYTHONPATH is needed, and the configure summary says so.
+  get_filename_component( install_dir "${dir}" ABSOLUTE BASE_DIR "${prefix}" )
+  if ( install_dir STREQUAL sitearch )
+    set( NESTGPU_PYTHON_ON_SYS_PATH ON PARENT_SCOPE )
+  else ()
+    set( NESTGPU_PYTHON_ON_SYS_PATH OFF PARENT_SCOPE )
+  endif ()
 endfunction()
