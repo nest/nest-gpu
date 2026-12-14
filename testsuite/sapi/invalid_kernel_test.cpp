@@ -73,7 +73,7 @@ void mixed_sign_test(ApiTest &t, const std::size_t population) {
 
     // Fixed degrees draw only among positive candidates, so the counts stay
     // exact while enough of them exist. Checked with one process only: fixed
-    // degrees are currently drawn per rank pair (improvement plan, N14)
+    // degrees are currently drawn per rank pair
     if (std::string_view(rule) == "fixed_indegree" &&
         t.capi.get_num_processes() == 1)
       t.expect(connections == static_cast<uint64_t>(3 * num_nodes),

@@ -169,8 +169,8 @@ inline Coord2D vector_cross(const Coord2D &coordA, const Coord2D &coordB) {
  * - the orientation checks of triangle masks and split triangles are
  *   assertions (debug builds only): the mask checks allow slack for flat
  *   input, and split triangles are halves of non-degenerate tiles.
- * A compensated (Kahan) form, measured twice, changed no connection (the
- * fingerprint stayed identical), so the plain form is kept.
+ * A compensated (Kahan) form, measured twice, changed no connection,
+ * so the plain form is kept.
  */
 inline space_t cross_2D(const Coord2D &coordA, const Coord2D &coordB) {
   return vector_cross(coordA, coordB).sum();

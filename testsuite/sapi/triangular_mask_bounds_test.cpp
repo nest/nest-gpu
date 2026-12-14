@@ -20,7 +20,7 @@
  *
  */
 
-// Bounding disks of the masks (plan Q7.16a5). Every mask shape's bounding
+// Bounding disks of the masks. Every mask shape's bounding
 // disk contains the whole shape and is centered on a point of the shape. For
 // triangular masks the disk is the smallest enclosing disk (circumcenter, or
 // the longest-edge midpoint for obtuse triangles), no larger than the old
