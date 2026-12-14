@@ -69,3 +69,12 @@ add_custom_target( sapi_doc
 
 add_custom_target( doc )
 add_dependencies( doc sapi_doc )
+
+# Installed only if built (OPTIONAL), so a plain install stays unchanged. The
+# standalone project only builds the documentation, for CI and Read the Docs.
+if ( NOT doc_standalone )
+  install( DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sapi/html/"
+    DESTINATION "${CMAKE_INSTALL_DOCDIR}/sapi"
+    OPTIONAL
+  )
+endif ()

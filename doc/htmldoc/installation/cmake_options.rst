@@ -135,6 +135,12 @@ documentation. Neither is part of the default build::
 
     cmake --build <build_dir> --target sapi_doc
 
+When built, ``make install`` also installs the HTML documentation to
+``<nestgpu_install_dir>/share/doc/nestgpu/sapi`` (``CMAKE_INSTALL_DOCDIR``); otherwise it
+installs none. Doxygen does not delete pages from earlier runs, and the install copies
+everything in ``<build_dir>/doc/doxygen/sapi/html``: build in a fresh build directory for
+an exact set.
+
 The documentation can also be configured on its own, without the CUDA toolkit, from the
 ``doc/doxygen`` directory of the source tree::
 
