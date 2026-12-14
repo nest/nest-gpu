@@ -28,11 +28,33 @@ Requirements
    sudo apt update
 
    sudo apt install -y \
-   nvidia-cuda-toolkit \
    cmake \
    openmpi-bin \
    openmpi-common \
    libopenmpi-dev
+
+* Install the CUDA toolkit from `NVIDIA's package repository <https://developer.nvidia.com/cuda-downloads>`_.
+  On Ubuntu, add the repository through its keyring package (replace ``ubuntu2404`` with your release,
+  e.g. ``ubuntu2204``, and ``x86_64`` with ``sbsa`` on ARM servers) and install the toolkit:
+
+.. code-block:: sh
+
+   wget https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb
+   sudo dpkg -i cuda-keyring_1.1-1_all.deb
+   sudo apt update
+   sudo apt install -y cuda-toolkit
+
+* The toolkit is installed in ``/usr/local/cuda``; add its compilers to your path, e.g. in your ``.bashrc``:
+
+.. code-block:: sh
+
+   export PATH=/usr/local/cuda/bin:$PATH
+
+* Ubuntu's own ``nvidia-cuda-toolkit`` package is often older than NEST GPU needs:
+  Ubuntu 22.04 provides CUDA 11.5, below the required 12.0, and ``cmake`` then stops
+  with an error. Ubuntu 24.04 provides CUDA 12.0, which meets the minimum, but CUDA 12.0
+  supports host compilers only up to GCC 12, while Ubuntu 24.04's default is GCC 13.
+  Use NVIDIA's repository for a current toolkit.
 
 * We recommend to install the following Python packages using a venv environment:
 
