@@ -31,7 +31,7 @@
 # Modifications copyright (C) 2004 The NEST Initiative
 
 if ( NOT Python_Interpreter_FOUND )
-  find_package( Python 3.8 QUIET COMPONENTS Interpreter )
+  find_package( Python 3.10 QUIET COMPONENTS Interpreter )
 endif ()
 
 if ( Python_Interpreter_FOUND )

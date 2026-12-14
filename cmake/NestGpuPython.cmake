@@ -20,7 +20,8 @@
 # The Python package loads libnestgpu.so through ctypes, so only the
 # interpreter is needed: it gives the install location and, without an
 # explicit prefix, the active virtual environment as the prefix.
-find_package( Python 3.8 REQUIRED COMPONENTS Interpreter )
+# 3.10: the package uses `X | None` annotations and typing.TypeAlias.
+find_package( Python 3.10 REQUIRED COMPONENTS Interpreter )
 # Optional, for the configure summary: no module is built with Cython yet
 # (UseCython.cmake builds them).
 find_package( Cython QUIET )

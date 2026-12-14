@@ -15,6 +15,8 @@ Requirements
   If you are using Ubuntu, `here <https://linuxhint.com/install-nvidia-drivers-on-ubuntu/>`_
   you can find a guide to install the NVIDIA drivers for the GPU card on your machine.
 
+* The Python interface needs `Python <https://www.python.org/>`_ 3.10 or higher.
+
 * If you want to run parallel simulations with MPI (on per default), you can use `Open MPI <https://www.open-mpi.org/>`_.
 
 * You can obtain the base packages from your system, for example:

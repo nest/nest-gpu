@@ -68,7 +68,7 @@
 # Modifications copyright (C) 2004 The NEST Initiative
 
 # Extension modules need the Python headers; only the Cython build needs them.
-find_package( Python 3.8 REQUIRED COMPONENTS Interpreter Development.Module )
+find_package( Python 3.10 REQUIRED COMPONENTS Interpreter Development.Module )
 find_package( Cython REQUIRED )
 
 # Cython generates C unless CYTHON_IS_CXX is set, and a project may enable only
@@ -171,7 +171,7 @@ endfunction()
 # Creates a standalone executable from the given sources.
 function( cython_add_standalone_executable _name )
   # An embedded interpreter links libpython.
-  find_package( Python 3.8 REQUIRED COMPONENTS Development.Embed )
+  find_package( Python 3.10 REQUIRED COMPONENTS Development.Embed )
   cmake_parse_arguments( PARSE_ARGV 1 cython_arguments "" "MAIN_MODULE" "" )
   _cython_split_sources( pyx_sources other_sources ${cython_arguments_UNPARSED_ARGUMENTS} )
 
