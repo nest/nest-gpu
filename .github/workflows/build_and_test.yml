@@ -1,0 +1,84 @@
+# detailed syntax defined in
+# https://docs.github.com/en/actions/learn-github-actions/workflow-syntax-for-github-actions
+#
+name: "NEST GPU build and tests"
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    # The runner has no GPU: the job builds everything, installs it and runs
+    # the tests that need no GPU (ctest -LE gpu: the C++ SAPI tests, MPI ones
+    # with up to 4 processes, and the install checks). It runs on the runner
+    # itself, not in a CUDA container, so that harden-runner and setup-python
+    # work as in the static checks; the CUDA toolkit comes from NVIDIA's apt
+    # repository instead.
+    runs-on: "ubuntu-26.04"
+
+    env:
+      CMAKE_REQUIRE_VERSION: 3.31.10
+      CUDA_PACKAGE_VERSION: "13-5"
+      # native needs a GPU at configure time: build for one architecture.
+      GPU_ARCH: "80"
+      # The runner may offer fewer MPI slots than the 4 processes the MPI tests
+      # use: allow oversubscription for OpenMPI 5 (PRRTE) and for OpenMPI 4.
+      PRTE_MCA_rmaps_default_mapping_policy: ":oversubscribe"
+      OMPI_MCA_rmaps_base_oversubscribe: 1
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@05e31511f85b41b11d1cf0ef85d0992719546e2c # v2.21.0
+        with:
+          egress-policy: audit
+          disable-telemetry: true
+
+      - name: "Setup Python"
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+
+      - name: "Checkout repository content"
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # Only the CUDA parts the build uses: the compiler, the runtime, cuRAND
+      # and the driver API headers and stubs (no driver: there is no GPU).
+      - name: "Install dependencies"
+        run: |
+          wget -q https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2604/x86_64/cuda-keyring_1.1-1_all.deb
+          sudo dpkg -i cuda-keyring_1.1-1_all.deb
+          rm cuda-keyring_1.1-1_all.deb
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            g++ make openmpi-bin libopenmpi-dev \
+            cuda-nvcc-${{ env.CUDA_PACKAGE_VERSION }} \
+            cuda-cudart-dev-${{ env.CUDA_PACKAGE_VERSION }} \
+            libcurand-dev-${{ env.CUDA_PACKAGE_VERSION }} \
+            cuda-driver-dev-${{ env.CUDA_PACKAGE_VERSION }}
+          echo "/usr/local/cuda/bin" >> "$GITHUB_PATH"
+
+      # The default install prefix is the active virtual environment; CMake
+      # comes from pip at the minimum version the build requires.
+      - name: "Create the Python environment"
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install cmake==${{ env.CMAKE_REQUIRE_VERSION }}
+          echo "VIRTUAL_ENV=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      # The dev preset: C++ SAPI tests, SAPI warnings as errors.
+      - name: "Configure"
+        run: cmake --preset dev -Dwith-gpu-arch=${{ env.GPU_ARCH }}
+
+      - name: "Build"
+        run: cmake --build --preset dev -j "$(nproc)"
+
+      - name: "Install"
+        run: cmake --install build/dev
+
+      - name: "Run the tests without GPU"
+        run: ctest --preset dev -LE gpu

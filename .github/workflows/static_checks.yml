@@ -36,7 +36,7 @@ jobs:
 
       - name: "Run format"
         run: |
-          find src/ -type f -iregex ".*\.\(h\|cpp\|cu\)" -exec clang-format --style=file:${{ env.CLANG_FORMAT_FILE }} --dry-run --Werror {} +
+          find src/ sapi/ testsuite/ -path sapi/thirdparty -prune -o -type f -iregex ".*\.\(h\|cpp\|cu\)" -exec clang-format --style=file:${{ env.CLANG_FORMAT_FILE }} --dry-run --Werror {} +
 
 
   ruff-format:
