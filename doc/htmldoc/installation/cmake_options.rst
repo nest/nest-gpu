@@ -124,7 +124,8 @@ Generic build configuration
 ---------------------------
 
 +-----------------------------------------------+----------------------------------------------------------------+
-| ``-Dwith-cpp-tests=[OFF|ON]``                 | Compile the C++ SAPI tests; run them with 'make sapicheck'.    |
+| ``-Dwith-cpp-tests=[OFF|ON]``                 | Compile the C++ SAPI tests; run them with 'make sapicheck' or  |
+|                                               | 'ctest -L sapi' (all tests: 'ctest' in the build directory).   |
 |                                               | [default=OFF]                                                  |
 +-----------------------------------------------+----------------------------------------------------------------+
 | ``-Dwith-version-suffix=[str]``               | Set a user defined version suffix. [default=OFF (no suffix)]   |

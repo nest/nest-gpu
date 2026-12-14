@@ -91,51 +91,8 @@ tile_disk_cover_test.cpp
 shifted_blueprint_test.cpp
 )
 
-set( sapi_tests )
-
-foreach( source IN LISTS sapi_tests_sources )
-    get_filename_component(target "${source}" NAME_WE)
-
-    add_executable(
-        "${target}"
-        "${source}"
-        ${sapi_tests_helper_headers}
-    )
-
-    set_target_properties( "${target}" PROPERTIES POSITION_INDEPENDENT_CODE ON )
-
-    target_link_libraries( "${target}" PRIVATE
-        sapi_kernel
-        m
-        MPI::MPI_CXX
-        OpenMP::OpenMP_CXX
-    )
-
-    # -Wextra as for the library (its warning options are PRIVATE).
-    if ( with-cxx-warning )
-        target_compile_options( "${target}" PRIVATE
-            $<$<CXX_COMPILER_ID:GNU,Clang>:-Wextra> )
-    endif ()
-
-    list( APPEND sapi_tests "${target}" )
-endforeach()
-
-# The only test that includes a third-party header (randutils.hpp); the
-# library keeps that directory PRIVATE.
-target_include_directories( finite_parameters_test SYSTEM PRIVATE
-    ${PROJECT_SOURCE_DIR}/sapi/thirdparty )
-
-install( TARGETS ${sapi_tests}
-    RUNTIME DESTINATION "${PROJECT_BINARY_DIR}/tests/sapi" )
-
-string( REPLACE ";" " " ALL_TESTS "${sapi_tests}")
-
-
-set( USE_MPI "false" )
-if( HAVE_MPI )
-    set( USE_MPI "true" )
-endif()
-
+# Tests that may run on more than one MPI process; the others are serial and
+# may assume a single-rank layout.
 set( multi_processing_tests
     node_creation_test
     node_distribution_test
@@ -155,8 +112,6 @@ set( multi_processing_tests
     empty_population_test
 )
 
-string( REPLACE ";" " " MPI_TESTS "${multi_processing_tests}" )
-
 # Tests that pass oversized inputs (huge grids, billions of nodes) on purpose.
 # They run with a virtual memory limit per process, so a broken input check
 # fails the test instead of exhausting the memory of the machine.
@@ -165,23 +120,94 @@ set( memory_capped_tests
 )
 set( SAPI_TEST_MEMORY_CAP_KB "4000000" CACHE STRING
     "Virtual memory limit (KiB, per process) for SAPI tests with oversized inputs" )
+if ( NOT SAPI_TEST_MEMORY_CAP_KB MATCHES "^[0-9]+$" )
+  printError( "SAPI_TEST_MEMORY_CAP_KB='${SAPI_TEST_MEMORY_CAP_KB}' is not a number of KiB." )
+endif ()
 
-string( REPLACE ";" " " MEMORY_CAPPED_TESTS "${memory_capped_tests}" )
+# A test source that is not listed is never built; a misspelled name in the
+# lists above would silently drop its MPI runs or memory limit.
+file( GLOB on_disk RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS *_test.cpp )
+foreach ( source IN LISTS on_disk )
+  if ( NOT source IN_LIST sapi_tests_sources )
+    message( WARNING "testsuite/sapi/${source} is not in sapi_tests_sources: it is not built." )
+  endif ()
+endforeach ()
+foreach ( name IN LISTS multi_processing_tests memory_capped_tests )
+  if ( NOT "${name}.cpp" IN_LIST sapi_tests_sources )
+    printError( "${name} (multi_processing_tests or memory_capped_tests) is not in sapi_tests_sources." )
+  endif ()
+endforeach ()
 
-configure_file(
-    "${PROJECT_SOURCE_DIR}/testsuite/sapi/run_tests.sh.in"
-    "${PROJECT_BINARY_DIR}/tests/sapi/run_tests.sh"
-    @ONLY
-    NEWLINE_STYLE UNIX
-    FILE_PERMISSIONS
-        OWNER_READ OWNER_WRITE OWNER_EXECUTE
-        GROUP_READ GROUP_EXECUTE
-        WORLD_READ
-)
+# One executable per source; CTest cases sapi.<test>.np<N>, labeled sapi, and
+# mpi (N > 1) or memcap (memory_capped_tests). Every run through mpiexec runs
+# alone (RUN_SERIAL), also under ctest -j: mpiexec binds each rank to a core
+# counting from the first core for every launch, so concurrent launches would
+# share the same cores (and each process starts one OpenMP thread per
+# hardware thread). Memory-capped tests run alone too.
+set( sapi_tests )
+foreach( source IN LISTS sapi_tests_sources )
+    get_filename_component(target "${source}" NAME_WE)
 
+    add_executable(
+        "${target}"
+        "${source}"
+        ${sapi_tests_helper_headers}
+    )
+
+    set_target_properties( "${target}" PROPERTIES POSITION_INDEPENDENT_CODE ON )
+
+    # MPI, OpenMP and libm come with sapi_kernel.
+    target_link_libraries( "${target}" PRIVATE sapi_kernel )
+
+    # -Wextra as for the library (its warning options are PRIVATE).
+    if ( with-cxx-warning )
+        target_compile_options( "${target}" PRIVATE
+            $<$<CXX_COMPILER_ID:GNU,Clang>:-Wextra> )
+    endif ()
+
+    set( process_counts 1 )
+    if ( HAVE_MPI AND target IN_LIST multi_processing_tests AND max_processes GREATER_EQUAL 2 )
+        foreach ( np RANGE 2 ${max_processes} )
+            list( APPEND process_counts ${np} )
+        endforeach ()
+    endif ()
+    foreach ( np IN LISTS process_counts )
+        if ( HAVE_MPI )
+            set( command "${MPIEXEC_EXECUTABLE}" ${MPIEXEC_NUMPROC_FLAG} ${np}
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:${target}> ${MPIEXEC_POSTFLAGS} )
+        else ()
+            set( command $<TARGET_FILE:${target}> )
+        endif ()
+        set( labels sapi )
+        if ( np GREATER 1 )
+            list( APPEND labels mpi )
+        endif ()
+        set( serial ${HAVE_MPI} )
+        if ( target IN_LIST memory_capped_tests )
+            # The limit is inherited by mpiexec and every process it starts.
+            set( command /bin/sh -c "ulimit -v ${SAPI_TEST_MEMORY_CAP_KB} && exec \"$@\"" sh ${command} )
+            list( APPEND labels memcap )
+            set( serial ON )
+        endif ()
+        add_test( NAME sapi.${target}.np${np} COMMAND ${command}
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}" )
+        set_tests_properties( sapi.${target}.np${np} PROPERTIES
+            LABELS "${labels}" RUN_SERIAL ${serial} )
+    endforeach ()
+
+    list( APPEND sapi_tests "${target}" )
+endforeach()
+
+# The only test that includes a third-party header (randutils.hpp); the
+# library keeps that directory PRIVATE.
+target_include_directories( finite_parameters_test SYSTEM PRIVATE
+    ${PROJECT_SOURCE_DIR}/sapi/thirdparty )
+
+# Builds the tests, then runs them through CTest (the label sapi).
 add_custom_target( sapicheck
-  COMMAND "${PROJECT_BINARY_DIR}/tests/sapi/run_tests.sh"
-  WORKING_DIRECTORY "${PROJECT_BINARY_DIR}/tests/sapi"
-  COMMENT "Executing SAPI testsuite..."
+  COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${PROJECT_BINARY_DIR}" -L sapi --output-on-failure
+  COMMENT "Running the SAPI tests (CTest label sapi)"
   DEPENDS ${sapi_tests}
+  USES_TERMINAL
+  VERBATIM
 )

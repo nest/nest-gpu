@@ -160,6 +160,8 @@ printInfo("NEST GPU version: ${PROJECT_VERSION} (${NEST_GPU_VERSION_STRING})")
 ################################################################################
 
 #add_subdirectory( doc )
+# Tests are registered with CTest (testsuite/): ctest in the build directory.
+enable_testing()
 add_subdirectory( libnestutil )
 add_subdirectory( sapi )
 add_subdirectory( src )
