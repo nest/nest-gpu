@@ -9,6 +9,8 @@ Requirements
 * Currently NEST GPU supports only NVIDIA GPUs and can only be installed on linux systems.
 
 * To build NEST GPU you need `CMake <https://cmake.org/install>`_ (version 3.31 or higher).
+  If your system's CMake is older, install a recent one in the venv described below
+  (``pip install cmake``).
   You also need the `NVIDIA drivers <https://www.nvidia.com/Download/index.aspx?lang=en-us>`_
   for the GPU card installed in your machine and the
   `NVIDIA CUDA development toolkit <https://developer.nvidia.com/cuda-toolkit>`_ (version 12.0 or higher).
@@ -27,7 +29,6 @@ Requirements
 
    sudo apt install -y \
    nvidia-cuda-toolkit \
-   libomp-dev \
    cmake \
    openmpi-bin \
    openmpi-common \
@@ -81,6 +82,22 @@ Alternatively, you can checkout a specific release or also download a version as
 
    cmake -DCMAKE_INSTALL_PREFIX:PATH=$INSTALL_DIR $SOURCE_DIR
 
+* Alternatively, install NEST GPU into your venv: activate it and configure without an
+  installation prefix:
+
+.. code-block:: sh
+
+   source venv-nestgpu/bin/activate
+   cmake $SOURCE_DIR
+
+* The venv then becomes the installation prefix, and ``make install`` puts the ``nestgpu``
+  Python package, together with its shared library ``libnestgpu.so``, directly into the
+  venv's ``site-packages``. The library records where it found the CUDA and MPI libraries
+  at build time, so no ``LD_LIBRARY_PATH`` is needed either. Activating the venv is then
+  enough to ``import nestgpu``, and sourcing ``nestgpu_vars.sh`` (next section) is not
+  necessary. Without an installation prefix and without an active venv (or conda
+  environment), ``cmake`` stops with an error.
+
 * Compile and install NEST GPU - note that you can speed up make by using as many jobs as you have cores available (e.g., ``make -j 8``):
 
 .. code-block:: sh
@@ -93,7 +110,10 @@ Alternatively, you can checkout a specific release or also download a version as
 Environment variables
 ---------------------
 
-* To find the installation, the following environmental variables are defined in ``nestgpu_vars.sh``:
+* This section applies to installations with a custom installation prefix (``-DCMAKE_INSTALL_PREFIX``).
+  For an installation into the active venv, see above: no variables need to be set.
+
+* To find the installation, the following environment variable is defined in ``nestgpu_vars.sh``:
 
 .. list-table::
    :header-rows: 1
@@ -103,9 +123,8 @@ Environment variables
      - Description
    * - ``PYTHONPATH``
      - Search path for non-standard Python module locations. Will be newly set or prepended to the already existing
-       variable if it is already set.
-   * - ``NESTGPU_LIB``
-     - Path to the shared object file of the NEST GPU library.
+       variable if it is already set. The ``nestgpu`` package finds its shared library ``libnestgpu.so``
+       in its own directory.
 
 * You can set the environment variables in your active shell session:
 
@@ -131,10 +150,16 @@ Installation tests
    python3 -c "import nestgpu"
 
 * To check the correctness of the NEST GPU installation more in depth you can find some tests in the directory
-  ``SOURCE_DIR/python/test``.
+  ``$SOURCE_DIR/python/tests/static_tests``.
   Each Python script tests a specific feature of the library.
-  To run all non-MPI tests you can execute the bash script `test_all.sh`, and for the MPI-related tests run `test_mpi.sh`.
-  If everything worked well, for every test you should see a line indicating `TEST PASSED` or `MPI TEST PASSED`.
+  To run all non-MPI tests you can execute the bash script ``test_all.sh``, and for the MPI-related tests run ``test_mpi.sh``.
+  If everything worked well, for every test you should see a line indicating ``TEST PASSED`` or ``MPI TEST PASSED``.
+
+* The build directory also holds tests registered with CTest: run ``ctest`` in it.
+  The Python cases need a GPU and use the package as built, so they need no installation;
+  the ``install`` cases test an installation into a private directory of the build tree.
+  The C++ tests of the spatial library are built with ``-Dwith-cpp-tests=ON``
+  (see the :doc:`CMake Options <cmake_options>`).
 
 .. toctree::
    :hidden:

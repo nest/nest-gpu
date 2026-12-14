@@ -8,8 +8,11 @@ NEST GPU is installed with ``cmake`` (at least version 3.31). In the simplest ca
     make
     make install
 
-should build and install NEST GPU to ``nestgpu_install_dir``, which should be an absolute
-path.
+should build and install NEST GPU to ``nestgpu_install_dir``. A relative path is taken
+relative to the directory ``cmake`` is run from (usually the build directory). Without ``-DCMAKE_INSTALL_PREFIX``, the active Python
+virtual environment (venv or conda) is the installation prefix, and the ``nestgpu``
+package is installed into its ``site-packages``; without an active environment, ``cmake``
+stops with an error.
 
 The source tree also has CMake presets (``cmake --list-presets``), which build in
 ``build/<preset>`` inside the source tree:
@@ -25,16 +28,6 @@ Options for configuring NEST GPU
 ================================
 
 NEST GPU allows for several configuration options for custom builds:
-
-..
-    Use Cython
-    ----------
-
-    +-----------------------------------------------+----------------------------------------------------------------+
-    | ``-Dcythonize-pynestpgu=[OFF|ON]``            | Use Cython to cythonize pynestgpukernel.pyx.                   |
-    |                                               | If OFF, NEST GPU Python interface has to be build from a       |
-    |                                               | pre-cythonized pynestgpukernel.pyx. [default=ON]               |
-    +-----------------------------------------------+----------------------------------------------------------------+
 
 Set GPU architecture
 --------------------
@@ -141,4 +134,10 @@ Generic build configuration
 |                                               | [default=OFF]                                                  |
 +-----------------------------------------------+----------------------------------------------------------------+
 | ``-Dwith-version-suffix=[str]``               | Set a user defined version suffix. [default=OFF (no suffix)]   |
++-----------------------------------------------+----------------------------------------------------------------+
+| ``-DNESTGPU_PYTHON_INSTALL_DIR=<dir>``        | Directory, relative to the installation prefix, that receives  |
+|                                               | the ``nestgpu`` Python package. [default: the interpreter's    |
+|                                               | site-packages when it lies inside the prefix, else             |
+|                                               | <libdir>/pythonX.Y/site-packages, where <libdir> is usually    |
+|                                               | lib (lib64 on some distributions)]                             |
 +-----------------------------------------------+----------------------------------------------------------------+
