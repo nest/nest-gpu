@@ -19,4 +19,7 @@
 
 # Required packages that no option selects (MPI, OpenMP and libltdl are
 # found in ProcessOptions.cmake, Python in NestGpuPython.cmake).
-find_package( CUDAToolkit REQUIRED )
+# 12.0: the first nvcc with C++20, which the CUDA sources are compiled with
+# (CMAKE_CUDA_STANDARD 20). CUB, used by the sorting code, ships with the
+# toolkit since 11.0.
+find_package( CUDAToolkit 12.0 REQUIRED )

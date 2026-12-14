@@ -42,7 +42,7 @@ if ( CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT )
   set ( CMAKE_INSTALL_PREFIX "${Python_EnvRoot}" CACHE PATH "Default install prefix for the active Python interpreter" FORCE )
 endif ()
 
-set( NESTGPU_PYTHON_INSTALL_DIR "" CACHE STRING "Directory, relative to CMAKE_INSTALL_PREFIX, that receives the nestgpu Python package [default: the interpreter's site-packages when it lies inside the prefix, else lib/pythonX.Y/site-packages]." )
+set( NESTGPU_PYTHON_INSTALL_DIR "" CACHE STRING "Directory, relative to CMAKE_INSTALL_PREFIX, that receives the nestgpu Python package [default: the interpreter's site-packages when it lies inside the prefix, else <libdir>/pythonX.Y/site-packages, where <libdir> (CMAKE_INSTALL_LIBDIR) is usually lib, lib64 on some distributions]." )
 
 # PYEXECDIR: where the nestgpu package goes, relative to the prefix, so that
 # cmake --install --prefix relocates it. The package holds the compiled
