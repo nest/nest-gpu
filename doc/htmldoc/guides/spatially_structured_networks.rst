@@ -649,8 +649,9 @@ moves with each source neuron. A neuron is never connected to itself unless
 
 The blueprint is placed at the source neuron for every rule, so the candidates
 of a target neuron under ``fixed_indegree`` are the sources whose masks contain
-the target. This is NEST's behavior with ``use_on_source=True`` (see
-:ref:`spatial_limitations`).
+the target. NEST instead places the mask at the target for ``fixed_indegree``;
+for masks that are symmetric about their anchor the candidates are the same
+either way (see :ref:`spatial_limitations`).
 
 Two optional absolute masks, placed at fixed positions like the masks of
 :ref:`spatial_slicing`, restrict which neurons take part: the source mask
@@ -902,3 +903,129 @@ Known limitations and differences from NEST
 Spatial queries use floating-point arithmetic, which limits their accuracy in a
 few geometric cases. SAPI also differs from NEST's spatial module in how grids
 are defined and in the spatial functions it offers.
+
+Numerical limitations of spatial queries
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Positions and lengths are double-precision numbers, so a position is known only
+up to a rounding error that grows with its distance ``R`` from the origin (about
+``2e-16 * R``). The tests that decide whether a neuron lies in a tile or a mask
+count a neuron on the border, or off it only by rounding, as inside. The faster
+tests SAPI runs before them are conservative: they accept every neuron the
+deciding test accepts, up to the limits below. The remaining limits concern
+neurons on or very close to a border:
+
+* **Small tiles far from the origin.** For tiles small compared with their
+  distance from the origin, a position on a tile's edge or corner is decided by
+  rounding. The position is still placed in exactly one of the neighboring
+  tiles, but which one can depend on rounding. Tile sides below about ``2e-8``
+  (about ``3e-8`` for a rectangle or triangle given by a single length) are
+  rejected as zero with ``ValueError``, as are masks smaller than about
+  ``2e-8``, and tiles just above that size are handled only coarsely.
+* **Thin masks.** Parallelogram, triangle, parallelepiped and tetrahedron masks
+  whose edge vectors are parallel (or coplanar) up to rounding, that is with
+  the sine of their angle below about ``3.5e-15``, are rejected as flat.
+  Thinner masks above that limit are valid, but the rounding band around their
+  sides is about ``3.5e-15`` times the sum of their longest edge and their
+  distance from the origin: a mask not much thicker than that band can count
+  neurons next to a long side as inside.
+* **Small masks in big tiles.** A mask can be much smaller than the tiles: the
+  inside tests are relative to the mask's size. Far from the origin, however,
+  the rounding of positions eventually exceeds that relative accuracy: beyond
+  about 500 mask sizes from the origin, neurons within about ``2e-16 * R`` of
+  the mask's border may be counted on either side (polygonal and polyhedral
+  masks count them as inside).
+
+These limits rarely matter, and the remedy for all of them is the same: keep
+the grid centered on the origin (as ``centered_grid_params`` does) and choose
+units in which masks, tiles and coordinates are of similar magnitude.
+
+Other limitations
+~~~~~~~~~~~~~~~~~
+
+* **One grid per instance.** A process can define only one tile grid, and SAPI
+  offers no way to reset it: a second ``generate_tile_grid`` raises
+  ``ValueError``. Another grid needs a new Python instance.
+* **Collective calls are not checked.** Every rank must make the same spatial
+  calls with the same arguments, including the same positions for
+  ``insert_positions_in_grid``; SAPI does not verify this.
+* **Fixed degrees per rank pair.** With several MPI processes,
+  ``fixed_indegree`` and ``fixed_outdegree`` draw the degree for each pair of
+  ranks, so a neuron's total degree can exceed ``connection_counts``.
+* **Delays are not checked by SAPI.** Delays must be at least the simulation
+  resolution. SAPI computes them from the spatial functions without checking
+  them; only the NEST GPU kernel checks them, when it creates the connections
+  of each rank. A delay below the resolution therefore raises ``ValueError``
+  only on the ranks that hold such a connection; the other ranks notice only
+  at their next collective call, so treat it as a fatal error of the run. Keep
+  delays at or above the resolution, for example with
+  ``spatial.max(..., resolution)``.
+* **Edge wrapping reaches one period.** With ``edge_wrap``, only the images of
+  the grid shifted by one period in each direction are considered, and each
+  pair uses its closest image. A mask that reaches further than that raises
+  ``ValueError``, as does ``edge_wrap`` on a grid of a single triangle or
+  hexagon (see :ref:`spatial_connections`).
+
+Differences from NEST
+~~~~~~~~~~~~~~~~~~~~~
+
+SAPI follows the concepts of NEST's
+:ref:`spatially structured networks <nest:spatial_networks>`, with these
+differences:
+
+* **A grid is a grid of tiles, not of neurons.** In NEST, a grid-based layer
+  places one neuron at each point of a regular grid, and a free layer places
+  neurons at given or random positions. SAPI has no fixed grid of neurons: its
+  grid is a grid of tiles that divides space and the work among the MPI
+  processes, and neurons are placed inside the tiles at random or given
+  positions, as in NEST's free layers. Neurons have no grid row or column
+  indices.
+* **Fewer position distributions.** NEST can draw free positions from uniform,
+  normal, exponential or lognormal distributions. SAPI draws them uniformly
+  within the tiles (with the counts per tile set by the distribution modes);
+  other distributions can be drawn by the script and inserted with
+  ``insert_positions_in_grid``.
+* **Layer properties.** NEST attaches positions, extent, center and
+  ``edge_wrap`` to the layer's node collection. In SAPI the extent and center
+  follow from the tile grid, ``edge_wrap`` is chosen per connection call, and
+  spatial populations are ``SpatialNodeSeq`` handles.
+* **Masks.** NEST's circular and spherical masks correspond to SAPI's. NEST's
+  rectangular and box masks correspond to parallelogram and parallelepiped
+  masks, given by half edge vectors around the anchor instead of corners; a
+  rotated rectangle or box is given by rotated edge vectors instead of an angle.
+  SAPI's annular and spherical shell masks count a neuron exactly at the inner
+  radius as inside (the hole excludes only neurons closer than that); NEST's
+  doughnut excludes neurons on its inner circle. SAPI's elliptical and
+  ellipsoidal masks take semi-axes and angles in degrees that turn clockwise,
+  while NEST's ``azimuth_angle`` turns from the x axis toward the y axis; check
+  the axis lengths when porting a NEST ellipse. Triangular, tetrahedral and
+  spherical shell masks have no counterpart in NEST, and NEST's grid masks and
+  custom masks have none in SAPI.
+* **Where the mask is placed.** The mask is always placed at the source neuron
+  and selects among the targets. In NEST it is placed at the driver, which is
+  the target for ``fixed_indegree`` (and for ``pairwise_bernoulli`` with
+  ``use_on_source=True``). For masks that are symmetric about their anchor the
+  candidates are the same either way.
+* **Displacement from the anchor.** With a ``mask_blueprint_offset``, the
+  spatial functions see the displacement measured from the mask's anchor (the
+  target position minus the source position minus the offset). NEST defines
+  the displacement as the vector from the driver to the pool neuron, and its
+  anchor sets the center of the mask relative to the driver.
+* **Fewer spatial parameters and functions.** An expression of
+  ``nestgpu.spatial`` holds a single quantity (a distance or one displacement
+  component) transformed by arithmetic and the functions of
+  :ref:`spatial_connections`. There are no positions of the source or target
+  (NEST's ``nest.spatial.source_pos`` and ``target_pos``), no combinations of
+  two quantities, no ``gaussian2D``, ``gabor`` or ``gamma`` distributions, no
+  random parameters and no conditionals beyond the bounds and ``min``/``max``.
+  Degrees are fixed numbers, not parameters.
+* **Autapses and multapses are off by default.** ``allow_autapses`` and
+  ``allow_multapses`` default to ``False``, while NEST permits both by
+  default.
+* **Queries and plots.** ``get_node_positions`` stands in for NEST's
+  ``GetPosition`` and, with a mask, for ``SelectNodesByMask``;
+  ``get_spatial_connections`` returns the connections with their weights and
+  delays. Both return only what the local rank holds. There are no
+  counterparts of ``Displacement``, ``Distance``, ``FindNearestElement``,
+  ``FindCenterElement``, the ``Dump`` functions or NEST's plotting functions;
+  ``get_grid_collections`` plots the tiles.
