@@ -609,10 +609,287 @@ In 3D, for example, a slice of the neurons in a shell around a point:
 Connecting spatially distributed neurons
 ----------------------------------------
 
-``compute_spatial_connections`` connects two spatial populations: a mask
-placed at every source neuron selects its candidate partners, and a connection
-rule with spatial functions for the probability, weight and delay decides the
-connections.
+``compute_spatial_connections`` connects a source population to a target
+population (which may be the same) and creates the connections in the
+simulator. Like every spatial call, it is made on every rank with the same
+arguments:
+
+.. code-block:: python
+
+   conn_index = ngpu.compute_spatial_connections(
+       sources,
+       targets,
+       {"mask_blueprint_name": "circular", "mask_blueprint_params": [0.3]},
+       {
+           "rule": "pairwise_bernoulli",
+           "p": spatial.gaussian(spatial.distance, mean=0.0, std=0.1),
+           "weight": 2.0,
+           "delay": 1.0 + 5.0 * spatial.distance,
+       },
+       {"receptor": 0},
+   )
+
+After the populations come the masks (``mask_params``), the connection rule
+with its spatial functions (``conn_params``), and optionally the receptor port
+and synapse group of the new connections (``synspec_params``). The call
+returns an index for reading the connections back.
+
+Drivers, pools and masks
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+The neurons of the source population are the drivers: a mask, the mask
+blueprint, is placed at every source neuron, and the target neurons inside it
+form the pool of candidate partners of that source. The rule then decides which
+candidates connect. The blueprint is required and is given by the keys
+``mask_blueprint_name`` and ``mask_blueprint_params`` (the shapes of
+:ref:`spatial_mask_shapes`), and optionally ``mask_blueprint_offset``: the
+mask's anchor is placed at the source position plus this offset, so the mask
+moves with each source neuron. A neuron is never connected to itself unless
+``allow_self_connections`` is set (see below).
+
+The blueprint is placed at the source neuron for every rule, so the candidates
+of a target neuron under ``fixed_indegree`` are the sources whose masks contain
+the target. This is NEST's behavior with ``use_on_source=True`` (see
+:ref:`spatial_limitations`).
+
+Two optional absolute masks, placed at fixed positions like the masks of
+:ref:`spatial_slicing`, restrict which neurons take part: the source mask
+(keys ``source_mask_name``, ``source_mask_params``, ``source_mask_origin``,
+``source_mask_offset``) selects the source neurons that are drivers, and the
+target mask (the same keys with ``target_mask_``) selects the target neurons
+that can be partners. For example, to connect only the sources in the left
+half of a grid of 2 x 2 squares (spanning -1 to 1) to the targets in a disk of
+radius 0.3 centered 0.3 to the right of each source:
+
+.. code-block:: python
+
+   mask_params = {
+       "mask_blueprint_name": "circular",
+       "mask_blueprint_params": [0.3],
+       "mask_blueprint_offset": [0.3, 0.0],
+       "source_mask_name": "parallelogram",
+       "source_mask_params": [0.5, 0.0, 0.0, 1.0],
+       "source_mask_origin": [-0.5, 0.0],
+   }
+
+Connection rules
+~~~~~~~~~~~~~~~~
+
+``conn_params["rule"]`` names one of four rules:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 78
+
+   * - Rule
+     - Connections
+   * - ``pairwise_bernoulli``
+     - Each candidate pair connects with probability ``p`` (values of 1 or
+       more always connect, negative or NaN values never). A pair connects at
+       most once.
+   * - ``pairwise_poisson``
+     - Each candidate pair draws a number of connections from a Poisson
+       distribution with mean ``p``. Without ``allow_multiplicity`` the pair
+       connects once if the number is positive, that is with probability
+       ``1 - exp(-p)``.
+   * - ``fixed_outdegree``
+     - Each source neuron connects to ``connection_counts`` targets drawn from
+       its candidates.
+   * - ``fixed_indegree``
+     - Each target neuron receives ``connection_counts`` connections from the
+       sources whose masks contain it.
+
+For the fixed-degree rules ``p`` is optional: when given, its values weight
+the choice of the candidates (candidates with weight 0 are never chosen);
+otherwise every candidate is equally likely. A neuron with fewer candidates
+than the degree connects to all of them, unless ``allow_multiplicity`` is
+set, in which case candidates are drawn with replacement. With several MPI
+processes the degree is drawn per pair of ranks: a neuron gets
+``connection_counts`` connections from (or to) the neurons of each rank that
+holds candidates, so its total degree can be up to the degree times the number
+of ranks.
+
+The other keys of ``conn_params`` are:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Key
+     - Meaning
+   * - ``connection_counts``
+     - Degree of the fixed-degree rules (required, positive). For the pairwise
+       rules an optional cap: each source neuron makes at most this many
+       connections with the neurons of each rank (default 0, no cap). Once
+       it is reached, the remaining candidates of that source are skipped in
+       the order they are visited, not at random.
+   * - ``allow_self_connections``
+     - Allow a neuron to connect to itself (default ``False``).
+   * - ``allow_multiplicity``
+     - Allow a pair to connect more than once (default ``False``).
+   * - ``edge_wrap``
+     - Wrap the grid around its edges (default ``False``), see below.
+   * - ``only_neighborhood``
+     - Consider only the tiles next to each source tile, and the ranks that
+       own them (default ``False``). This saves communication, but connections
+       beyond the neighboring tiles are not made: use it only with masks
+       that do not reach further.
+   * - ``partition_connections``
+     - Group the stored connections into partitions in which no source occurs
+       twice (default ``False``).
+
+The flags take Python or NumPy booleans.
+
+Spatial functions for probabilities, weights and delays
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``p``, ``weight`` and ``delay`` are numbers or expressions of the module
+``nestgpu.spatial``, evaluated for every candidate pair from the displacement
+between the two neurons. ``p`` is needed by the pairwise rules; ``weight`` and
+``delay`` by every rule. An expression starts from one of these quantities:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 60
+
+   * - Expression
+     - Value
+   * - ``spatial.distance``
+     - Distance between the two neurons.
+   * - ``spatial.displacement.x``, ``.y``, ``.z``
+     - Signed component of the displacement from source to target.
+   * - ``spatial.distance_x``, ``_y``, ``_z``
+     - Absolute value of the component (also ``abs(spatial.displacement.x)``).
+   * - a number
+     - Scalar constant.
+
+The displacement is measured from the mask's anchor: with a
+``mask_blueprint_offset``, it is the target position minus the source position
+minus the offset. The ``z`` quantities need a 3D grid. The quantity can then be
+transformed with arithmetic by numbers (``+``, ``-``, ``*``, ``/``, also
+``number / expression``) and with these functions, applied in the order they
+are written:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 45 55
+
+   * - Function
+     - Value
+   * - ``spatial.exp(x, beta)``
+     - ``exp(-x / beta)``
+   * - ``spatial.gaussian(x, mean, std)``
+     - ``exp(-(x - mean)**2 / (2 * std**2))``, 1 at the mean
+   * - ``spatial.min(x, value)``, ``spatial.max(x, value)``
+     - Smaller or larger of ``x`` and ``value``
+   * - ``spatial.lower_bound(x, threshold, value)``
+     - ``value`` where ``x <= threshold``, otherwise ``x``
+   * - ``spatial.upper_bound(x, threshold, value)``
+     - ``value`` where ``x >= threshold``, otherwise ``x``
+   * - ``spatial.inverse(x)``
+     - ``1 / x``
+
+An expression holds a single quantity: two expressions cannot be combined
+(``spatial.distance * spatial.distance_x`` raises ``TypeError``). For example:
+
+.. code-block:: python
+
+   conn_params = {
+       "rule": "pairwise_bernoulli",
+       # 0.8 at distance 0, decaying with length scale 0.2
+       "p": 0.8 * spatial.exp(spatial.distance, beta=0.2),
+       # excitatory to the right, inhibitory to the left
+       "weight": 10.0 * spatial.displacement.x,
+       # 0.5 ms plus 2 ms per unit of distance, at least 1 ms
+       "delay": spatial.max(0.5 + 2.0 * spatial.distance, 1.0),
+   }
+
+``nestgpu.spatial.expand_connection_params(conn_params)`` shows the raw keys
+an expression stands for (``prob_df_name``, ``prob_ufs_names``, ...,
+``weight_*``, ``delay_*``), which can also be given directly instead of
+``p``, ``weight`` or ``delay``. The values are stored in single precision and
+kept finite; ``lower_bound`` and ``upper_bound`` compare with a small
+tolerance, and ``inverse`` of a value close to 0 is infinite.
+
+Delays are in milliseconds and are rounded to steps of the simulation
+resolution. SAPI does not check them: the simulator raises ``ValueError``
+during the call for a delay below one step (or above the largest delay it can
+store), on the ranks that hold such a connection, and the connections created
+before the error may remain (see :ref:`spatial_limitations`). Keep delays at or
+above the resolution, for example with ``spatial.max(..., 1.0)`` as above.
+
+Edge wrapping
+~~~~~~~~~~~~~
+
+With ``"edge_wrap": True`` the grid wraps around its edges with the periods
+described in :ref:`spatial_tile_grid`, so targets near the opposite edge of the
+grid can be inside a source's mask. A pair is considered once, at the shortest
+of its wrapped displacements that lie inside the mask, which is also the
+displacement the spatial functions see. The blueprint must fit the period: a
+mask that could reach two or more periods away along an axis raises
+``ValueError``. Grids of a single triangle or hexagon tile, or of prisms over
+one, cannot wrap. The source and target masks are not wrapped.
+
+Synapse parameters and created connections
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``synspec_params`` accepts only ``"receptor"`` (the receptor port) and
+``"synapse_group"`` (an index or the result of ``ngpu.CreateSynGroup``). They
+set the simulator's current synapse specification, which keeps them for later
+calls. The connections are created on the GPU during the call, as ordinary NEST
+GPU connections, so after ``ngpu.Calibrate()`` (or a simulation) they can be
+queried with ``ngpu.GetConnections``. With several MPI processes, a connection
+from a neuron of another rank has, as in every NEST GPU MPI simulation, a local
+image of that neuron as its source.
+
+Reading connections back
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+SAPI keeps the connections of each call, with their weights and delays, until
+they are cleared:
+
+.. code-block:: python
+
+   incoming, outgoing = ngpu.get_spatial_connections(conn_index)
+   for source_rank, partitions in incoming.items():
+       for source_ids, target_ids, weights, delays in partitions:
+           ...
+   (source_ranks, received), (target_ranks, sent) = ngpu.get_connection_counts(
+       conn_index
+   )
+   ngpu.clear_spatial_connections(conn_index)  # the GPU connections remain
+
+``incoming`` holds the connections whose targets are on the local rank, keyed by
+the rank of their sources (connections within the local rank are listed under
+its own number), and ``outgoing`` those whose sources are on the local rank and
+whose targets are on other ranks, keyed by the target rank. Sources and targets
+are the node indexes on their own ranks. ``get_connection_counts`` returns the
+number of connections received from each source rank (the local rank included)
+and sent to each other rank. ``view_spatial_connections`` and
+``view_connection_counts`` return read-only NumPy views instead of lists: the
+connection views stay valid until ``clear_spatial_connections``, the count
+views until ``ngpu.free_view_gc()``. ``clear_spatial_connections`` frees
+SAPI's copy; the index is not reused.
+
+RNG reproducibility of connections
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The random draws of the rules come from the generators set as described in
+:ref:`spatial_rng`. The connection algorithm itself does not depend on the
+number of threads: with the same seed, generator, number of processes, tiles,
+tile ownership, splits and order of spatial calls, the same neuron positions
+give the same connections. Only the set of connections is reproducible, not
+the order in which they are listed. A different number of processes or tile
+ownership gives different connections, and with the fixed-degree rules also
+different degrees, since they are drawn per pair of ranks.
+
+The neuron positions, however, can depend on the number of threads (see
+:ref:`spatial_rng`), and different positions naturally give different
+connections. In practice, a network is reproducible for any number of threads
+only when its populations are generated with both distribution modes
+``"balanced"``, or inserted at given positions: the draws that share the
+positions of a tile among several owners use the same balanced distribution and
+do not depend on the number of threads either.
 
 .. _spatial_limitations:
 
