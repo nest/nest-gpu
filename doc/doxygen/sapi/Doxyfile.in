@@ -1,0 +1,56 @@
+# doc/doxygen/sapi/Doxyfile.in
+#
+# This file is part of NEST GPU.
+#
+# Copyright (C) 2004 The NEST Initiative
+#
+# NEST GPU is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 2 of the License, or
+# (at your option) any later version.
+#
+# NEST GPU is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>.
+
+# Doxygen settings for the SAPI documentation, configured by
+# doc/doxygen/CMakeLists.txt (target sapi_doc). Only settings that differ from
+# doxygen's defaults are listed (doxygen -x <Doxyfile> prints them).
+
+PROJECT_NAME           = "NEST GPU SAPI"
+PROJECT_NUMBER         = "@PROJECT_VERSION@"
+PROJECT_BRIEF          = "Spatial API: distributed spatial node placement and masked connection generation"
+OUTPUT_DIRECTORY       = "@CMAKE_CURRENT_BINARY_DIR@/sapi"
+
+# The main page's own directory is stripped too: the page then sits at the
+# top level, so doxygen adds no directory pages for doc/doxygen/sapi.
+STRIP_FROM_PATH        = "@nestgpu_source_dir@" \
+                         "@CMAKE_CURRENT_SOURCE_DIR@/sapi"
+INPUT                  = "@nestgpu_source_dir@/sapi" \
+                         "@CMAKE_CURRENT_SOURCE_DIR@/sapi/sapi_mainpage.md"
+USE_MDFILE_AS_MAINPAGE = "@CMAKE_CURRENT_SOURCE_DIR@/sapi/sapi_mainpage.md"
+FILE_PATTERNS          = *.h \
+                         *.cpp \
+                         *.md
+RECURSIVE              = YES
+EXCLUDE                = "@nestgpu_source_dir@/sapi/thirdparty"
+
+JAVADOC_AUTOBRIEF      = YES
+EXTRACT_PRIVATE        = YES
+EXTRACT_STATIC         = YES
+EXTRACT_ANON_NSPACES   = YES
+SORT_MEMBER_DOCS       = NO
+SOURCE_BROWSER         = YES
+MACRO_EXPANSION        = YES
+PREDEFINED             = HAVE_MPI
+
+QUIET                  = YES
+WARN_NO_PARAMDOC       = YES
+WARN_AS_ERROR          = @nestgpu_doxygen_warn_as_error@
+WARN_LOGFILE           = "@CMAKE_CURRENT_BINARY_DIR@/sapi/warnings.log"
+
+GENERATE_LATEX         = NO

@@ -35,7 +35,7 @@ libtool
 /.cproject
 /.project
 /.settings/
-doxygen
+/doxygen
 python/test/log.txt
 python/Potjans_2014/data/
 python/Potjans_2014_tmp/data/

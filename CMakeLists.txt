@@ -155,7 +155,6 @@ message( STATUS "NEST GPU version: ${PROJECT_VERSION} (${NEST_GPU_VERSION_STRING
 ##################        Define Subdirectories here          ##################
 ################################################################################
 
-#add_subdirectory( doc )
 # Tests are registered with CTest (testsuite/): ctest in the build directory.
 enable_testing()
 add_subdirectory( libnestutil )
@@ -165,6 +164,8 @@ add_subdirectory( nestgpu )
 add_subdirectory( pythonlib )
 add_subdirectory( bin )
 add_subdirectory( testsuite )
+# Documentation targets (not built by default): doc, sapi_doc.
+add_subdirectory( doc/doxygen )
 
 ################################################################################
 ##################            Install Extra Files             ##################

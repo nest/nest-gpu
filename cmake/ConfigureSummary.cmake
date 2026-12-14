@@ -121,6 +121,13 @@ function( NEST_PRINT_CONFIG_SUMMARY )
     message( "    Cython          : No" )
   endif ()
 
+  if ( TARGET sapi_doc )
+    message( "Doxygen             : Yes (Doxygen ${NESTGPU_DOXYGEN_VERSION}: targets doc, sapi_doc)" )
+    message( "    -Werror         : ${with-doxygen-werror}" )
+  else ()
+    message( "Doxygen             : No (no doc targets)" )
+  endif ()
+
   message( "" )
   if ( OpenMP_CXX_FOUND )
     message( "Use threading       : Yes (OpenMP ${OpenMP_CXX_VERSION}: ${OpenMP_CXX_FLAGS})" )
