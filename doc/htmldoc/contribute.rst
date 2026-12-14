@@ -90,3 +90,35 @@ NEST GPU users and developers are encouraged to get in touch via the routes esta
        :class-card: nest-button
 
        Open video conference wiki
+
+.. _contribute_developer_documentation:
+
+Developer documentation
+-----------------------
+
+Developer documentation is generated with `Doxygen <https://www.doxygen.nl/>`_ from the
+comments in the C++ source files.
+
+.. note::
+
+   Currently only the spatial library (SAPI), which places nodes in space and generates
+   spatially masked connections across MPI ranks and OpenMP threads, has a complete
+   doxygen reference.
+
+.. only:: sapi_doxygen and not dirhtml
+
+   `Open the SAPI C++ reference <doxygen/sapi/index.html>`_
+
+.. only:: not sapi_doxygen or dirhtml
+
+   This build of the documentation does not include the SAPI reference. To include it,
+   build it before running Sphinx, from the root of the source tree:
+
+   .. code-block:: sh
+
+      cmake -S doc/doxygen -B build-doc
+      cmake --build build-doc --target sapi_doc
+
+   Or build it in a NEST GPU build directory with the ``sapi_doc`` target and open
+   ``<build_dir>/doc/doxygen/sapi/html/index.html`` (see *Documentation* in the
+   :doc:`CMake Options <installation/cmake_options>`).

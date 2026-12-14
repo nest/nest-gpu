@@ -46,6 +46,9 @@ python/mpi_mem_check/log*.txt
 python/mpi_mem_check/report.nsys-rep
 .vscode/
 
+# Doxygen documentation built on its own (cmake -S doc/doxygen -B build-doc)
+/build-doc/
+
 # Sphinx documentation build output and model pages
 doc/_build/
 doc/models/

@@ -30,6 +30,8 @@
 # documentation root, use str(Path().resolve()) to make it absolute.
 #
 
+import os
+import shutil
 import sys
 import json
 from pathlib import Path
@@ -155,10 +157,39 @@ def config_inited_handler(app, config):
     )
 
 
+# The SAPI doxygen HTML is built before Sphinx runs (Read the Docs: the
+# pre_build job in .readthedocs.yml; locally: the sapi_doc CMake target) and
+# copied into the output as doxygen/sapi/. Without it, the developer
+# documentation section in contribute.rst explains how to build it instead of
+# linking to it.
+sapi_doxygen_html = Path(
+    os.environ.get(
+        "NESTGPU_SAPI_DOXYGEN_HTML",
+        source_dir.parent.parent / "build-doc" / "sapi" / "html",
+    )
+)
+if (sapi_doxygen_html / "index.html").is_file():
+    tags.add("sapi_doxygen")
+
+
+def copy_sapi_doxygen(app, exception):
+    # contribute.rst links doxygen/sapi/ relative to itself, which matches the
+    # output layout of the html and singlehtml builders only (dirhtml puts
+    # each page in its own directory; the page shows instructions there).
+    if (
+        exception is None
+        and app.builder.name in ("html", "singlehtml")
+        and tags.has("sapi_doxygen")
+    ):
+        target = Path(app.outdir) / "doxygen" / "sapi"
+        shutil.copytree(sapi_doxygen_html, target, dirs_exist_ok=True)
+
+
 def setup(app):
     # for events see
     # https://www.sphinx-doc.org/en/master/extdev/appapi.html#sphinx-core-events
     app.connect("config-inited", config_inited_handler)
+    app.connect("build-finished", copy_sapi_doxygen)
 
 
 # -- Options for HTML output -------------------------------------------------
