@@ -44,6 +44,20 @@ Requirements
    sudo apt update
    sudo apt install -y cuda-toolkit
 
+* ``cuda-toolkit`` installs the newest CUDA. CUDA 13 no longer compiles for GPUs with compute
+  capability below 7.5 (the Maxwell, Pascal and Volta generations, e.g. P100 and V100), and each
+  CUDA version needs a recent enough GPU driver (see NVIDIA's
+  `compatibility table <https://docs.nvidia.com/deploy/cuda-compatibility/>`_).
+  For such GPUs or drivers, install a 12.x toolkit instead, e.g. the last 12.x release
+  (NEST GPU needs 12.0 or higher):
+
+.. code-block:: sh
+
+   sudo apt install -y cuda-toolkit-12-9
+
+* For these GPUs, also set their architecture when configuring, e.g. ``-Dwith-gpu-arch=70``
+  for the V100 (the default is 80; see the :doc:`CMake Options <cmake_options>`).
+
 * The toolkit is installed in ``/usr/local/cuda``; add its compilers to your path, e.g. in your ``.bashrc``:
 
 .. code-block:: sh
