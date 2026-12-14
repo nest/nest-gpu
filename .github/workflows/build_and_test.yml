@@ -66,26 +66,19 @@ jobs:
       - name: "Create the Python environment"
         run: |
           python -m venv "$RUNNER_TEMP/venv"
-          . "$RUNNER_TEMP/venv/bin/activate"
-          pip install cmake==${{ env.CMAKE_REQUIRE_VERSION }}
+          "$RUNNER_TEMP/venv/bin/python" -m pip install cmake==${{ env.CMAKE_REQUIRE_VERSION }}
+          echo "VIRTUAL_ENV=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
 
       # The dev preset: C++ SAPI tests, SAPI warnings as errors.
       - name: "Configure"
-        run: |
-          . "$RUNNER_TEMP/venv/bin/activate"
-          cmake --preset dev -Dwith-gpu-arch=${{ env.GPU_ARCH }}
+        run: cmake --preset dev -Dwith-gpu-arch=${{ env.GPU_ARCH }}
 
       - name: "Build"
-        run: |
-          . "$RUNNER_TEMP/venv/bin/activate"
-          cmake --build --preset dev -j "$(nproc)"
+        run: cmake --build --preset dev -j "$(nproc)"
 
       - name: "Install"
-        run: |
-          . "$RUNNER_TEMP/venv/bin/activate"
-          cmake --install build/dev
+        run: cmake --install build/dev
 
       - name: "Run the tests without GPU"
-        run: |
-          . "$RUNNER_TEMP/venv/bin/activate"
-          ctest --preset dev -LE gpu
+        run: ctest --preset dev -LE gpu
