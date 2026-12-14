@@ -19,6 +19,9 @@ Requirements
 
 * The Python interface needs `Python <https://www.python.org/>`_ 3.10 or higher.
 
+* Optional: `Doxygen <https://www.doxygen.nl/>`_ 1.9.1 or higher builds the C++ reference
+  documentation of the spatial library (see *Documentation* in the :doc:`CMake Options <cmake_options>`).
+
 * If you want to run parallel simulations with MPI (on per default), you can use `Open MPI <https://www.open-mpi.org/>`_.
 
 * You can obtain the base packages from your system, for example:

@@ -125,6 +125,28 @@ CUDA options
 |                                               | multiple flags by ';'. [default=OFF]                           |
 +-----------------------------------------------+----------------------------------------------------------------+
 
+Documentation
+-------------
+
+If `Doxygen <https://www.doxygen.nl/>`_ (1.9.1 or higher) is found, the target ``sapi_doc`` builds the
+C++ reference documentation of the spatial library (SAPI) into ``<build_dir>/doc/doxygen/sapi/html``,
+with its warnings in ``<build_dir>/doc/doxygen/sapi/warnings.log``; the target ``doc`` builds all
+documentation. Neither is part of the default build::
+
+    cmake --build <build_dir> --target sapi_doc
+
+The documentation can also be configured on its own, without the CUDA toolkit, from the
+``doc/doxygen`` directory of the source tree::
+
+    cmake -S <nestgpu_source_dir>/doc/doxygen -B <doc_build_dir>
+    cmake --build <doc_build_dir> --target sapi_doc
+
++-----------------------------------------------+----------------------------------------------------------------+
+| ``-Dwith-doxygen-werror=[OFF|ON]``            | Treat doxygen warnings as errors, for CI: the warnings are     |
+|                                               | still written to the log, then the target fails.               |
+|                                               | [default=OFF]                                                  |
++-----------------------------------------------+----------------------------------------------------------------+
+
 Generic build configuration
 ---------------------------
 
