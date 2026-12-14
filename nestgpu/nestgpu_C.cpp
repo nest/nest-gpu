@@ -2031,7 +2031,9 @@ compute_spatial_connections(std::size_t source_index, std::size_t target_index,
     } catch (const std::exception &e) {
       std::cerr << e.what() << "\n";
       capi.clear_spatial_connections(conn_index);
-      throw e;
+      // Rethrow the original exception: throw e would copy it as a plain
+      // std::exception and lose its message
+      throw;
     }
 
     opt.second_ = conn_index;

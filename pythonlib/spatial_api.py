@@ -69,9 +69,10 @@ __all__ = [
 # every rank. The get_ and view_ queries return what the local rank holds.
 #
 # Errors: invalid arguments raise ValueError (TypeError for values ctypes
-# cannot convert). Library errors raise ValueError with the library's message:
-# the library reports one global error code and message, so there are no finer
-# exception classes. A mismatch between the library and the ctypes mirrors
+# cannot convert, KeyError for an unknown key in a parameter dictionary).
+# Library errors raise ValueError with the library's message: the library
+# reports one global error code and message, so there are no finer exception
+# classes. A mismatch between the library and the ctypes mirrors
 # raises RuntimeError at the first spatial call.
 #
 # Results: the library hands results to Python through two collectors. The
@@ -328,7 +329,8 @@ def get_rng_seed() -> int:
 @_spatial_call
 def set_rng_seed(seed: int) -> None:
     """Set the base seed of the random number streams (an integer of the seed
-    type's width). Raises ValueError once random numbers were drawn."""
+    type's width); the simulator's random seed (SetRandomSeed) is set to the
+    same value. Raises ValueError once random numbers were drawn."""
     ll_sapi.validate_param(
         "seed", seed, partial(ll_sapi.is_integer, ctype=ll_sapi.rng_seed_t)
     )
@@ -465,7 +467,8 @@ def generate_tile_grid(
     expected_total_nodes above 0 the number of splits is computed from
     expected_total_nodes and expected_nodes_per_leaf and num_splits is
     ignored; otherwise num_splits is the number of splits (0 for none). Raises
-    ValueError for invalid arguments and for library errors."""
+    ValueError for invalid arguments and for library errors, and KeyError for
+    an unknown key in grid_params."""
     reserved = _GRID_ARGUMENT_KEYS & grid_params.keys()
     if reserved:
         raise ValueError(
@@ -667,8 +670,9 @@ def compute_spatial_connections(
     were validated. Returns the connection index
     for get_/view_spatial_connections, get_/view_connection_counts and
     clear_spatial_connections. Raises ValueError for invalid arguments and
-    for library errors, and TypeError for a "p", "weight" or "delay" value that
-    is neither a spatial expression nor a real number."""
+    for library errors, KeyError for an unknown key in mask_params or
+    conn_params, and TypeError for a "p", "weight" or "delay" value that is
+    neither a spatial expression nor a real number."""
     synspec_params = synspec_params or {}
     if any(param_name not in _SYNSPEC_KEYS for param_name in synspec_params):
         raise ValueError(
@@ -727,7 +731,7 @@ def get_node_positions(
     restricts the result to one population (all populations when None);
     mask_params restricts it to the nodes inside a source mask (see
     get_parameter_names()). Raises ValueError for invalid arguments and for
-    library errors."""
+    library errors, and KeyError for an unknown key in mask_params."""
     return _read_result(
         _view_node_positions(sp_node_seq, mask_params, False),
         ll_sapi.CoordinatesViewStruct.to_tuple,
@@ -743,7 +747,8 @@ def view_node_positions(
     views of library memory, valid until free_view_gc(); coordinates.T is a
     (nodes, dimensions) view, also without copying. Without nodes,
     coordinates has shape (dimensions, 0): test len(indexes) to find whether
-    there are nodes. Raises RuntimeError without NumPy."""
+    there are nodes. Raises what get_node_positions raises, and RuntimeError
+    without NumPy."""
     return _read_view(
         _view_node_positions(sp_node_seq, mask_params, True),
         ll_sapi.CoordinatesViewStruct.to_np_data,
@@ -786,12 +791,13 @@ def get_spatial_connections(
     ],
 ]:
     """The connections of conn_index (from compute_spatial_connections) that
-    involve the local rank, as copies (lists). Returns (incoming, outgoing), each a
-    dict keyed by the source rank for incoming and the target rank for
-    outgoing connections (the local rank's own number holds the connections
-    that stay on the local rank) to a list of partitions; a partition is a tuple
-    (sources, targets, weights, delays) of equally long lists. Raises
-    ValueError for an unknown index and for library errors."""
+    involve the local rank, as copies (lists). Returns (incoming, outgoing),
+    each a dict keyed by the source rank for incoming and the target rank for
+    outgoing connections (the connections that stay on the local rank are
+    incoming, under the local rank's own number; outgoing holds only other
+    ranks) to a list of partitions; a partition is a tuple (sources, targets,
+    weights, delays) of equally long lists. Raises ValueError for an unknown
+    index and for library errors."""
     _check_conn_index(conn_index)
     return _read_result(
         _nestgpu.view_spatial_connections(ctypes.c_size_t(conn_index), False),
@@ -834,9 +840,9 @@ def get_connection_counts(
     typing.Tuple[typing.List[int], typing.List[int]],
 ]:
     """The number of connections of conn_index the local rank receives, per
-    source rank, and sends, per target rank (the local rank included), as copies
-    (lists). Returns ((source_ranks, counts), (target_ranks, counts)). Raises
-    ValueError for an unknown index and for library errors."""
+    source rank (the local rank included), and sends, per other target rank,
+    as copies (lists). Returns ((source_ranks, counts), (target_ranks,
+    counts)). Raises ValueError for an unknown index and for library errors."""
     _check_conn_index(conn_index)
     return _read_result(
         _nestgpu.view_connection_counts(ctypes.c_size_t(conn_index), False),
