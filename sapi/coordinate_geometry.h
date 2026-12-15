@@ -977,7 +977,10 @@ inline space_t max_difference_norm2(const PointRange &a, const PointRange &b,
  * @par References
  * Welzl, Smallest enclosing disks (balls and ellipsoids), LNCS 555:359-370,
  * 1991, https://doi.org/10.1007/BFb0038202, section 3, "Balls" (p. 363): a
- * sphere in d dimensions is determined by d + 1 points (author copy:
+ * sphere in d dimensions is determined by d + 1 points, and lemma 1 (i) of
+ * section 2, carried over to balls there: the smallest enclosing ball is
+ * unique, so a covering ball that is the smallest one of a subset is the
+ * answer (author copy:
  * https://people.inf.ethz.ch/emo/PublFiles/SmallEnclDisk_LNCS555_91.pdf)
  */
 template <Coordinate CoordT, typename PointRange>

@@ -272,8 +272,10 @@ constexpr inline bool leq_test(const space_t smaller, const space_t bigger) {
  * being the unit roundoff (half an ulp) of a double (Shewchuk's stage A bound
  * as given in M. Bartels, V. Fisikopoulos, M. Weiser, Fast floating-point
  * filters for robust predicates, BIT Numerical Mathematics 63(2), article 31,
- * 2023, example 1, https://doi.org/10.1007/s10543-023-00975-x, CC BY 4.0), and
- * the vertices themselves (midpoints of split tiles, rotated corners) are
+ * 2023, example 1, https://doi.org/10.1007/s10543-023-00975-x, CC BY 4.0;
+ * there the bound is the threshold of a floating-point filter, whose sign is
+ * "uncertain" below it, while here a sum within the tolerance counts as zero),
+ * and the vertices themselves (midpoints of split tiles, rotated corners) are
  * rounded by a few ulps of their coordinates, which moves the product by a few
  * ulps of coordinate * length. The tolerance follows the shape's size and
  * distance from the origin, so equal lengths and right angles are found at

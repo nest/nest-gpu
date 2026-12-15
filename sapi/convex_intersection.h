@@ -150,13 +150,22 @@ inline CoordT difference_support(const SupportA &support_a,
  *
  * @par References
  * GJK is due to Gilbert, Johnson and Keerthi (IEEE Journal on Robotics and
- * Automation, 1988). The support point of the Minkowski difference, the
- * boolean collision query and its early stop at a separating direction are
- * described in L. Montaut, Q. Le Lidec, V. Petrik, J. Sivic, J. Carpentier,
- * GJK++: Leveraging Acceleration Methods for Faster Collision Detection, IEEE
- * Transactions on Robotics 40:2564-2581, 2024,
+ * Automation, 1988). The support point of the Minkowski difference and the
+ * boolean collision query are described in L. Montaut, Q. Le Lidec, V. Petrik,
+ * J. Sivic, J. Carpentier, GJK++: Leveraging Acceleration Methods for Faster
+ * Collision Detection, IEEE Transactions on Robotics 40:2564-2581, 2024,
  * https://doi.org/10.1109/TRO.2024.3386370 (CC BY-ND 4.0 copy:
- * https://hal.science/hal-04070039).
+ * https://hal.science/hal-04070039); its algorithm 2 stops with "separated"
+ * once the lower bound of the distance at a separating direction exceeds a
+ * threshold, which is `margin` here. That the Johnson sub-algorithm cannot
+ * accurately compute the closest point of a degenerate simplex is restated in
+ * M. Montanari, N. Petrinic, E. Barbieri, Improving the GJK Algorithm for
+ * Faster and More Reliable Distance Queries Between Convex Objects, ACM
+ * Transactions on Graphics 36(3), 2017, https://doi.org/10.1145/3083724,
+ * section 3.3 (repository copy:
+ * https://ora.ox.ac.uk/objects/uuid:69c743d9-73de-4aff-8e6f-b4dd7c010907);
+ * the query therefore treats a flat simplex conservatively, as holding the
+ * origin.
  * @ingroup geometry
  */
 template <Coordinate CoordT, SupportFunction<CoordT> SupportA,

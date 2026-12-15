@@ -641,6 +641,12 @@ std::size_t lowest_vertex(const TileVertices<Coord2D> &vertices) {
  * @param b vertices of the polygon `B`
  * @return the vertices of `B - A` in counterclockwise order
  * @pre Both polygons have at least one vertex (asserted).
+ * @par References
+ * S. Das, S. Sarvottamananda, Computing the Minkowski Sum of Convex Polytopes
+ * in R^d, arXiv:1811.05812, 2018 (preprint),
+ * https://doi.org/10.48550/arXiv.1811.05812, section 3, theorem 1: the
+ * Minkowski sum of two convex polygons of n and m vertices takes O(n + m)
+ * time, by walking both counterclockwise and merging their edges.
  *
  * @ingroup tiles
  */
