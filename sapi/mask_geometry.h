@@ -380,10 +380,12 @@ inline OptDisp<CoordT> coord_in_mask(const CoordT &a, const CoordT &b,
  * given disks (the mask's bounding disk, the circumscribed disks of tiles, and
  * a node as a disk of radius 0). The rounding of the node tests and of the
  * filters grows with the sizes and the coordinates of all of them, so the
- * margin covers it and no pair that the node test accepts is rejected, while it
- * stays far below real gaps. It admits only false positives (about one part in
- * 10^9 of the scale), which the node test then rejects, so connection results
- * do not change.
+ * margin covers it and stays far below real gaps. No pair that the node test
+ * accepts is rejected while the node test's band beyond the mask boundary
+ * stays below the margin (within the conditions of `EXACT_FILTER_REL_TOL`, at
+ * `sapi_config.h`). It admits only false positives (about one part in 10^9 of
+ * the scale), which the node test then rejects, so connection results do not
+ * change.
  *
  * @tparam Disks types with `radius2_` and `origin_` members, such as
  *         `CircumscribedRadius`

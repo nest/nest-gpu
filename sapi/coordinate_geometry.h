@@ -165,7 +165,12 @@ inline Coord2D vector_cross(const Coord2D &coordA, const Coord2D &coordB) {
  *   `tiles_within_range_2D` and `prism_distance2` a perimeter distance of
  *   about zero, `project_point_to_prism_surface` the wall at the same height.
  *   On nearly parallel edges, a wrong turn sign in `minkowski_difference_2D`
- *   only moves a vertex by the rounding of the products;
+ *   changes the polygon by at most the rounding of the products in Hausdorff
+ *   distance: the largest distance from a point of either polygon to the
+ *   nearest point of the other, so no point of the result moves farther than
+ *   that rounding (definition: Wikipedia, "Hausdorff distance", section
+ *   "Definition", https://en.wikipedia.org/wiki/Hausdorff_distance,
+ *   CC BY-SA 4.0);
  * - the orientation checks of triangle masks and split triangles are
  *   assertions (debug builds only): the mask checks allow slack for flat
  *   input, and split triangles are halves of non-degenerate tiles.
@@ -637,6 +642,16 @@ inline bool flat_cell(const space_t det, const CellEdges<CoordT> edges) {
  * both. The few ulps by which each numerator rounds stay far below it, also
  * when the simplex test adds them up.
  *
+ * For a simplex (triangle, tetrahedron, triangular prism) `L` is the longest
+ * edge from the corner, not the longest edge of the shape. The numerators are
+ * products of the displacement `BA` and `D - 1` of the edge vectors from the
+ * corner. A point of a triangle or tetrahedron is a combination of those edges
+ * with weights in `[0, 1]` summing to at most 1, so the longest edge from the
+ * corner bounds `|BA|` for points of the cell (in a triangular prism, where
+ * the vertical weight is separate, `|BA|` is at most twice that edge). The
+ * edge opposite the corner enters no product, so its length does not scale
+ * the rounding.
+ *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param edges the `D` edge vectors from the corner
  * @param corner the corner the edges start from
@@ -795,7 +810,11 @@ sort_triangular_vertices(const std::span<const CoordT, 3> coord_in) {
   equal_lengths += almost_equal_lengths[2];
   C_vix = static_cast<vertidx_t>((B_vix + 1) % 3);
 
-  // Due to commutative comparison equal lengths == 2 implies equal lengths == 3
+  // A tolerance comparison is not transitive: lengths 0 ~ 1 and 1 ~ 2 can
+  // match while 0 and 2 differ by more than the tolerance, which counts 2.
+  // That count is treated as all equal. Every branch returns a cyclic
+  // rotation of the vertices, so any labeling still partitions the triangle:
+  // only which edge becomes the base can differ.
   const bool all_lengths_equal = equal_lengths == 2;
   equal_lengths += all_lengths_equal;
 
@@ -968,6 +987,12 @@ inline space_t max_difference_norm2(const PointRange &a, const PointRange &b,
  * every candidate. The radius is then the largest distance to the chosen
  * center, so every point lies in the ball as computed.
  *
+ * The ball is minimal only up to the tolerance of `leq_test`: a candidate
+ * holds a point that sticks out by less than the absolute floor `SP_EPSILON`
+ * in the squared radius (or the relative tolerance), so the returned ball can
+ * be slightly larger than the exact one. It always covers the points.
+ * With fewer than `D + 1` points the largest subset tried is all `n` of them.
+ *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @tparam PointRange range of `CoordT`
  * @param points the points
@@ -1122,6 +1147,14 @@ Coord2D project_point_to_polygon_perimeter(const Coord2D &coord,
  * @param point the point to test
  * @param vertices the polygon vertices in perimeter order
  * @return `true` if the point is inside or on an edge
+ * @pre The point and the vertices are finite. A NaN coordinate makes every
+ * edge test false (`std::isless`), so the point is reported as inside. The
+ * callers pass only finite points: tile vertices and mask parameters are
+ * checked when they are built, node positions generated in a tile are
+ * combinations of its finite vertices, and inserted positions pass the
+ * bounding-box test, which rejects non-finite coordinates, before any tile
+ * test. Only sums of finite values that overflow (coordinates near 1e308)
+ * could still reach it as infinities.
  *
  * @par References
  * P. Bourke, Polygons and meshes: "Determining if a point lies on the

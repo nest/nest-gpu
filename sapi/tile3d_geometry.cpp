@@ -159,9 +159,10 @@ TileVertices<Coord2D> local_face(const TILE_SHAPE shape,
  * @brief The face points of a split at the bottom, middle and top levels.
  *
  * The middle level is the midpoints of the bottom and top points. Points
- * shared by two sub-prisms (and by the sub-prisms of a neighboring tile, whose
- * shared vertices are the same) are computed once, so their faces coincide
- * bit for bit.
+ * shared by two sub-prisms of one tile are computed once, so their faces
+ * coincide bit for bit. Neighboring tiles do not share vertices bit for bit:
+ * each tile's vertices come from its own origin, so a shared face agrees only
+ * to rounding.
  *
  * @tparam P number of face points per level
  * @param bottom face points of the bottom level

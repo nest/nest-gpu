@@ -59,8 +59,8 @@
  * - **Cell:** a parallelepiped (box) or triangular prism spanned from one
  *   vertex by three edge vectors, which the point test evaluates natively in
  *   3D with the cell determinant and a tolerance (the helper scalars), without
- *   a transform into a tile frame. The hexagonal prism uses three rhombic
- *   prism cells. The edges are the helper vectors of the tile.
+ *   a transform into a tile frame. The hexagonal prism uses three
+ *   rectangular prism cells. The edges are the helper vectors of the tile.
  * - **Face frame:** the 2D frame `PrismFrame` builds from a tile's vertices
  *   (bottom vertex 0 is the origin, u points toward bottom vertex 1 and
  *   `v = axis x u` with `axis` along the height edge), in which the face is
@@ -238,11 +238,12 @@ void initialize_tile_vertices_3D(TileVertices<Coord3D> &vertices,
  *   edges to bottom vertices 0 and 2 and by the height edge, so three helper
  *   vectors, and two helper scalars (the cell determinant and the cell
  *   tolerance);
- * - hexagonal prism: three rhombic prism cells cornered at bottom vertices 0,
- *   1 and 2, each with two face edges (the face edges of the 2D hexagon
- *   cells) and sharing the height edge, which is the last of the seven helper
- *   vectors. The cells are congruent, so they share the determinant and the
- *   tolerance of the first, which are the two scalars.
+ * - hexagonal prism: three rectangular prism cells (the face is a rectangle of
+ *   sides `s` by `sqrt(3) s`, `s` the hexagon side) cornered at bottom
+ *   vertices 0, 1 and 2, each with two face edges (the face edges of the 2D
+ *   hexagon cells) and sharing the height edge, which is the last of the
+ *   seven helper vectors. The cells are congruent, so they share the
+ *   determinant and the tolerance of the first, which are the two scalars.
  *
  * @param[out] helper_vectors receives the helper vectors; must be empty
  * @param[out] helper_scalars receives the helper scalars; must be empty
@@ -357,7 +358,7 @@ void split_hexagonal_prism(std::vector<Tile<Coord3D>> &sub_tiles,
  * - triangular prism: the same with the `prism_comparison` mode of
  *   `algebraic_projection_comparison` (`s + t <= 1` and `u <= 1`);
  * - hexagonal prism: the point is in the tile if it is in one of the three
- *   rhombic prism cells.
+ *   rectangular prism cells.
  *
  * @param coord point to test
  * @param c_radius circumscribed sphere of the tile
@@ -417,6 +418,10 @@ std::vector<std::pair<nodeidx_t, Coord3D>> generate_coords_in_tile_3D(
  * @param coord point to project
  * @param vertices vertices of the prism
  * @return the closest surface point
+ * @pre The point is finite (positions are checked before they get here). A
+ * NaN coordinate fails the slab test and yields a NaN surface point, whereas
+ * `point_in_convex_polygon` reports a NaN point as inside, so the two do not
+ * treat NaN alike.
  *
  * @see project_point_to_polygon_perimeter
  * @ingroup tiles

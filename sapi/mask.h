@@ -89,8 +89,9 @@
  *   a node the node test accepts) loses a connection. Every filter therefore
  *   widens its reach by `exact_filter_margin` (`mask_geometry.h`), far above
  *   the rounding that differs between the filters and the node test and far
- *   below real gaps, so the filters are exact up to that margin and never
- *   reject what the node test accepts. This includes the rejects on the
+ *   below real gaps, so the filters are exact up to that margin and do not
+ *   reject what the node test accepts, within the conditions of
+ *   `EXACT_FILTER_REL_TOL` (`sapi_config.h`). This includes the rejects on the
  *   bounding disks: far from the origin the node test and the tile tests round
  *   coordinates differently, so a node on the mask boundary can sit in a tile
  *   whose disk misses the mask disk by a few ulps. The tile filters run generic
@@ -293,8 +294,9 @@ template <Coordinate CoordT> struct Mask {
    * the offset lies inside it or within the radius of its perimeter; 3D: a
    * convex-set query), the other convex shapes a convex-set query on the mask
    * support and the support of `B - A`, and shells their own blueprint test.
-   * The result is exact up to `exact_filter_margin` and never rejects a pair
-   * that holds a node pair the node test accepts.
+   * The result is exact up to `exact_filter_margin` and does not reject a pair
+   * that holds a node pair the node test accepts, within the conditions of
+   * `EXACT_FILTER_REL_TOL` (`sapi_config.h`).
    *
    * @pre the mask was built by `construct_mask`: `shape_` is a shape of the
    * dimension of `CoordT`

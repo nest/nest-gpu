@@ -633,9 +633,11 @@ std::size_t lowest_vertex(const TileVertices<Coord2D> &vertices) {
  * are merged in angle order: the next edge of `B` comes first when the next
  * edge of `-A` turns left from it, both on parallel edges. Every pending edge
  * lies within a half turn of the last merged one, so the sign of the cross
- * product orders them; on nearly parallel edges a wrong sign only moves a
- * vertex by the rounding of the products. `-A` advances whenever `B` does not,
- * also on a NaN cross product, so the loop always ends.
+ * product orders them; on nearly parallel edges a wrong sign changes the
+ * polygon by at most the rounding of the products in Hausdorff distance
+ * (defined in the note of `cross_2D`), not one vertex by that amount. `-A`
+ * advances whenever `B` does not, also on a NaN cross product, so the loop
+ * always ends.
  *
  * @param a vertices of the polygon `A`
  * @param b vertices of the polygon `B`

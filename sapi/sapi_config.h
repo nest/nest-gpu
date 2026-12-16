@@ -274,7 +274,12 @@ inline constexpr space_t SP_RELATIVE_TOLERANCE = SP_EPSILON * 256;
  * The conservative mask filters (bounding disks, exact tile tests) are widened
  * by this margin, and the edge-wrap reach limits are lowered by it. It is far
  * above the rounding slack of the node-level tests and far below any real gap,
- * so a filter never rejects what the node test accepts.
+ * so a filter does not reject what the node test accepts, as long as the band
+ * beyond the mask boundary in which the node test still accepts a point (its
+ * closing tolerance) stays below the margin. In 3D the band beyond a face
+ * grows with the mask's thinness, so the rule can fail for thin or skewed 3D
+ * masks (needles, slivers, thin tetrahedra). A pair lost that way is a
+ * connection missing at the mask boundary, never a spurious one.
  *
  * @ingroup configuration
  */

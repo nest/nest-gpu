@@ -208,11 +208,15 @@ that lie fully inside the mask are listed like partially overlapping ones,
 and the nodes of both are node-tested. Every filter widens its reach by
 `exact_filter_margin`, `2^-30` times the square root of the summed squared
 radii and squared origin norms of the disks involved: far above the filter
-rounding and far below real gaps. It admits only false positives, in a band
-of about one part in 10^9 of the scale, which the node test rejects, so the
-connections do not change. The node test is not widened: that would change
-the connectivity itself, would not remove the mismatch between filter and
-node rounding, and the per-pair loops inline the node tests only through
+rounding and far below real gaps. A filter rejects nothing that the node test
+accepts only while the node test's band beyond the mask boundary stays below
+this margin; where it does not (thin or skewed 3D masks) is stated at
+`EXACT_FILTER_REL_TOL` (`sapi_config.h`), and the pairs lost are connections
+missing at the mask boundary. The margin admits only false positives, in a
+band of about one part in 10^9 of the scale, which the node test rejects, so
+the connections do not change. The node test is not widened: that would
+change the connectivity itself, would not remove the mismatch between filter
+and node rounding, and the per-pair loops inline the node tests only through
 raised compiler limits, so extra work there is costly. Its verdict, rounding
 included, is the single definition of the mask boundary. A change that
 skipped the node test for fully covered leaves would turn the invariant
@@ -367,6 +371,7 @@ supports; this list names it and points there.
 | Smallest enclosing ball of at most d + 1 points, its uniqueness | Welzl, *Smallest enclosing disks (balls and ellipsoids)*, 1991 | `smallest_enclosing_ball` (`coordinate_geometry.h`) |
 | Point in a convex polygon, vertex order | Bourke, *Polygons and meshes* | `point_in_convex_polygon` (`coordinate_geometry.h`) |
 | Closest point of a triangle to a point | Ericson, *Real-Time Collision Detection*, 2005 (named only); Eberly, *Distance Between Point and Triangle in 3D*, 2020 | `closest_point_on_triangle_to_origin` (`coordinate_geometry.h`) |
+| Hausdorff distance | Wikipedia, *Hausdorff distance* | `cross_2D` (`coordinate_geometry.h`) |
 | Weighted sampling keys and exponential jumps | Wikipedia, *Reservoir sampling* | `compute_fixed_connections` (`connection_rules.h`) |
 | One-dimensional partitioning, the probe | Konrad, *Streaming Partitioning of Sequences and Trees*, 2016 | `chunk_bounds` (`task_helpers.h`) |
 | Longest processing time rule | Benoit et al., *An update on the asymptotic optimality of the longest processing time heuristic*, 2026 | `balance_into_bins` (`task_helpers.h`) |

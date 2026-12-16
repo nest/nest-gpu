@@ -296,7 +296,8 @@ inline OptDisp<CoordT> coord_in_ball_mask(const CoordT &coord,
  * reach the inner test, which is exact: `!(distance2 < r_in^2)`, with no
  * tolerance, so points on either sphere are in the mask. With `r_in = 0` the
  * inner test always passes. The tile filters only reject with a margin, so
- * they never reject a node that this test accepts.
+ * they do not reject a node that this test accepts, within the conditions of
+ * `EXACT_FILTER_REL_TOL` (`sapi_config.h`).
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param distance2 squared distance of the node from the anchor
@@ -1192,7 +1193,16 @@ inline bool tile_pair_in_shell_blueprint(const Mask<CoordT> &mask,
  * `(-(P - stagger), P - stagger)` holds none of them, whatever its shape. The
  * limit is lowered by `EXACT_FILTER_REL_TOL` times the period, so the rounding
  * of the node tests and of the node coordinates cannot accept an image beyond
- * it.
+ * it. That lowering covers the coordinate rounding only while the grid lies
+ * within about 2^22 periods of the origin, its distance measured in multiples
+ * of its own length along the axis (the rounding of a coordinate grows with
+ * its distance from the origin); beyond that it can fall short. The limit is
+ * not reached in practice: the blueprint fits within about one period (two
+ * for centered balls, `ball_blueprint_within_wrap`), so it would lie millions
+ * of its own sizes from the origin, where the node tests' own rounding limits
+ * are passed long before. Grids with periods from 1e-3 to
+ * 1e-1, placed up to 1e5 periods from the origin, showed no missed or wrong
+ * image.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param blueprint blueprint whose `bounding_disk_` is tested
@@ -1226,10 +1236,12 @@ inline bool bounding_disk_within_wrap(const Mask<CoordT> &blueprint,
  * `d - c` projects beyond `P / 2`, so `d - period` is in the disk too, and it
  * is shorter (`d` projects beyond `P / 2` as well). Stepping down reaches a
  * tested image (`k = +1`), which edge wrap then takes as the closest; likewise
- * for `k <= -2`. Such a centered ball loses no pair at any radius; the radius
- * is still capped below two periods, which covers the centered circles that the
- * offset rows of hexagon grids push past `P - stagger`. Both limits are lowered
- * by `EXACT_FILTER_REL_TOL` times the period, like the bounding disk's.
+ * for `k <= -2`. The argument holds at any radius, so the cap of the radius
+ * below two periods is not needed for it; it is kept as a plain guard. A
+ * centered ball of radius two periods or more therefore fails both rules (the
+ * bounding-disk rule needs a radius below one period), and the connection call
+ * rejects it, although no pair would be lost. Both limits are lowered by
+ * `EXACT_FILTER_REL_TOL` times the period, like the bounding disk's.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param blueprint ball blueprint

@@ -914,8 +914,9 @@ template <Coordinate CoordT> struct CircumscribedRadius {
    * Tests the origin of the other disk against this disk widened by the other
    * radius and `margin`. The filters that call it pass `exact_filter_margin`,
    * so the test only admits false positives (which the per-node test then
-   * rejects) and never rejects a pair whose shapes touch: the tile filters are
-   * one-sided prefilters and the node test defines the connections.
+   * rejects) and does not reject a pair whose shapes touch, within the
+   * conditions of `EXACT_FILTER_REL_TOL` (`sapi_config.h`): the tile filters
+   * are one-sided prefilters and the node test defines the connections.
    *
    * @param cr the other disk
    * @param margin absolute widening of the reach
