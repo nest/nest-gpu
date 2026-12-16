@@ -17,92 +17,7 @@
 # You should have received a copy of the GNU General Public License
 # along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>.
 
-set ( nestgpu_sources
-input_spike_buffer.h
-connect.h
-conn12b.h
-conn16b.h
-connect_rules.h
-connect_spec.h
-remote_connect.h
-nestgpu.h
-aeif_cond_alpha.h
-aeif_cond_alpha_kernel.h
-aeif_cond_alpha_multisynapse.h
-aeif_cond_alpha_multisynapse_kernel.h
-aeif_cond_alpha_multisynapse_rk5.h
-aeif_cond_beta.h
-aeif_cond_beta_kernel.h
-aeif_cond_beta_multisynapse.h
-aeif_cond_beta_multisynapse_kernel.h
-aeif_cond_beta_multisynapse_rk5.h
-aeif_psc_alpha.h
-aeif_psc_alpha_kernel.h
-aeif_psc_alpha_multisynapse.h
-aeif_psc_alpha_multisynapse_kernel.h
-aeif_psc_alpha_multisynapse_rk5.h
-aeif_psc_delta.h
-aeif_psc_delta_kernel.h
-aeif_psc_delta_rk5.h
-aeif_psc_exp.h
-aeif_psc_exp_kernel.h
-aeif_psc_exp_multisynapse.h
-aeif_psc_exp_multisynapse_kernel.h
-aeif_psc_exp_multisynapse_rk5.h
-base_neuron.h
-copass_kernels.h
-copass_sort.h
-cuda_error.h
-distribution.h
-ext_neuron.h
-getRealTime.h
-get_spike.h
-iaf_psc_alpha.h
-iaf_psc_exp_g.h
-iaf_psc_exp.h
-iaf_psc_exp_hc.h
-iaf_psc_exp_hc_params.h
-izhikevich_cond_beta.h
-izhikevich_cond_beta_kernel.h
-izhikevich_cond_beta_rk5.h
-izhikevich.h
-izhikevich_psc_exp_2s.h
-izhikevich_psc_exp_5s.h
-izhikevich_psc_exp.h
-multimeter.h
-nested_loop.h
-nestgpu_C.h
-neuron_models.h
-ngpu_exception.h
-node_group.h
-parrot_neuron.h
-poiss_gen.h
-poiss_gen_variables.h
-prefix_scan.h
-propagate_error.h
-propagator_stability.h
-random.h
-rev_spike.h
-rk5_const.h
-rk5.h
-rk5_interface.h
-scan.h
-send_spike.h
-spike_buffer.h
-spike_detector.h
-spike_generator.h
-remote_spike.h
-mpi_comm.h
-stdp.h
-syn_model.h
-test_syn_model.h
-user_m1.h
-user_m1_kernel.h
-user_m1_rk5.h
-user_m2.h
-user_m2_kernel.h
-user_m2_rk5.h
-utilities.h
+set( nestgpu_kernel_sources
 input_spike_buffer.cu
 connect.cu
 conn12b.cu
@@ -159,45 +74,133 @@ test_syn_model.cu
 user_m1.cu
 user_m2.cu
 utilities.cu
-nestgpu_C.cpp
-    )
-
-# MPI inclusions are handled by context switching directly in source code
-# NEEDS REFACTOR TO REENABLE CMAKE LEVEL SWITCHING
-#if ( HAVE_MPI )
-#  set( nestgpu_sources
-#    ${nestgpu_sources}
-#    connect_mpi.h connect_mpi.cu
-#  )
-#endif ()
-
-add_library( nestgpukernel ${nestgpu_sources} )
-set_target_properties( nestgpukernel
-    PROPERTIES
-    VERSION ${NEST_GPU_VERSION}
-    SOVERSION 1
-    )
-
-target_link_libraries( nestgpukernel
-    ${LTDL_LIBRARIES}
-    ${MPI_CXX_LIBRARIES}
-    )
-
-target_include_directories( nestgpukernel PRIVATE
-    ${PROJECT_SOURCE_DIR}/src
-    ${PROJECT_BINARY_DIR}/libnestutil
-    )
-
-set_target_properties(nestgpukernel PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
-set_target_properties(nestgpukernel PROPERTIES POSITION_INDEPENDENT_CODE ON)
-
-
-install( TARGETS nestgpukernel
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}/nestgpu
-    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/nestgpu
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 
-FILTER_HEADERS("${nestgpu_sources}" install_headers )
-install( FILES ${install_headers}
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/nestgpu )
+# Public headers: installed, and their directory is an include directory
+# of the library and of every target that links it.
+set( nestgpu_kernel_headers
+input_spike_buffer.h
+connect.h
+conn12b.h
+conn16b.h
+connect_rules.h
+connect_spec.h
+remote_connect.h
+nestgpu.h
+aeif_cond_alpha.h
+aeif_cond_alpha_kernel.h
+aeif_cond_alpha_multisynapse.h
+aeif_cond_alpha_multisynapse_kernel.h
+aeif_cond_alpha_multisynapse_rk5.h
+aeif_cond_beta.h
+aeif_cond_beta_kernel.h
+aeif_cond_beta_multisynapse.h
+aeif_cond_beta_multisynapse_kernel.h
+aeif_cond_beta_multisynapse_rk5.h
+aeif_psc_alpha.h
+aeif_psc_alpha_kernel.h
+aeif_psc_alpha_multisynapse.h
+aeif_psc_alpha_multisynapse_kernel.h
+aeif_psc_alpha_multisynapse_rk5.h
+aeif_psc_delta.h
+aeif_psc_delta_kernel.h
+aeif_psc_delta_rk5.h
+aeif_psc_exp.h
+aeif_psc_exp_kernel.h
+aeif_psc_exp_multisynapse.h
+aeif_psc_exp_multisynapse_kernel.h
+aeif_psc_exp_multisynapse_rk5.h
+base_neuron.h
+copass_kernels.h
+copass_sort.h
+cuda_error.h
+distribution.h
+ext_neuron.h
+getRealTime.h
+get_spike.h
+iaf_psc_alpha.h
+iaf_psc_exp_g.h
+iaf_psc_exp.h
+iaf_psc_exp_hc.h
+iaf_psc_exp_hc_params.h
+izhikevich_cond_beta.h
+izhikevich_cond_beta_kernel.h
+izhikevich_cond_beta_rk5.h
+izhikevich.h
+izhikevich_psc_exp_2s.h
+izhikevich_psc_exp_5s.h
+izhikevich_psc_exp.h
+multimeter.h
+nested_loop.h
+neuron_models.h
+ngpu_exception.h
+node_group.h
+parrot_neuron.h
+poiss_gen.h
+poiss_gen_variables.h
+prefix_scan.h
+propagator_stability.h
+random.h
+rev_spike.h
+rk5_const.h
+rk5.h
+rk5_interface.h
+scan.h
+send_spike.h
+spike_buffer.h
+spike_detector.h
+spike_generator.h
+remote_spike.h
+mpi_comm.h
+stdp.h
+syn_model.h
+test_syn_model.h
+user_m1.h
+user_m1_kernel.h
+user_m1_rk5.h
+user_m2.h
+user_m2_kernel.h
+user_m2_rk5.h
+utilities.h
+)
+
+add_library( nestgpu_kernel STATIC ${nestgpu_kernel_sources} )
+# Header file set: its directory becomes an include directory of the library
+# and its users, and install( TARGETS ) installs the headers.
+target_sources( nestgpu_kernel PUBLIC FILE_SET HEADERS FILES ${nestgpu_kernel_headers} )
+# Separable compilation: kernels call device functions defined in other .cu
+# files. libnestgpu.so is built from C++ only, so nothing would device-link
+# these objects there: CUDA_RESOLVE_DEVICE_SYMBOLS makes this static library
+# do the device link itself.
+set_target_properties( nestgpu_kernel PROPERTIES
+    CUDA_SEPARABLE_COMPILATION ON
+    CUDA_RESOLVE_DEVICE_SYMBOLS ON
+    POSITION_INDEPENDENT_CODE ON
+)
+
+# PUBLIC: the headers that nestgpu_C.cpp includes use the CUDA runtime,
+# driver and cuRAND headers and mpi.h, and the user options must reach every
+# compilation of them. libm is only linked (a static library still passes
+# PRIVATE libraries on to the final link).
+target_link_libraries( nestgpu_kernel PUBLIC
+    CUDA::cuda_driver
+    ${NESTGPU_CUDA_RUNTIME_LIBRARIES}
+    MPI::MPI_CXX
+    nestgpu_user_options
+    nestgpu_config
+)
+target_link_libraries( nestgpu_kernel PRIVATE m )
+
+# --maxrregcount and --ptxas-options (with-maxrregcount, with-ptxas-options).
+target_compile_options( nestgpu_kernel PRIVATE
+  "$<$<COMPILE_LANGUAGE:CUDA>:${NESTGPU_CUDA_KERNEL_OPTIONS}>" )
+
+# Only with -Dwith-ltdl; a static library passes it on to the final link.
+if ( TARGET LTDL::LTDL )
+  target_link_libraries( nestgpu_kernel PRIVATE LTDL::LTDL )
+endif ()
+
+# The headers only: the static library is linked into libnestgpu.so.
+install( TARGETS nestgpu_kernel
+    ARCHIVE EXCLUDE_FROM_ALL
+    FILE_SET HEADERS DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/nestgpu )

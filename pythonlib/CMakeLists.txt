@@ -1,4 +1,4 @@
-# pynest/CMakeLists.txt
+# pythonlib/CMakeLists.txt
 #
 # This file is part of NEST GPU.
 #
@@ -17,5 +17,32 @@
 # You should have received a copy of the GNU General Public License
 # along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>.
 
-install( FILES ${PROJECT_SOURCE_DIR}/pythonlib/nestgpu.py
-    DESTINATION ${CMAKE_INSTALL_PREFIX}/${PYEXECDIR} )
+set( PY_FILES
+    __init__.py
+    ll_sapi.py
+    nestgpu_api.py
+    spatial_api.py
+    spatial_functors.py
+)
+
+install( FILES ${PY_FILES} DESTINATION ${PYEXECDIR}/nestgpu )
+
+# A copy of the package in the build tree (<build>/pythonlib/nestgpu, the
+# library included), so the Python tests run on what was just built, without
+# an install.
+set( stage_dir "${CMAKE_CURRENT_BINARY_DIR}/nestgpu" )
+set( staged_files "" )
+foreach ( file IN LISTS PY_FILES )
+  add_custom_command( OUTPUT "${stage_dir}/${file}"
+    COMMAND "${CMAKE_COMMAND}" -E copy
+      "${CMAKE_CURRENT_SOURCE_DIR}/${file}" "${stage_dir}/${file}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${file}"
+    VERBATIM )
+  list( APPEND staged_files "${stage_dir}/${file}" )
+endforeach ()
+add_custom_command( OUTPUT "${stage_dir}/libnestgpu.so"
+  COMMAND "${CMAKE_COMMAND}" -E copy $<TARGET_FILE:nestgpu> "${stage_dir}/libnestgpu.so"
+  DEPENDS nestgpu $<TARGET_FILE:nestgpu>
+  VERBATIM )
+add_custom_target( nestgpu_python_stage ALL
+  DEPENDS ${staged_files} "${stage_dir}/libnestgpu.so" )

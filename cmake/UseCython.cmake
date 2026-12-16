@@ -1,35 +1,38 @@
-# Define a function to create Cython modules.
+# Define functions to create Cython modules.
 #
-# For more information on the Cython project, see http://cython.org/.
+# For more information on the Cython project, see https://cython.org/.
 # "Cython is a language that makes writing C extensions for the Python language
 # as easy as Python itself."
 #
-# This file defines a CMake function to build a Cython Python module.
 # To use it, first include this file.
 #
 #   include( UseCython )
 #
-# Then call cython_add_module to create a module.
+# Then call cython_add_module to create a Python extension module.
 #
 #   cython_add_module( <module_name> <src1> <src2> ... <srcN> )
 #
-# To create a standalone executable, the function
+# To create a standalone executable that embeds the Python interpreter, the
+# function
 #
 #   cython_add_standalone_executable( <executable_name> [MAIN_MODULE src1] <src1> <src2> ... <srcN> )
 #
-# To avoid dependence on Python, set the PYTHON_LIBRARY cache variable to point
-# to a static library.  If a MAIN_MODULE source is specified,
-# the "if __name__ == '__main__':" from that module is used as the C main() method
-# for the executable.  If MAIN_MODULE, the source with the same basename as
-# <executable_name> is assumed to be the MAIN_MODULE.
+# If a MAIN_MODULE source is specified, the "if __name__ == '__main__':" from
+# that module is used as the C main() method for the executable. Without
+# MAIN_MODULE, the source with the same basename as <executable_name> is the
+# main module.
 #
 # Where <module_name> is the name of the resulting Python module and
 # <src1> <src2> ... are source files to be compiled into the module, e.g. *.pyx,
-# *.py, *.c, *.cxx, etc.  A CMake target is created with name <module_name>.  This can
-# be used for target_link_libraries(), etc.
+# *.py, *.c, *.cxx, etc. A module takes exactly one *.pyx or *.py source, and
+# <module_name> must equal its basename: Python imports the module through
+# the PyInit_<basename> function Cython generates. A CMake target is created
+# with name <module_name>. This can be used for target_link_libraries(), etc.
 #
-# The sample paths set with the CMake include_directories() command will be used
-# for include directories to search for *.pxd when running the Cython complire.
+# The include directories of the current directory (include_directories())
+# are passed to Cython to search for *.pxd files. Cython writes a dependency
+# file for each generated source, so changes to cimported *.pxd files and
+# included headers trigger a rebuild.
 #
 # Cache variables that effect the behavior include:
 #
@@ -64,263 +67,137 @@
 
 # Modifications copyright (C) 2004 The NEST Initiative
 
+# Extension modules need the Python headers; only the Cython build needs them.
+find_package( Python 3.10 REQUIRED COMPONENTS Interpreter Development.Module )
+find_package( Cython REQUIRED )
+
+# Cython generates C unless CYTHON_IS_CXX is set, and a project may enable only
+# C++ (and CUDA). enable_language() must be called at file scope, so here.
+get_property( _cython_languages GLOBAL PROPERTY ENABLED_LANGUAGES )
+if ( NOT "C" IN_LIST _cython_languages )
+  enable_language( C )
+endif ()
+
 # Configuration options.
 set( CYTHON_ANNOTATE OFF
     CACHE BOOL "Create an annotated .html file when compiling *.pyx." )
 set( CYTHON_NO_DOCSTRINGS OFF
     CACHE BOOL "Strip docstrings from the compiled module." )
 set( CYTHON_FLAGS "" CACHE STRING
-    "Extra flags to the cython compiler." )
+    "Extra flags to the cython compiler, as on a command line." )
 mark_as_advanced( CYTHON_ANNOTATE CYTHON_NO_DOCSTRINGS CYTHON_FLAGS )
 
-# The following function is vendored from the deprecated file FindPythonLibs.cmake.
-# PYTHON_ADD_MODULE(<name> src1 src2 ... srcN) is used to build modules for python.
-# PYTHON_WRITE_MODULES_HEADER(<filename>) writes a header file you can include
-# in your sources to initialize the static python modules
-function(PYTHON_ADD_MODULE _NAME )
-  get_property(_TARGET_SUPPORTS_SHARED_LIBS
-    GLOBAL PROPERTY TARGET_SUPPORTS_SHARED_LIBS)
-  option(PYTHON_ENABLE_MODULE_${_NAME} "Add module ${_NAME}" TRUE)
-  option(PYTHON_MODULE_${_NAME}_BUILD_SHARED
-    "Add module ${_NAME} shared" ${_TARGET_SUPPORTS_SHARED_LIBS})
-
-  # Mark these options as advanced
-  mark_as_advanced(PYTHON_ENABLE_MODULE_${_NAME}
-    PYTHON_MODULE_${_NAME}_BUILD_SHARED)
-
-  if(PYTHON_ENABLE_MODULE_${_NAME})
-    if(PYTHON_MODULE_${_NAME}_BUILD_SHARED)
-      set(PY_MODULE_TYPE MODULE)
-    else()
-      set(PY_MODULE_TYPE STATIC)
-      set_property(GLOBAL  APPEND  PROPERTY  PY_STATIC_MODULES_LIST ${_NAME})
-    endif()
-
-    set_property(GLOBAL  APPEND  PROPERTY  PY_MODULES_LIST ${_NAME})
-    add_library(${_NAME} ${PY_MODULE_TYPE} ${ARGN})
-#    target_link_libraries(${_NAME} ${PYTHON_LIBRARIES})
-
-    if(PYTHON_MODULE_${_NAME}_BUILD_SHARED)
-      set_target_properties(${_NAME} PROPERTIES PREFIX "${PYTHON_MODULE_PREFIX}")
-      if(WIN32 AND NOT CYGWIN)
-        set_target_properties(${_NAME} PROPERTIES SUFFIX ".pyd")
-      endif()
-    endif()
-
-  endif()
-endfunction()
-
-set( CYTHON_CXX_EXTENSION "cxx" )
-set( CYTHON_C_EXTENSION "c" )
-
-# Create a *.c or *.cxx file from a *.pyx file.
-# Input the generated file basename.  The generate file will put into the variable
-# placed in the "generated_file" argument. Finally all the *.py and *.pyx files.
-function( compile_pyx _name generated_file )
-  # Default to assuming all files are C.
-  set( cxx_arg "" )
-  set( extension ${CYTHON_C_EXTENSION} )
-  set( pyx_lang "C" )
-  set( comment "Compiling Cython C source for ${_name}..." )
-
-  set( cython_include_directories "" )
-  set( pxd_dependencies "" )
-  set( c_header_dependencies "" )
-  set( pyx_locations "" )
-
-  foreach ( pyx_file ${ARGN} )
-    get_filename_component( pyx_file_basename "${pyx_file}" NAME_WE )
-
-    # Determine if it is a C or C++ file.
-    get_source_file_property( property_is_cxx ${pyx_file} CYTHON_IS_CXX )
-    if ( ${property_is_cxx} )
-      set( cxx_arg "--cplus" )
-      set( extension ${CYTHON_CXX_EXTENSION} )
-      set( pyx_lang "CXX" )
-      set( comment "Compiling Cython CXX source for ${_name}..." )
-    endif ()
-
-    # Get the include directories.
-    get_source_file_property( pyx_location ${pyx_file} LOCATION )
-    get_filename_component( pyx_path ${pyx_location} PATH )
-    get_directory_property( cmake_include_directories DIRECTORY ${pyx_path} INCLUDE_DIRECTORIES )
-    list( APPEND cython_include_directories ${cmake_include_directories} )
-    list( APPEND pyx_locations "${pyx_location}" )
-
-    # Determine dependencies.
-    # Add the pxd file will the same name as the given pyx file.
-    unset( corresponding_pxd_file CACHE )
-    find_file( corresponding_pxd_file ${pyx_file_basename}.pxd
-        PATHS "${pyx_path}" ${cmake_include_directories}
-        NO_DEFAULT_PATH )
-    if ( corresponding_pxd_file )
-      list( APPEND pxd_dependencies "${corresponding_pxd_file}" )
-    endif ()
-
-    # pxd files to check for additional dependencies.
-    set( pxds_to_check "${pyx_file}" "${pxd_dependencies}" )
-    set( pxds_checked "" )
-    set( number_pxds_to_check 1 )
-    while ( ${number_pxds_to_check} GREATER 0 )
-      foreach ( pxd ${pxds_to_check} )
-        list( APPEND pxds_checked "${pxd}" )
-        list( REMOVE_ITEM pxds_to_check "${pxd}" )
-
-        # check for C header dependencies
-        file( STRINGS "${pxd}" extern_from_statements
-            REGEX "cdef[ ]+extern[ ]+from.*$" )
-        foreach ( statement ${extern_from_statements} )
-          # Had trouble getting the quote in the regex
-          string( REGEX REPLACE "cdef[ ]+extern[ ]+from[ ]+[\"]([^\"]+)[\"].*" "\\1" header "${statement}" )
-          unset( header_location CACHE )
-          find_file( header_location ${header} PATHS ${cmake_include_directories} )
-          if ( header_location )
-            list( FIND c_header_dependencies "${header_location}" header_idx )
-            if ( ${header_idx} LESS 0 )
-              list( APPEND c_header_dependencies "${header_location}" )
-            endif ()
-          endif ()
-        endforeach ()
-
-        # check for pxd dependencies
-
-        # Look for cimport statements.
-        set( module_dependencies "" )
-        file( STRINGS "${pxd}" cimport_statements REGEX cimport )
-        foreach ( statement ${cimport_statements} )
-          if ( ${statement} MATCHES from )
-            string( REGEX REPLACE "from[ ]+([^ ]+).*" "\\1" module "${statement}" )
-          else ()
-            string( REGEX REPLACE "cimport[ ]+([^ ]+).*" "\\1" module "${statement}" )
-          endif ()
-          list( APPEND module_dependencies ${module} )
-        endforeach ()
-        list( REMOVE_DUPLICATES module_dependencies )
-        # Add the module to the files to check, if appropriate.
-        foreach ( module ${module_dependencies} )
-          unset( pxd_location CACHE )
-          find_file( pxd_location ${module}.pxd
-              PATHS "${pyx_path}" ${cmake_include_directories} NO_DEFAULT_PATH )
-          if ( pxd_location )
-            list( FIND pxds_checked ${pxd_location} pxd_idx )
-            if ( ${pxd_idx} LESS 0 )
-              list( FIND pxds_to_check ${pxd_location} pxd_idx )
-              if ( ${pxd_idx} LESS 0 )
-                list( APPEND pxds_to_check ${pxd_location} )
-                list( APPEND pxd_dependencies ${pxd_location} )
-              endif () # if it is not already going to be checked
-            endif () # if it has not already been checked
-          endif () # if pxd file can be found
-        endforeach () # for each module dependency discovered
-      endforeach () # for each pxd file to check
-      list( LENGTH pxds_to_check number_pxds_to_check )
-    endwhile ()
-  endforeach () # pyx_file
-
-  # Set additional flags.
-  if ( CYTHON_ANNOTATE )
-    set( annotate_arg "--annotate" )
+# compile_pyx( <name> <generated_file_var> <pyx_file> [<extra cython flags>...] )
+# Adds the command that generates <name>.c (or <name>.cxx with CYTHON_IS_CXX)
+# in the current binary directory from <pyx_file>, and returns its path.
+function( compile_pyx _name generated_file pyx_file )
+  get_source_file_property( is_cxx "${pyx_file}" CYTHON_IS_CXX )
+  if ( is_cxx )
+    set( cxx_arg "--cplus" )
+    set( extension "cxx" )
+  else ()
+    set( cxx_arg "" )
+    set( extension "c" )
   endif ()
 
-  if ( CYTHON_NO_DOCSTRINGS )
-    set( no_docstrings_arg "--no-docstrings" )
-  endif ()
-
-  if ( "${CMAKE_BUILD_TYPE}" STREQUAL "Debug" OR
-      "${CMAKE_BUILD_TYPE}" STREQUAL "RelWithDebInfo" )
-    set( cython_debug_arg "--gdb" )
-  endif ()
-
-  # Set version to 3 for Python 3
-  set( version_arg "-3" )
-
-  # Include directory arguments.
-  list( REMOVE_DUPLICATES cython_include_directories )
-  set( include_directory_arg "" )
-  foreach ( _include_dir ${cython_include_directories} )
-    set( include_directory_arg ${include_directory_arg} "-I" "${_include_dir}" )
+  get_filename_component( pyx_location "${pyx_file}" ABSOLUTE )
+  get_filename_component( pyx_path "${pyx_location}" DIRECTORY )
+  get_directory_property( include_dirs INCLUDE_DIRECTORIES )
+  set( include_args "-I" "${pyx_path}" )
+  foreach ( dir IN LISTS include_dirs )
+    list( APPEND include_args "-I" "${dir}" )
   endforeach ()
 
-  # Determining generated file name.
-  set( _generated_file "${CMAKE_CURRENT_BINARY_DIR}/${_name}.${extension}" )
-  set_source_files_properties( ${_generated_file} PROPERTIES GENERATED TRUE )
-  set( ${generated_file} ${_generated_file} PARENT_SCOPE )
+  set( option_args "" )
+  if ( CYTHON_ANNOTATE )
+    list( APPEND option_args "--annotate" )
+  endif ()
+  if ( CYTHON_NO_DOCSTRINGS )
+    list( APPEND option_args "--no-docstrings" )
+  endif ()
+  if ( CMAKE_BUILD_TYPE MATCHES "^(Debug|RelWithDebInfo)$" )
+    list( APPEND option_args "--gdb" )
+  endif ()
+  # CYTHON_FLAGS is a command-line string such as "-X boundscheck=False";
+  # VERBATIM would pass it as one argument.
+  separate_arguments( cython_flags NATIVE_COMMAND "${CYTHON_FLAGS}" )
 
-  list( REMOVE_DUPLICATES pxd_dependencies )
-  list( REMOVE_DUPLICATES c_header_dependencies )
-
-  # Add the command to run the compiler.
-  add_custom_command( OUTPUT ${_generated_file}
-      COMMAND ${CYTHON_EXECUTABLE}
-      ARGS ${cxx_arg} ${include_directory_arg} ${version_arg}
-      ${annotate_arg} ${no_docstrings_arg} ${cython_debug_arg} ${CYTHON_FLAGS}
-      --output-file ${_generated_file} ${pyx_locations}
-      DEPENDS ${pyx_locations} ${pxd_dependencies}
-      IMPLICIT_DEPENDS ${pyx_lang} ${c_header_dependencies}
-      COMMENT ${comment}
+  set( output "${CMAKE_CURRENT_BINARY_DIR}/${_name}.${extension}" )
+  # --depfile writes <output>.dep, in Makefile syntax, with the *.pxd files
+  # and headers the source depends on.
+  add_custom_command( OUTPUT "${output}"
+      COMMAND ${Cython_COMMAND} ${cxx_arg} -3 --depfile ${include_args}
+              ${option_args} ${cython_flags} ${ARGN}
+              --output-file "${output}" "${pyx_location}"
+      DEPENDS "${pyx_location}"
+      DEPFILE "${output}.dep"
+      COMMENT "Compiling Cython source ${pyx_file} for ${_name}"
+      VERBATIM
       )
+  set( ${generated_file} "${output}" PARENT_SCOPE )
+endfunction()
 
-  # Remove their visibility to the user.
-  set( corresponding_pxd_file "" CACHE INTERNAL "" )
-  set( header_location "" CACHE INTERNAL "" )
-  set( pxd_location "" CACHE INTERNAL "" )
+# Splits sources into Cython (*.pyx, *.py) and others.
+function( _cython_split_sources pyx_var other_var )
+  set( pyx_sources "" )
+  set( other_sources "" )
+  foreach ( file IN LISTS ARGN )
+    if ( file MATCHES "\\.pyx?$" )
+      list( APPEND pyx_sources "${file}" )
+    else ()
+      list( APPEND other_sources "${file}" )
+    endif ()
+  endforeach ()
+  set( ${pyx_var} "${pyx_sources}" PARENT_SCOPE )
+  set( ${other_var} "${other_sources}" PARENT_SCOPE )
 endfunction()
 
 # cython_add_module( <name> src1 src2 ... srcN )
 # Build the Cython Python module.
 function( cython_add_module _name )
-  set( pyx_module_sources "" )
-  set( other_module_sources "" )
-  foreach ( _file ${ARGN} )
-    if ( ${_file} MATCHES ".*\\.py[x]?$" )
-      list( APPEND pyx_module_sources ${_file} )
-    else ()
-      list( APPEND other_module_sources ${_file} )
-    endif ()
-  endforeach ()
-  compile_pyx( ${_name} generated_file ${pyx_module_sources} )
-  include_directories( ${Python_INCLUDE_DIRS} )
-  python_add_module( ${_name} ${generated_file} ${other_module_sources} )
-  if ( APPLE )
-    set_target_properties( ${_name} PROPERTIES LINK_FLAGS "-undefined dynamic_lookup" )
-  else ()
-    target_link_libraries( ${_name} ${Python_LIBRARIES} )
+  _cython_split_sources( pyx_sources other_sources ${ARGN} )
+  list( LENGTH pyx_sources pyx_count )
+  if ( NOT pyx_count EQUAL 1 )
+    message( FATAL_ERROR "cython_add_module( ${_name} ): give exactly one *.pyx or *.py source (got ${pyx_count})." )
   endif ()
+  compile_pyx( ${_name} generated_file ${pyx_sources} )
+  # MODULE + WITH_SOABI: the extension file name the interpreter imports
+  # (e.g. name.cpython-314-x86_64-linux-gnu.so), linked against the Python
+  # module target, not libpython.
+  Python_add_library( ${_name} MODULE WITH_SOABI ${generated_file} ${other_sources} )
 endfunction()
 
-include( CMakeParseArguments )
 # cython_add_standalone_executable( _name [MAIN_MODULE src3.py] src1 src2 ... srcN )
-# Creates a standalone executable the given sources.
+# Creates a standalone executable from the given sources.
 function( cython_add_standalone_executable _name )
-  set( pyx_module_sources "" )
-  set( other_module_sources "" )
-  set( main_module "" )
-  cmake_parse_arguments( cython_arguments "" "MAIN_MODULE" "" ${ARGN} )
-  include_directories( ${Python_INCLUDE_DIRS} )
-  foreach ( _file ${cython_arguments_UNPARSED_ARGUMENTS} )
-    if ( ${_file} MATCHES ".*\\.py[x]?$" )
-      get_filename_component( _file_we ${_file} NAME_WE )
-      if ( "${_file_we}" STREQUAL "${_name}" )
-        set( main_module "${_file}" )
-      elseif ( NOT "${_file}" STREQUAL "${cython_arguments_MAIN_MODULE}" )
-        set( PYTHON_MODULE_${_file_we}_static_BUILD_SHARED OFF )
-        compile_pyx( "${_file_we}_static" generated_file "${_file}" )
-        list( APPEND pyx_module_sources "${generated_file}" )
-      endif ()
-    else ()
-      list( APPEND other_module_sources ${_file} )
-    endif ()
-  endforeach ()
+  # An embedded interpreter links libpython.
+  find_package( Python 3.10 REQUIRED COMPONENTS Development.Embed )
+  cmake_parse_arguments( PARSE_ARGV 1 cython_arguments "" "MAIN_MODULE" "" )
+  _cython_split_sources( pyx_sources other_sources ${cython_arguments_UNPARSED_ARGUMENTS} )
 
-  if ( cython_arguments_MAIN_MODULE )
-    set( main_module ${cython_arguments_MAIN_MODULE} )
+  set( main_module "${cython_arguments_MAIN_MODULE}" )
+  if ( NOT main_module )
+    foreach ( file IN LISTS pyx_sources )
+      get_filename_component( file_we "${file}" NAME_WE )
+      if ( file_we STREQUAL _name )
+        set( main_module "${file}" )
+      endif ()
+    endforeach ()
   endif ()
   if ( NOT main_module )
-    printError( "main module not found." )
+    message( FATAL_ERROR "cython_add_standalone_executable( ${_name} ): main module not found." )
   endif ()
+  list( REMOVE_ITEM pyx_sources "${main_module}" )
+
+  set( generated_sources "" )
+  foreach ( file IN LISTS pyx_sources )
+    get_filename_component( file_we "${file}" NAME_WE )
+    compile_pyx( "${file_we}_static" generated_file "${file}" )
+    list( APPEND generated_sources "${generated_file}" )
+  endforeach ()
   get_filename_component( main_module_we "${main_module}" NAME_WE )
-  set( CYTHON_FLAGS ${CYTHON_FLAGS} --embed )
-  compile_pyx( "${main_module_we}_static" generated_file ${main_module} )
-  add_executable( ${_name} ${generated_file} ${pyx_module_sources} ${other_module_sources} )
-  target_link_libraries( ${_name} ${Python_LIBRARIES} ${pyx_module_libs} )
+  compile_pyx( "${main_module_we}_static" generated_file "${main_module}" --embed )
+
+  add_executable( ${_name} ${generated_file} ${generated_sources} ${other_sources} )
+  target_link_libraries( ${_name} PRIVATE Python::Python )
 endfunction()

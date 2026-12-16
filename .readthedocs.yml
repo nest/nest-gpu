@@ -1,9 +1,28 @@
 version: 2
 
 build:
-  os: ubuntu-22.04
+  # 26.04: the doxygen the CI job checks the SAPI documentation with (1.15).
+  os: ubuntu-26.04
   tools:
     python: "3.12"
+  apt_packages:
+    - doxygen
+    - graphviz
+  jobs:
+    # The SAPI doxygen HTML, configured on its own (no CUDA needed), before
+    # Sphinx; doc/htmldoc/conf.py copies build-doc/sapi/html into the output.
+    # CMake comes from pip, into the documentation's virtualenv. A failure here
+    # must not stop the whole site from updating: the steps run as one command
+    # that removes any partial output, reports the failure and succeeds; the
+    # developer documentation section of contribute.rst then shows build
+    # instructions instead of the link.
+    pre_build:
+      - >-
+        ( $READTHEDOCS_VIRTUALENV_PATH/bin/python -m pip install cmake==3.31.10
+        && $READTHEDOCS_VIRTUALENV_PATH/bin/cmake -S doc/doxygen -B build-doc
+        && $READTHEDOCS_VIRTUALENV_PATH/bin/cmake --build build-doc --target sapi_doc )
+        || { rm -rf build-doc/sapi/html;
+        echo "SAPI doxygen reference not built; the Sphinx page shows build instructions instead."; }
 
 sphinx:
   builder: html

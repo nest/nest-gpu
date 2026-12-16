@@ -878,6 +878,16 @@ public:
                                       inode_t **target_arr,
                                       inode_t *n_target_arr, int indegree,
                                       int i_host_group, SynSpec &syn_spec);
+
+  // Assignment operation for full connection data passed as arrays
+  // currently meant to be used only for spatial connectivity generation
+  int manual_assign_connections(const inode_t first_source,
+                                const inode_t *sources, const inode_t *targets,
+                                const float *weights, const float *delays,
+                                const uint64_t count,
+                                const bool remote_connect_flag,
+                                const bool remote_source_flag,
+                                SynSpec &syn_spec);
 };
 
 #endif

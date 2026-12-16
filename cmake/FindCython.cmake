@@ -1,8 +1,14 @@
 # Find the Cython compiler.
 #
+# Cython is run as a module of the Python interpreter that FindPython found
+# ("python -m cython"), so it always matches that interpreter, also when a
+# different cython script comes first on PATH.
+#
 # This code sets the following variables:
 #
-#  CYTHON_EXECUTABLE
+#  Cython_FOUND    (and CYTHON_FOUND)
+#  Cython_VERSION
+#  Cython_COMMAND  the command line that runs Cython, as a list
 #
 # See also UseCython.cmake
 
@@ -24,49 +30,30 @@
 
 # Modifications copyright (C) 2004 The NEST Initiative
 
-# Using the Cython executable that lives next to the Python executable
-# if it is a local installation.
-if ( Python_FOUND )
-  get_filename_component( _python_path ${Python_EXECUTABLE} PATH )
-  find_program( CYTHON_EXECUTABLE
-      NAMES cython cython.bat cython3
-      HINTS ${_python_path}
-      )
-else ()
-  find_program( CYTHON_EXECUTABLE
-      NAMES cython cython.bat cython3
-      )
+if ( NOT Python_Interpreter_FOUND )
+  find_package( Python 3.10 QUIET COMPONENTS Interpreter )
 endif ()
 
-if ( NOT CYTHON_EXECUTABLE STREQUAL "CYTHON_EXECUTABLE-NOTFOUND" )
+if ( Python_Interpreter_FOUND )
   execute_process(
-      COMMAND ${CYTHON_EXECUTABLE} --version
-      RESULT_VARIABLE RESULT
-      OUTPUT_VARIABLE CYTHON_VAR_OUTPUT
-      ERROR_VARIABLE CYTHON_ERR_OUTPUT
+      COMMAND "${Python_EXECUTABLE}" -m cython --version
+      RESULT_VARIABLE _cython_result
+      OUTPUT_VARIABLE _cython_output
+      ERROR_VARIABLE _cython_output
       OUTPUT_STRIP_TRAILING_WHITESPACE
+      ERROR_STRIP_TRAILING_WHITESPACE
   )
-  if ( RESULT EQUAL 0 )
-    if ( "${CYTHON_VAR_OUTPUT}" STREQUAL "" )
-      # In cython v0.29.3 the version string is written to stderr and not to stdout, as one would expect.
-      set( CYTHON_VAR_OUTPUT "${CYTHON_ERR_OUTPUT}" )
-    endif()
+  if ( _cython_result EQUAL 0 )
     string( REGEX REPLACE ".* ([0-9]+\\.[0-9]+(\\.[0-9]+)?).*" "\\1"
-                          CYTHON_VERSION "${CYTHON_VAR_OUTPUT}" )
-  else ()
-    printError( "Cython error: ${CYTHON_ERR_OUTPUT}\nat ${CYTHON_EXECUTABLE}")
+                          Cython_VERSION "${_cython_output}" )
+    set( Cython_COMMAND "${Python_EXECUTABLE}" -m cython )
   endif ()
-
 endif ()
 
 include( FindPackageHandleStandardArgs )
 find_package_handle_standard_args( Cython
-  FOUND_VAR
-    CYTHON_FOUND
   REQUIRED_VARS
-    CYTHON_EXECUTABLE
+    Cython_COMMAND
   VERSION_VAR
-    CYTHON_VERSION
+    Cython_VERSION
     )
-
-mark_as_advanced( CYTHON_EXECUTABLE )
