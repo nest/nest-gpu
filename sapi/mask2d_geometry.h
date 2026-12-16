@@ -36,7 +36,7 @@
  * of each shape, and the queries that read them are generic (`Mask` in
  * `mask.h`, the node tests in `mask_query_geometry.h`). The circle and the
  * annulus have generic initializers there, since they are the same shape as
- * the 3D ball and shell. A 2D mask stores at most 4 helper vectors and 2
+ * the 3D ball and shell. A 2D mask stores at most 4 helper vectors and 3
  * helper scalars inline (`MAX_MASK_HELPER_VECTORS`, `MAX_MASK_HELPER_SCALARS`
  * in `sapi_config.h`): the parallelogram needs all 4 vectors (`e0 + e1`,
  * `2 e0`, `2 e1`, `e1 - e0`), the turned ellipse 2 and the triangle 2; the
@@ -104,10 +104,10 @@ void initialize_elliptical_mask_helpers(
  *   and opposites are the corners) stored as `{e0 + e1, 2 e0, 2 e1, e1 - e0}`,
  *   so entries 1 and 2 are the edges of the cell;
  * - `helper_scalars_`: the determinant of the two edges and the closing
- *   tolerance of the cell test (`cell_determinant`, `cell_tolerance` with
+ *   tolerances of its numerators (`cell_determinant`, `cell_tolerances` with
  *   `anchor_` as the corner; the cell's own corner
  *   `anchor_ - helper_vectors_[0]` is at a distance from the origin within
- *   `|anchor_|` plus an edge length; a blueprint's tolerance is rescaled by
+ *   `|anchor_|` plus an edge length; a blueprint's tolerances are rescaled by
  *   `scale_mask_to_positions`);
  * - `bounding_disk_`: centered on the anchor, through the farthest corner,
  *   with the squared radius scaled by `1 + 2 * EXACT_FILTER_REL_TOL`. The
@@ -138,8 +138,8 @@ void initialize_parallelogram_mask_helpers(
  * Sets:
  * - `helper_vectors_`: `{a0, a1}`;
  * - `helper_scalars_`: the determinant of the two edges and the closing
- *   tolerance of the cell test (`cell_determinant`, `cell_tolerance`;
- *   a blueprint's tolerance is rescaled by `scale_mask_to_positions`);
+ *   tolerances of its numerators (`cell_determinant`, `cell_tolerances`;
+ *   a blueprint's tolerances are rescaled by `scale_mask_to_positions`);
  * - `bounding_disk_`: the smallest enclosing disk of the triangle, which is
  *   not centered on the anchor, with the squared radius scaled by
  *   `1 + 2 * EXACT_FILTER_REL_TOL`.

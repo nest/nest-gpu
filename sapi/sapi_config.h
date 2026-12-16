@@ -49,6 +49,8 @@
  * - `EDGE_PRODUCT_REL_TOL` times a geometric scale the caller computes (edge
  *   length times edge length plus distance from the origin): the rounding of
  *   one product of edge vectors, applied as an absolute tolerance;
+ * - `CELL_TOLERANCE_REL_TOL` (the same in 2D, four times it in 3D) times the
+ *   scale of one numerator of the cell test (`cell_tolerances`);
  * - `SP_RELATIVE_TOLERANCE` times the operands `|a| + |b|` of `almost_equal`:
  *   closes comparisons between values computed along different paths, with the
  *   absolute floor `SP_EPSILON` near zero;
@@ -300,6 +302,23 @@ constexpr static const space_t EDGE_PRODUCT_REL_TOL =
     16 * std::numeric_limits<space_t>::epsilon();
 
 /**
+ * @brief Relative tolerance of the numerators of the cell test in `D`
+ * dimensions: 16 machine epsilons in 2D, 64 in 3D.
+ *
+ * A numerator of the cell test (`coordinate_geometry.h`) is a product of the
+ * displacement and `D - 1` edges; `cell_tolerances` multiplies this factor by
+ * `(L + |corner|)` and those edges' lengths. The 2D numerator, a cross
+ * product of rounded differences, rounds within 16 epsilons of that scale;
+ * the 3D triple product has more terms and roundings and gets 64.
+ *
+ * @tparam D number of dimensions, 2 or 3
+ * @ingroup configuration
+ */
+template <dim_t D>
+inline constexpr space_t CELL_TOLERANCE_REL_TOL =
+    D == 2 ? EDGE_PRODUCT_REL_TOL : 4 * EDGE_PRODUCT_REL_TOL;
+
+/**
  * @brief Iteration cap of the GJK intersection query.
  *
  * Default of `max_iterations` in `convex_intersection.h`. Polygons finish in a
@@ -343,14 +362,14 @@ inline constexpr std::size_t MAX_TILE_HELPER_VECTORS = D == 2 ? 6 : 7;
  * @brief Capacity of the inline helper-scalar storage of a tile in `D`
  * dimensions.
  *
- * Every tile shape of either dimension has 2 helper scalars: the cell
- * determinant and its tolerance.
+ * Every tile shape has `D + 1` helper scalars: the cell determinant and the
+ * tolerances of its `D` numerators.
  *
  * @tparam D number of dimensions, 2 or 3
  * @see TileHelperScalars
  * @ingroup configuration
  */
-template <dim_t D> inline constexpr std::size_t MAX_TILE_HELPER_SCALARS = 2;
+template <dim_t D> inline constexpr std::size_t MAX_TILE_HELPER_SCALARS = D + 1;
 
 /**
  * @brief Capacity of the inline helper-vector storage of a mask in `D`
@@ -371,15 +390,15 @@ template <dim_t D> inline constexpr std::size_t MAX_MASK_HELPER_VECTORS = 4;
  * @brief Capacity of the inline helper-scalar storage of a mask in `D`
  * dimensions.
  *
- * At most 2 helper scalars. The parallelogram and the parallelepiped hold the
- * cell determinant and its tolerance; the annulus and the spherical shell hold
- * the squared inner radius and the inner radius.
+ * At most `D + 1` helper scalars. The parallelotope and simplex masks hold
+ * the cell determinant and the tolerances of its `D` numerators; the annulus
+ * and the spherical shell hold the squared inner radius and the inner radius.
  *
  * @tparam D number of dimensions, 2 or 3
  * @see MaskHelperScalars
  * @ingroup configuration
  */
-template <dim_t D> inline constexpr std::size_t MAX_MASK_HELPER_SCALARS = 2;
+template <dim_t D> inline constexpr std::size_t MAX_MASK_HELPER_SCALARS = D + 1;
 
 /**
  * @brief Grid periods a tile is shifted by along each dimension to form its

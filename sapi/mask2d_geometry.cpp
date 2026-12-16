@@ -43,9 +43,9 @@
 
 namespace sapi {
 // The inline mask storage holds the largest 2D shape: the parallelogram, with
-// 4 helper vectors and 2 helper scalars
+// 4 helper vectors and 3 helper scalars (the triangle stores 3 as well)
 static_assert(4 <= MAX_MASK_HELPER_VECTORS<2> &&
-              2 <= MAX_MASK_HELPER_SCALARS<2>);
+              3 <= MAX_MASK_HELPER_SCALARS<2>);
 
 void initialize_elliptical_mask_helpers(
     Mask<Coord2D> &mask, const std::vector<space_t> &mask_params) {
@@ -98,9 +98,11 @@ void initialize_parallelogram_mask_helpers(
   // The cell spanned from the corner anchor_ - helper_vectors_[0]; its
   // distance from the origin is within |anchor_| plus an edge length
   const CellEdges<Coord2D> edges(mask.helper_vectors_.data() + 1, 2);
-  mask.helper_scalars_ = {
-      cell_determinant<Coord2D>(edges),
-      cell_tolerance<Coord2D>(edges, vector_norm2(mask.anchor_))};
+  mask.helper_scalars_.resize(3);
+  mask.helper_scalars_[0] = cell_determinant<Coord2D>(edges);
+  cell_tolerances<Coord2D>(
+      edges, vector_norm2(mask.anchor_),
+      stored_cell_tolerances<Coord2D>(mask.helper_scalars_));
 
   if (flat_cell(mask.helper_scalars_[0], edges))
     throw std::invalid_argument("Invalid parallelogram mask vectors");
@@ -182,9 +184,11 @@ void initialize_triangular_mask_helpers(
   mask.helper_vectors_ = {axial_vector0, axial_vector1};
 
   const CellEdges<Coord2D> edges(mask.helper_vectors_.data(), 2);
-  mask.helper_scalars_ = {
-      cell_determinant<Coord2D>(edges),
-      cell_tolerance<Coord2D>(edges, vector_norm2(mask.anchor_))};
+  mask.helper_scalars_.resize(3);
+  mask.helper_scalars_[0] = cell_determinant<Coord2D>(edges);
+  cell_tolerances<Coord2D>(
+      edges, vector_norm2(mask.anchor_),
+      stored_cell_tolerances<Coord2D>(mask.helper_scalars_));
 
   if (flat_cell(mask.helper_scalars_[0], edges))
     throw std::invalid_argument("Invalid triangular mask vectors");

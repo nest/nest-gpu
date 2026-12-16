@@ -219,7 +219,7 @@ template <Coordinate CoordT> struct Mask {
    * candidate's, so its rounding grows with their distance from the origin,
    * not only with the offset. 0 for source and target masks (their node test
    * rounds in the mask's own absolute frame) and for a blueprint not yet
-   * scaled. It enters the cell tolerance of parallelotope and simplex
+   * scaled. It enters the cell tolerances of parallelotope and simplex
    * blueprints and the margin of every filter (`exact_filter_margin`).
    */
   space_t position_scale_ = 0;

@@ -76,9 +76,9 @@ namespace sapi {
  * is computed from the vertices on every call that needs it (sampling and
  * `project_point_to_surface`). The vertices and helper data live in
  * fixed-capacity inline storage, so a tile needs no heap allocation for them.
- * The measured sizes are 320 B for `Tile<Coord2D>` and 592 B for
+ * The measured sizes are 328 B for `Tile<Coord2D>` and 608 B for
  * `Tile<Coord3D>` (`sizeof`), where the 3D capacities (12 vertices,
- * 7 helper vectors, 2 helper scalars) are set by the hexagonal prism.
+ * 7 helper vectors, 4 helper scalars) are set by the hexagonal prism.
  *
  * Tiles are not synchronized. A tile shared between threads, such as the
  * tile of a `TilePosition`, is split under that position's `tile_lock_`.

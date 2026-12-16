@@ -57,9 +57,9 @@ namespace sapi {
 using MinkowskiVertices2D = InplaceVector<Coord2D, 2 * MAX_TILE_VERTICES<2>>;
 
 // The inline tile storage holds the largest 2D shape: the hexagon, with 6
-// vertices, 6 helper vectors (3 cells of 2 edges) and 2 helper scalars
+// vertices, 6 helper vectors (3 cells of 2 edges) and 3 helper scalars
 static_assert(6 <= MAX_TILE_VERTICES<2> && 6 <= MAX_TILE_HELPER_VECTORS<2> &&
-              2 <= MAX_TILE_HELPER_SCALARS<2>);
+              3 <= MAX_TILE_HELPER_SCALARS<2>);
 
 space_t
 validate_tile_parameters_2D(const TILE_SHAPE shape,
@@ -171,8 +171,10 @@ void initialize_helpers_2D(TileHelperVectors<Coord2D> &helper_vectors,
   helper_vectors[1] = vertices[2] - vertices[1];
 
   const CellEdges<Coord2D> edges(helper_vectors.data(), 2);
-  helper_scalars = {cell_determinant<Coord2D>(edges),
-                    cell_tolerance<Coord2D>(edges, vector_norm2(vertices[1]))};
+  helper_scalars.resize(3);
+  helper_scalars[0] = cell_determinant<Coord2D>(edges);
+  cell_tolerances<Coord2D>(edges, vector_norm2(vertices[1]),
+                           stored_cell_tolerances<Coord2D>(helper_scalars));
 
   assert(helper_scalars[0] != 0);
 }
@@ -196,8 +198,10 @@ void initialize_hexagon_helpers(TileHelperVectors<Coord2D> &helper_vectors,
   const Coord2D &corner =
       vertices[max_norm2(std::span<const Coord2D, 3>(vertices.data(), 3))];
   const CellEdges<Coord2D> edges(helper_vectors.data(), 2);
-  helper_scalars = {cell_determinant<Coord2D>(edges),
-                    cell_tolerance<Coord2D>(edges, vector_norm2(corner))};
+  helper_scalars.resize(3);
+  helper_scalars[0] = cell_determinant<Coord2D>(edges);
+  cell_tolerances<Coord2D>(edges, vector_norm2(corner),
+                           stored_cell_tolerances<Coord2D>(helper_scalars));
 
   assert(helper_scalars[0] != 0);
 }
@@ -353,10 +357,10 @@ bool coord_in_rectangle(const Coord2D &coord,
   // The cell spanned by the edges from vertex 1
   assert(2 <= helper_vectors.size());
   assert(1 < vertices.size());
-  assert(2 <= helper_scalars.size());
+  assert(2 < helper_scalars.size());
   return algebraic_projection_comparison<false>(
       coord - vertices[1], helper_vectors[0], helper_vectors[1],
-      helper_scalars[0], helper_scalars[1]);
+      helper_scalars[0], stored_cell_tolerances<Coord2D>(helper_scalars));
 }
 
 bool coord_in_triangle(const Coord2D &coord,
@@ -370,10 +374,10 @@ bool coord_in_triangle(const Coord2D &coord,
   // The simplex spanned by the edges from vertex 1
   assert(2 <= helper_vectors.size());
   assert(1 < vertices.size());
-  assert(2 <= helper_scalars.size());
+  assert(2 < helper_scalars.size());
   return algebraic_projection_comparison<true>(
       coord - vertices[1], helper_vectors[0], helper_vectors[1],
-      helper_scalars[0], helper_scalars[1]);
+      helper_scalars[0], stored_cell_tolerances<Coord2D>(helper_scalars));
 }
 
 bool coord_in_hexagon(const Coord2D &coord,
@@ -387,14 +391,15 @@ bool coord_in_hexagon(const Coord2D &coord,
   // Parallelogram based comparison using rotating rectangles
   assert(6 <= helper_vectors.size());
   assert(3 <= vertices.size());
-  assert(2 <= helper_scalars.size());
+  assert(2 < helper_scalars.size());
   bool res = false;
   vertidx_t rel_vix;
   for (vertidx_t vix = 0; vix < 3; ++vix) {
     rel_vix = 2 * vix;
     res = algebraic_projection_comparison<false>(
         coord - vertices[vix], helper_vectors[rel_vix],
-        helper_vectors[rel_vix + 1u], helper_scalars[0], helper_scalars[1]);
+        helper_vectors[rel_vix + 1u], helper_scalars[0],
+        stored_cell_tolerances<Coord2D>(helper_scalars));
     if (res)
       break;
   }

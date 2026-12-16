@@ -174,15 +174,15 @@ inline void initialize_mask_helpers(Mask<CoordT> &mask,
  *
  * The node test of a blueprint tests the difference of two node positions
  * minus the anchor, so its rounding grows with the positions' distance from
- * the origin: a cell tolerance sized from the anchor alone drops nodes on the
+ * the origin: cell tolerances sized from the anchor alone drop nodes on the
  * boundary of a small blueprint applied far from the origin. The scale is
  * stored in `position_scale_`, which every filter margin includes
  * (`exact_filter_margin`); parallelotope and simplex blueprints also widen
- * their cell tolerance to the corner norm `position_scale + |anchor|` and set
+ * their cell tolerances to the corner norm `position_scale + |anchor|` and set
  * their `node_band_` from it (`cell_acceptance_band`). The curved shapes keep
  * their tolerances: the scale only widens their margins. Mask setup
  * (`initialize_mask_helpers`) runs it with a scale of 0, which leaves the
- * tolerance as computed and sets the band of every mask. Call it once more on
+ * tolerances as computed and sets the band of every mask. Call it once more on
  * the blueprint, before the per-pair tests; the scale holds
  * for the edge-wrap copies (`shift_blueprints`), whose anchor moves by the
  * image displacement that the scale includes.
@@ -225,11 +225,15 @@ inline void scale_mask_to_positions(Mask<CoordT> &mask,
       position_scale * (position_scale + 2 * std::sqrt(anchor_norm2));
   const CellEdges<CoordT> edges(mask.helper_vectors_.data() + first_edge,
                                 CoordT::D);
-  mask.helper_scalars_[1] = cell_tolerance<CoordT>(edges, corner_norm2);
+  assert(CoordT::D < mask.helper_scalars_.size());
+  cell_tolerances<CoordT>(edges, corner_norm2,
+                          stored_cell_tolerances<CoordT>(mask.helper_scalars_));
   mask.node_band_ =
       simplex
-          ? cell_acceptance_band<true, CoordT>(edges, mask.helper_scalars_[1])
-          : cell_acceptance_band<false, CoordT>(edges, mask.helper_scalars_[1]);
+          ? cell_acceptance_band<true, CoordT>(
+                edges, stored_cell_tolerances<CoordT>(mask.helper_scalars_))
+          : cell_acceptance_band<false, CoordT>(
+                edges, stored_cell_tolerances<CoordT>(mask.helper_scalars_));
 }
 
 /**

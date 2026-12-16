@@ -210,7 +210,8 @@ struct ThinFace {
 
 // Farthest d in [0, 1e-2] with accepted(d), by a geometric scan and bisection
 // (acceptance is monotone along the normal beyond the face)
-template <typename Accepted> space_t farthest_accepted(Accepted accepted) {
+template <typename Accepted>
+space_t farthest_accepted(const Accepted &accepted) {
   space_t last = 0;
   for (space_t d = 1e-16; d <= 1e-2; d *= 1.25)
     if (accepted(d))

@@ -53,13 +53,13 @@
  *   `helper_vectors_[0]` is the sum of its half-edges, the offset of the corner
  *   `anchor_ - helper_vectors_[0]` from which the full edges
  *   `helper_vectors_[1]` to `[D]` span the cell; `helper_scalars_` holds the
- *   determinant and the closing tolerance of that cell
- *   (`cell_determinant`, `cell_tolerance`; a blueprint's tolerance is rescaled
- *   to the positions it is applied to by `scale_mask_to_positions`).
+ *   determinant and the closing tolerances of that cell
+ *   (`cell_determinant`, `cell_tolerances`; a blueprint's tolerances are
+ *   rescaled to the positions it is applied to by `scale_mask_to_positions`).
  * - A simplex (triangle, tetrahedron) is defined from its anchor vertex by the
  *   edge vectors `helper_vectors_[0]` to `[D - 1]`, with the determinant and
- *   tolerance of that cell in `helper_scalars_`. Its bounding disk is the
- *   smallest enclosing ball, centered on the simplex, not on the anchor.
+ *   numerator tolerances of that cell in `helper_scalars_`. Its bounding disk
+ *   is the smallest enclosing ball, centered on the simplex, not on the anchor.
  *
  * Squared sizes within `SP_EPSILON` of zero are degenerate for every shape, and
  * the node tests compare relative to the squared size.
@@ -450,8 +450,8 @@ inline OptDisp<CoordT> coord_in_ellipsoid_mask(const CoordT &coord,
  * After the bounding-disk prefilter, the exact test is the cell test
  * (`algebraic_projection_comparison`) of the cell spanned from the corner
  * `anchor_ - helper_vectors_[0]` (the sum of the half-edges) by the full edges
- * `helper_vectors_[1]` to `[D]`, with the determinant and tolerance in
- * `helper_scalars_`.
+ * `helper_vectors_[1]` to `[D]`, with the determinant and numerator tolerances
+ * in `helper_scalars_`.
  *
  * @tparam placed `true` for the mask placed at `a`, `false` for the mask left
  *         in place (`a` unused)
@@ -462,7 +462,7 @@ inline OptDisp<CoordT> coord_in_ellipsoid_mask(const CoordT &coord,
  * @return whether the node is in the mask, and its displacement from the
  *         anchor
  * @pre `mask.helper_vectors_` holds more than `D` vectors and
- *      `mask.helper_scalars_` more than 1 (asserted after the prefilter).
+ *      `mask.helper_scalars_` more than `D` (asserted after the prefilter).
  *
  * @ingroup masks
  */
@@ -473,18 +473,19 @@ inline OptDisp<CoordT> coord_in_parallelotope_mask(const CoordT &a,
   auto od = anchor_displacement_in_disk<placed>(a, b, mask);
   if (od.first) {
     assert(CoordT::D < mask.helper_vectors_.size());
-    assert(1 < mask.helper_scalars_.size());
+    assert(CoordT::D < mask.helper_scalars_.size());
     if constexpr (CoordT::D == 2)
       od.first = algebraic_projection_comparison<false>(
           od.second.displacement_ + mask.helper_vectors_[0],
           mask.helper_vectors_[1], mask.helper_vectors_[2],
-          mask.helper_scalars_[0], mask.helper_scalars_[1]);
+          mask.helper_scalars_[0],
+          stored_cell_tolerances<CoordT>(mask.helper_scalars_));
     else
       od.first = algebraic_projection_comparison<false>(
           od.second.displacement_ + mask.helper_vectors_[0],
           mask.helper_vectors_[1], mask.helper_vectors_[2],
           mask.helper_vectors_[3], mask.helper_scalars_[0],
-          mask.helper_scalars_[1]);
+          stored_cell_tolerances<CoordT>(mask.helper_scalars_));
   }
   return od;
 }
@@ -513,8 +514,9 @@ inline OptDisp<CoordT> coord_in_parallelotope_mask(const CoordT &coord,
  * The simplex is defined relative to the anchor vertex by the edges
  * `helper_vectors_[0]` to `[D - 1]`, while the bounding disk is centered on the
  * simplex: the prefilter uses the disk, the exact cell test
- * (`algebraic_projection_comparison`, with the determinant and tolerance of
- * `helper_scalars_`) and the returned displacement use the anchor.
+ * (`algebraic_projection_comparison`, with the determinant and numerator
+ * tolerances of `helper_scalars_`) and the returned displacement use the
+ * anchor.
  *
  * @tparam placed `true` for the mask placed at `a`, `false` for the mask left
  *         in place (`a` unused)
@@ -525,7 +527,7 @@ inline OptDisp<CoordT> coord_in_parallelotope_mask(const CoordT &coord,
  * @return whether the node is in the mask, and its displacement from the
  *         anchor
  * @pre `mask.helper_vectors_` holds at least `D` vectors and
- *      `mask.helper_scalars_` more than 1 (asserted after the prefilter).
+ *      `mask.helper_scalars_` more than `D` (asserted after the prefilter).
  *
  * @ingroup masks
  */
@@ -538,17 +540,18 @@ inline OptDisp<CoordT> coord_in_simplex_mask(const CoordT &a, const CoordT &b,
                        a, b, mask.bounding_disk_.origin_)),
                    mask.bounding_disk_.radius2_)) {
     assert(CoordT::D <= mask.helper_vectors_.size());
-    assert(1 < mask.helper_scalars_.size());
+    assert(CoordT::D < mask.helper_scalars_.size());
     if constexpr (CoordT::D == 2)
       od.first = algebraic_projection_comparison<true>(
           od.second.displacement_, mask.helper_vectors_[0],
           mask.helper_vectors_[1], mask.helper_scalars_[0],
-          mask.helper_scalars_[1]);
+          stored_cell_tolerances<CoordT>(mask.helper_scalars_));
     else
       od.first = algebraic_projection_comparison<true>(
           od.second.displacement_, mask.helper_vectors_[0],
           mask.helper_vectors_[1], mask.helper_vectors_[2],
-          mask.helper_scalars_[0], mask.helper_scalars_[1]);
+          mask.helper_scalars_[0],
+          stored_cell_tolerances<CoordT>(mask.helper_scalars_));
   }
   return od;
 }

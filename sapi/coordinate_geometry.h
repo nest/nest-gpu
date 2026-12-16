@@ -40,7 +40,7 @@
  * The file holds vector algebra (dot and cross products, norms, projections),
  * rotations (2D by `(cos, sin)`, 3D by `Rotation3D` rows, both turning bodies
  * clockwise), the cell test of parallelotopes and simplices
- * (`algebraic_projection_comparison` with its determinant and tolerance),
+ * (`algebraic_projection_comparison` with its determinant and tolerances),
  * triangle helpers (sorting, sampling, circumcenters), the smallest enclosing
  * ball, projections on polygons and prisms, and the closest-point primitives
  * of GJK. `coordinate_geometry.cpp` defines the tetrahedron case.
@@ -113,6 +113,34 @@ template <Coordinate CoordT>
 using CellEdges = std::span<const CoordT, CoordT::D>;
 
 /**
+ * Read-only view of the `D` numerator tolerances of a cell test, numerator
+ * `i` being the weight of edge `i` (see `cell_tolerances`), as stored after
+ * the determinant in a tile's or mask's helper scalars.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ */
+template <Coordinate CoordT>
+using CellToleranceView = std::span<const space_t, CoordT::D>;
+
+/**
+ * The slots of the numerator tolerances after the determinant in a tile's or
+ * mask's helper scalars: writable when the storage is, so the setups fill
+ * them with `cell_tolerances` and the cell tests read them.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @tparam Scalars helper-scalar storage (`TileHelperScalars`,
+ *         `MaskHelperScalars`), const or not
+ * @param helper_scalars the determinant, then the `D` tolerances
+ * @return a fixed-size span over the `D` tolerance slots
+ * @pre `helper_scalars` holds more than `D` values (callers assert it).
+ */
+template <Coordinate CoordT, typename Scalars>
+inline auto stored_cell_tolerances(Scalars &helper_scalars) {
+  return std::span<std::remove_pointer_t<decltype(helper_scalars.data())>,
+                   CoordT::D>(helper_scalars.data() + 1, CoordT::D);
+}
+
+/**
  * Dot product of two vectors.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
@@ -152,8 +180,8 @@ inline Coord2D vector_cross(const Coord2D &coordA, const Coord2D &coordB) {
  * error grows when they nearly cancel (nearly parallel vectors), but no
  * caller depends on that accuracy:
  * - the cell tests (`algebraic_projection_comparison`, from the determinant
- *   of `cell_determinant`) compare against `cell_tolerance`, which is sized
- *   from the input magnitudes (`edge_product_tolerance`), and `flat_cell`
+ *   of `cell_determinant`) compare against `cell_tolerances`, which are sized
+ *   from the input magnitudes (`CELL_TOLERANCE_REL_TOL`), and `flat_cell`
  *   compares the determinant against `EDGE_PRODUCT_REL_TOL` times the product
  *   of the edge lengths, so both cover this error;
  * - `rotate_displacement` uses the value as a component, with an error
@@ -504,11 +532,12 @@ inline Coord3D inverse_rotate_displacement(const Coord3D &displacement,
  *
  * Cramer's rule with the precomputed determinant `det_BCD = BC x BD`, without
  * division: the numerators `n_s`, `n_t`, signed like the determinant, are
- * compared with `-tolerance` and `|det| + tolerance` directly. The test is
- * closed within a tolerance (`cell_tolerance`), so points on the edges are in
- * at every scale and a point on an edge shared by two cells is in both. It is
- * called with a cell's edges (tile and mask helper vectors),
- * `cell_determinant` and `cell_tolerance`.
+ * compared with `-tolerance` and `|det| + tolerance` directly, each with its
+ * own tolerance (`cell_tolerances`), and their sum for the triangle with the
+ * sum of both. The test is closed within these tolerances, so points on the
+ * edges are in at every scale and a point on an edge shared by two cells is
+ * in both. It is called with a cell's edges (tile and mask helper vectors),
+ * `cell_determinant` and `cell_tolerances`.
  *
  * @tparam triangular_comparison `true` for the triangle B, C, D, `false` for
  *         the parallelogram spanned by BC and BD from B
@@ -516,27 +545,27 @@ inline Coord3D inverse_rotate_displacement(const Coord3D &displacement,
  * @param vectorBC first edge vector from B
  * @param vectorBD second edge vector from B
  * @param det_BCD determinant `BC x BD` (see `cell_determinant`)
- * @param tolerance closing tolerance (see `cell_tolerance`)
+ * @param tolerances closing tolerances of the numerators of BC and BD (see
+ *        `cell_tolerances`)
  * @return whether the point is in the cell
  * @see algebraic_projection_comparison(const Coord3D &, const Coord3D &, const
- * Coord3D &, const Coord3D &, const space_t, const space_t)
+ * Coord3D &, const Coord3D &, const space_t, const CellToleranceView<Coord3D>)
  */
 template <bool triangular_comparison>
-inline bool algebraic_projection_comparison(const Coord2D &vectorBA,
-                                            const Coord2D &vectorBC,
-                                            const Coord2D &vectorBD,
-                                            const space_t det_BCD,
-                                            const space_t tolerance) {
+inline bool algebraic_projection_comparison(
+    const Coord2D &vectorBA, const Coord2D &vectorBC, const Coord2D &vectorBD,
+    const space_t det_BCD, const CellToleranceView<Coord2D> tolerances) {
   const space_t sign = std::copysign(1., det_BCD);
   const space_t numerator_s = sign * cross_2D(vectorBA, vectorBD);
   const space_t numerator_t = sign * cross_2D(vectorBC, vectorBA);
-  const space_t reach = std::fabs(det_BCD) + tolerance;
-  return std::islessequal(-tolerance, numerator_s) &&
-         std::islessequal(-tolerance, numerator_t) &&
+  const space_t det = std::fabs(det_BCD);
+  return std::islessequal(-tolerances[0], numerator_s) &&
+         std::islessequal(-tolerances[1], numerator_t) &&
          (triangular_comparison
-              ? std::islessequal(numerator_s + numerator_t, reach)
-              : std::islessequal(numerator_s, reach) &&
-                    std::islessequal(numerator_t, reach));
+              ? std::islessequal(numerator_s + numerator_t,
+                                 det + (tolerances[0] + tolerances[1]))
+              : std::islessequal(numerator_s, det + tolerances[0]) &&
+                    std::islessequal(numerator_t, det + tolerances[1]));
 }
 
 /**
@@ -547,7 +576,8 @@ inline bool algebraic_projection_comparison(const Coord2D &vectorBA,
  * parallelepiped spanned by BC, BD, BE from B) and, for a tetrahedron,
  * `s + t + u <= 1` (the tetrahedron B, C, D, E), or, for a triangular prism,
  * `s + t <= 1` (the triangle B, C, D moved along BE). Closed within the
- * tolerance, like the 2D overload.
+ * tolerance of each numerator, and a sum within the sum of its numerators'
+ * tolerances, like the 2D overload.
  *
  * @tparam tetrahedral_comparison `true` for the tetrahedron
  * @tparam prism_comparison `true` for the triangular prism
@@ -556,16 +586,18 @@ inline bool algebraic_projection_comparison(const Coord2D &vectorBA,
  * @param vectorBD second edge vector from B
  * @param vectorBE third edge vector from B
  * @param det_BCDE determinant `BC . (BD x BE)` (see `cell_determinant`)
- * @param tolerance closing tolerance (see `cell_tolerance`)
+ * @param tolerances closing tolerances of the numerators of BC, BD and BE
+ *        (see `cell_tolerances`)
  * @return whether the point is in the cell
  * @note At most one of the two template flags may be set (`static_assert`).
  * @see algebraic_projection_comparison(const Coord2D &, const Coord2D &, const
- * Coord2D &, const space_t, const space_t)
+ * Coord2D &, const space_t, const CellToleranceView<Coord2D>)
  */
 template <bool tetrahedral_comparison, bool prism_comparison = false>
 inline bool algebraic_projection_comparison(
     const Coord3D &vectorBA, const Coord3D &vectorBC, const Coord3D &vectorBD,
-    const Coord3D &vectorBE, const space_t det_BCDE, const space_t tolerance) {
+    const Coord3D &vectorBE, const space_t det_BCDE,
+    const CellToleranceView<Coord3D> tolerances) {
   static_assert(!(tetrahedral_comparison && prism_comparison),
                 "a cell is a tetrahedron or a triangular prism, not both");
   const space_t sign = std::copysign(1., det_BCDE);
@@ -574,17 +606,21 @@ inline bool algebraic_projection_comparison(
                          triple_product(vectorBC, vectorBA, vectorBE),
                          triple_product(vectorBC, vectorBD, vectorBA)) *
       sign;
-  const space_t reach = std::fabs(det_BCDE) + tolerance;
-  return std::islessequal(-tolerance, numerators.x_) &&
-         std::islessequal(-tolerance, numerators.y_) &&
-         std::islessequal(-tolerance, numerators.z_) &&
-         (tetrahedral_comparison ? std::islessequal(numerators.sum(), reach)
+  const space_t det = std::fabs(det_BCDE);
+  return std::islessequal(-tolerances[0], numerators.x_) &&
+         std::islessequal(-tolerances[1], numerators.y_) &&
+         std::islessequal(-tolerances[2], numerators.z_) &&
+         (tetrahedral_comparison
+              ? std::islessequal(
+                    numerators.sum(),
+                    det + (tolerances[0] + tolerances[1] + tolerances[2]))
           : prism_comparison
-              ? std::islessequal(numerators.x_ + numerators.y_, reach) &&
-                    std::islessequal(numerators.z_, reach)
-              : std::islessequal(numerators.x_, reach) &&
-                    std::islessequal(numerators.y_, reach) &&
-                    std::islessequal(numerators.z_, reach));
+              ? std::islessequal(numerators.x_ + numerators.y_,
+                                 det + (tolerances[0] + tolerances[1])) &&
+                    std::islessequal(numerators.z_, det + tolerances[2])
+              : std::islessequal(numerators.x_, det + tolerances[0]) &&
+                    std::islessequal(numerators.y_, det + tolerances[1]) &&
+                    std::islessequal(numerators.z_, det + tolerances[2]));
 }
 
 /**
@@ -628,19 +664,23 @@ inline bool flat_cell(const space_t det, const CellEdges<CoordT> edges) {
 }
 
 /**
- * Tolerance of the cell test of the cell spanned by the edges from a corner.
+ * Tolerances of the numerators of the cell test of the cell spanned by the
+ * edges from a corner.
  *
- * The numerators and the determinant of `algebraic_projection_comparison` are
- * products of `D` edge vectors, whose rounding is a few ulps of the sum of the
- * absolute values of their terms, so the tolerance scales with the edge
- * lengths, not with the determinant: an absolute or determinant-relative
- * tolerance loses points on the faces of large, small or thin cells. The
- * displacement from the corner is the difference of rounded coordinates, which
- * adds the corner's distance from the origin. The tolerance is therefore a few
- * ulps of `(L + |corner|) L^(D-1)`, `L` the longest edge: the same boundary
- * decisions at every scale, and a point on a face shared by two cells is in
- * both. The few ulps by which each numerator rounds stay far below it, also
- * when the simplex test adds them up.
+ * Numerator `i` of `algebraic_projection_comparison` (the weight of edge `i`
+ * times the determinant) is a product of the displacement from the corner and
+ * the other `D - 1` edges: the edge itself in 2D, the cross product of the
+ * other two in 3D. Its rounding is a few ulps of the sum of the absolute
+ * values of its terms, so its tolerance scales with those lengths, not with
+ * the determinant: an absolute or determinant-relative tolerance loses points
+ * on the faces of large, small or thin cells. The displacement from the
+ * corner is the difference of rounded coordinates, which adds the corner's
+ * distance from the origin. Tolerance `i` is therefore
+ * `CELL_TOLERANCE_REL_TOL * (L + |corner|) * prod_{j != i} |e_j|`, `L` the
+ * longest edge: the same boundary decisions at every scale, a point on a face
+ * shared by two cells is in both, and the band beyond each face is the same
+ * few ulps of `L + |corner|` whatever the cell's aspect ratio. A sum of
+ * numerators (simplex, prism) is compared with the sum of their tolerances.
  *
  * For a simplex (triangle, tetrahedron, triangular prism) `L` is the longest
  * edge from the corner, not the longest edge of the shape. The numerators are
@@ -656,21 +696,29 @@ inline bool flat_cell(const space_t det, const CellEdges<CoordT> edges) {
  * @param edges the `D` edge vectors from the corner
  * @param corner_norm2 squared distance from the origin of the corner the edges
  *        start from, or a bound on it covering several cells or positions
- * @return the tolerance, `edge_product_tolerance` of the longest edge and the
- *         corner in 2D, multiplied by the longest edge length in 3D
- * @see edge_product_tolerance (rounding of such products)
+ * @param[out] tolerances receives the tolerance of each numerator, in the
+ *        order of the edges (the slots of `stored_cell_tolerances`)
+ * @see CELL_TOLERANCE_REL_TOL
  */
 template <Coordinate CoordT>
-space_t cell_tolerance(const CellEdges<CoordT> edges,
-                       const space_t corner_norm2) {
-  space_t max_length2 = 0;
-  for (const auto &edge : edges)
-    max_length2 = fmax_inline(max_length2, vector_norm2(edge));
-  const space_t tolerance = edge_product_tolerance(max_length2, corner_norm2);
-  if constexpr (CoordT::D == 2)
-    return tolerance;
-  else
-    return tolerance * std::sqrt(max_length2);
+void cell_tolerances(const CellEdges<CoordT> edges, const space_t corner_norm2,
+                     const std::span<space_t, CoordT::D> tolerances) {
+  std::array<space_t, CoordT::D> lengths;
+  space_t max_length = 0;
+  for (vertidx_t edge = 0; edge < CoordT::D; ++edge) {
+    lengths[edge] = std::sqrt(vector_norm2(edges[edge]));
+    max_length = fmax_inline(max_length, lengths[edge]);
+  }
+  const space_t scale = CELL_TOLERANCE_REL_TOL<CoordT::D> *
+                        (max_length + std::sqrt(corner_norm2));
+  if constexpr (CoordT::D == 2) {
+    tolerances[0] = scale * lengths[1];
+    tolerances[1] = scale * lengths[0];
+  } else {
+    tolerances[0] = scale * (lengths[1] * lengths[2]);
+    tolerances[1] = scale * (lengths[0] * lengths[2]);
+    tolerances[2] = scale * (lengths[0] * lengths[1]);
+  }
 }
 
 /**
@@ -678,39 +726,45 @@ space_t cell_tolerance(const CellEdges<CoordT> edges,
  * point.
  *
  * `algebraic_projection_comparison` accepts a point `B + sum_j w_j e_j` when
- * its weights `w_j` (numerator over determinant) lie within `tolerance /
- * |det|` beyond their bounds, and the rounding of the numerators stays within
- * the tolerance too, so every accepted weight lies within `eps = 2 tolerance
- * / |det|` beyond 0 and 1 (a simplex: beyond 0, and the sum beyond 1).
- * Clamping the weights moves the point by at most `eps sum_j |e_j|`; for a
- * simplex, scaling the clamped weights back to a sum of 1 moves it by at most
- * `(D + 1) eps max_j |e_j|` more. The bound holds at faces, edges and corners
- * alike, whatever their angles, and is largest for needles, cells whose edges
- * meet at small angles and thin simplices. The conservative filters keep the
- * nodes the cell test accepts only while their margin covers this band, so
- * masks add it to their margin (`Mask::node_band_`).
+ * each weight `w_j` (numerator over determinant) lies within `T_j / |det|`
+ * beyond its bounds, `T_j` the numerator's tolerance, and the rounding of the
+ * numerators stays within their tolerances too, so every accepted weight lies
+ * within `eps_j = 2 T_j / |det|` beyond 0 and 1 (a simplex: beyond 0, and the
+ * sum beyond 1 by at most `sum_j eps_j`). Clamping the weights moves the point
+ * by at most `sum_j eps_j |e_j|`; for a simplex the clamped sum exceeds 1 by
+ * at most `2 sum_j eps_j`, and scaling the weights back to a sum of 1 moves
+ * the point by at most that times `max_j |e_j|` more. The bound holds at
+ * faces, edges and corners alike, whatever their angles, and is largest for
+ * cells whose edges meet at small angles and for thin simplices. The
+ * conservative filters keep the nodes the cell test accepts only while their
+ * margin covers this band, so masks add it to their margin
+ * (`Mask::node_band_`).
  *
  * @tparam simplex `true` for a triangle or tetrahedron, `false` for a
  *         parallelogram or parallelepiped
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param edges the `D` edge vectors from the corner
- * @param tolerance the cell test's tolerance (see `cell_tolerance`)
+ * @param tolerances the cell test's numerator tolerances (see
+ *        `cell_tolerances`)
  * @return the band, an absolute length
  * @pre The cell is not flat (`flat_cell`), so its determinant is nonzero.
  */
 template <bool simplex, Coordinate CoordT>
-inline space_t cell_acceptance_band(const CellEdges<CoordT> edges,
-                                    const space_t tolerance) {
-  space_t length_sum = 0;
+inline space_t
+cell_acceptance_band(const CellEdges<CoordT> edges,
+                     const CellToleranceView<CoordT> tolerances) {
+  space_t weighted_sum = 0;
+  space_t tolerance_sum = 0;
   space_t max_length = 0;
-  for (const auto &edge : edges) {
-    const space_t length = std::sqrt(vector_norm2(edge));
-    length_sum += length;
+  for (vertidx_t edge = 0; edge < CoordT::D; ++edge) {
+    const space_t length = std::sqrt(vector_norm2(edges[edge]));
+    weighted_sum += tolerances[edge] * length;
+    tolerance_sum += tolerances[edge];
     max_length = fmax_inline(max_length, length);
   }
   if constexpr (simplex)
-    length_sum += (CoordT::D + 1) * max_length;
-  return 2 * tolerance / std::fabs(cell_determinant(edges)) * length_sum;
+    weighted_sum += 2 * tolerance_sum * max_length;
+  return 2 * weighted_sum / std::fabs(cell_determinant(edges));
 }
 
 /**

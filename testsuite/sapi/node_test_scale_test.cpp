@@ -181,13 +181,13 @@ CoordT lattice_point(const std::array<long, CoordT::D> &index) {
 
 // Intended verdict of the offset: in (on a face or inside) or out
 bool lattice_offset_in(const MASK_SHAPE shape,
-                       const std::array<long, 3> &offset, const int dims) {
+                       const std::array<long, 3> &offset, const dim_t dims) {
   long sum = 0, largest = 0;
   bool negative = false;
-  for (int i = 0; i < dims; ++i) {
-    sum += offset[static_cast<std::size_t>(i)];
-    largest = std::max(largest, std::abs(offset[static_cast<std::size_t>(i)]));
-    negative = negative || offset[static_cast<std::size_t>(i)] < 0;
+  for (dim_t i = 0; i < dims; ++i) {
+    sum += offset[i];
+    largest = std::max(largest, std::abs(offset[i]));
+    negative = negative || offset[i] < 0;
   }
   if (shape == MASK_SHAPE::PARALLELOGRAM || shape == MASK_SHAPE::PARALLELEPIPED)
     return largest <= FACE_STEPS;
@@ -198,7 +198,7 @@ template <Coordinate CoordT>
 void check_far_blueprint(const MASK_SHAPE shape, const char *name,
                          const std::vector<space_t> &params,
                          const double distance, const bool wrapped) {
-  constexpr int D = CoordT::D;
+  constexpr dim_t D = CoordT::D;
   Mask<CoordT> blueprint = construct_mask<CoordT>(shape, {}, params, {});
   const long base = std::lround(distance / STEP);
   // Image displacement of an edge-wrap copy: one period of 73 steps per
@@ -225,26 +225,23 @@ void check_far_blueprint(const MASK_SHAPE shape, const char *name,
   char text[160];
   for (long driver = 0; driver < 9; ++driver) {
     std::array<long, D> a_index;
-    for (int i = 0; i < D; ++i)
-      a_index[static_cast<std::size_t>(i)] = base + driver * (i + 1) - 4 * i;
+    for (dim_t i = 0; i < D; ++i)
+      a_index[i] = base + driver * (i + 1) - 4 * i;
     const CoordT a = lattice_point<CoordT>(a_index);
     const Tile<CoordT> a_tile(tile_shape, a, {1e-3}, tile_angles);
 
     std::array<long, 3> offset{};
     const long span = FACE_STEPS + 1;
     long count = 1;
-    for (int i = 0; i < D; ++i)
+    for (dim_t i = 0; i < D; ++i)
       count *= 2 * span + 1;
     for (long code = 0; code < count; ++code) {
       long rest = code;
       std::array<long, D> b_index;
-      for (int i = 0; i < D; ++i) {
-        offset[static_cast<std::size_t>(i)] = rest % (2 * span + 1) - span;
+      for (dim_t i = 0; i < D; ++i) {
+        offset[i] = rest % (2 * span + 1) - span;
         rest /= 2 * span + 1;
-        b_index[static_cast<std::size_t>(i)] =
-            a_index[static_cast<std::size_t>(i)] +
-            offset[static_cast<std::size_t>(i)] -
-            period_steps[static_cast<std::size_t>(i)];
+        b_index[i] = a_index[i] + offset[i] - period_steps[i];
       }
       const CoordT b = lattice_point<CoordT>(b_index);
       const bool in = lattice_offset_in(shape, offset, D);

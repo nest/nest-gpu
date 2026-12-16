@@ -58,7 +58,8 @@
  *   (see get_possible_sub_tile_branches_3D).
  * - **Cell:** a parallelepiped (box) or triangular prism spanned from one
  *   vertex by three edge vectors, which the point test evaluates natively in
- *   3D with the cell determinant and a tolerance (the helper scalars), without
+ *   3D with the cell determinant and its numerator tolerances (the helper
+ *   scalars), without
  *   a transform into a tile frame. The hexagonal prism uses three
  *   rectangular prism cells. The edges are the helper vectors of the tile.
  * - **Face frame:** the 2D frame `PrismFrame` builds from a tile's vertices
@@ -236,15 +237,16 @@ void initialize_tile_vertices_3D(TileVertices<Coord3D> &vertices,
  * The helpers are the cells of the point test (see the file comment):
  * - box and triangular prism: one cell spanned from bottom vertex 1 by the
  *   edges to bottom vertices 0 and 2 and by the height edge, so three helper
- *   vectors, and two helper scalars (the cell determinant and the cell
- *   tolerance);
+ *   vectors, and four helper scalars (the cell determinant and the
+ *   tolerances of its three numerators);
  * - hexagonal prism: three rectangular prism cells (the face is a rectangle of
  *   sides `s` by `sqrt(3) s`, `s` the hexagon side) cornered at bottom
  *   vertices 0, 1 and 2, each with two face edges (the face edges of the 2D
  *   hexagon cells) and sharing the height edge, which is the last of the
  *   seven helper vectors. The cells are congruent, so they share the
- *   determinant; the tolerance is taken from the bottom corner farthest from
- *   the origin, which covers all three cells. These are the two scalars.
+ *   determinant and their edge lengths; the tolerances are taken from the
+ *   bottom corner farthest from the origin, which covers all three cells.
+ *   These are the four scalars.
  *
  * @param[out] helper_vectors receives the helper vectors; must be empty
  * @param[out] helper_scalars receives the helper scalars; must be empty
@@ -368,7 +370,7 @@ void split_hexagonal_prism(std::vector<Tile<Coord3D>> &sub_tiles,
  * @param helper_scalars helper scalars of the tile
  * @param shape validated 3D tile shape
  * @return whether the point is in the tile (boundary included up to the
- * tolerance of the cell test)
+ * tolerances of the cell test)
  * @pre The helpers were computed by initialize_tile_helpers_3D from the same
  * vertices.
  *

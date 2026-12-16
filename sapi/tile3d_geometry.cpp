@@ -56,10 +56,11 @@
 namespace sapi {
 // The inline tile storage holds the largest 3D shape: the hexagonal prism,
 // with 12 vertices and 7 helper vectors (the face edges of 3 cells and their
-// shared height edge); every 3D shape has 2 helper scalars (cell determinant
-// and tolerance). The capacities change only with the shape set.
+// shared height edge); every 3D shape has 4 helper scalars (cell determinant
+// and its 3 numerator tolerances). The capacities change only with the shape
+// set.
 static_assert(12 <= MAX_TILE_VERTICES<3> && 7 <= MAX_TILE_HELPER_VECTORS<3> &&
-              2 <= MAX_TILE_HELPER_SCALARS<3>);
+              4 <= MAX_TILE_HELPER_SCALARS<3>);
 
 namespace {
 
@@ -409,9 +410,10 @@ void initialize_tile_helpers_3D(TileHelperVectors<Coord3D> &helper_vectors,
     helper_vectors = {vertices[0] - vertices[1], vertices[2] - vertices[1],
                       vertices[face_count + 1] - vertices[1]};
     const CellEdges<Coord3D> edges(helper_vectors.data(), 3);
-    helper_scalars = {
-        cell_determinant<Coord3D>(edges),
-        cell_tolerance<Coord3D>(edges, vector_norm2(vertices[1]))};
+    helper_scalars.resize(4);
+    helper_scalars[0] = cell_determinant<Coord3D>(edges);
+    cell_tolerances<Coord3D>(edges, vector_norm2(vertices[1]),
+                             stored_cell_tolerances<Coord3D>(helper_scalars));
     break;
   }
 
@@ -430,8 +432,10 @@ void initialize_tile_helpers_3D(TileHelperVectors<Coord3D> &helper_vectors,
     const Coord3D &corner =
         vertices[max_norm2(std::span<const Coord3D, 3>(vertices.data(), 3))];
     const CellEdges<Coord3D> edges(first_cell.data(), 3);
-    helper_scalars = {cell_determinant<Coord3D>(edges),
-                      cell_tolerance<Coord3D>(edges, vector_norm2(corner))};
+    helper_scalars.resize(4);
+    helper_scalars[0] = cell_determinant<Coord3D>(edges);
+    cell_tolerances<Coord3D>(edges, vector_norm2(corner),
+                             stored_cell_tolerances<Coord3D>(helper_scalars));
     break;
   }
 
@@ -588,26 +592,29 @@ bool coord_in_tile_3D(const Coord3D &coord,
   switch (shape) {
   case TILE_SHAPE::BOX:
     assert(3 <= helper_vectors.size());
-    assert(2 <= helper_scalars.size() && 2 <= vertices.size());
+    assert(3 < helper_scalars.size() && 2 <= vertices.size());
     return algebraic_projection_comparison<false>(
         coord - vertices[1], helper_vectors[0], helper_vectors[1],
-        helper_vectors[2], helper_scalars[0], helper_scalars[1]);
+        helper_vectors[2], helper_scalars[0],
+        stored_cell_tolerances<Coord3D>(helper_scalars));
 
   case TILE_SHAPE::TRIANGULAR_PRISM:
     assert(3 <= helper_vectors.size());
-    assert(2 <= helper_scalars.size() && 2 <= vertices.size());
+    assert(3 < helper_scalars.size() && 2 <= vertices.size());
     return algebraic_projection_comparison<false, true>(
         coord - vertices[1], helper_vectors[0], helper_vectors[1],
-        helper_vectors[2], helper_scalars[0], helper_scalars[1]);
+        helper_vectors[2], helper_scalars[0],
+        stored_cell_tolerances<Coord3D>(helper_scalars));
 
   case TILE_SHAPE::HEXAGONAL_PRISM:
     assert(7 <= helper_vectors.size());
-    assert(2 <= helper_scalars.size() && 3 <= vertices.size());
+    assert(3 < helper_scalars.size() && 3 <= vertices.size());
     for (std::size_t vert = 0; vert < 3; ++vert)
       if (algebraic_projection_comparison<false>(
               coord - vertices[vert], helper_vectors[2 * vert],
               helper_vectors[2 * vert + 1], helper_vectors[6],
-              helper_scalars[0], helper_scalars[1]))
+              helper_scalars[0],
+              stored_cell_tolerances<Coord3D>(helper_scalars)))
         return true;
     return false;
 

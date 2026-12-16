@@ -453,7 +453,7 @@ void test_projection_near_edge() {
   const double xs[4] = {0, side, side, 0};
   const double ys[4] = {0, 0, side, side};
   for (int level = 0; level < 2; ++level)
-    for (int i = 0; i < 4; ++i)
+    for (vertidx_t i = 0; i < 4; ++i)
       vertices.push_back(construct_coord_3D(xs[i], ys[i], level * side));
 
   for (const double depth : {1e-8, 1e-10, 1e-12, 0.}) {

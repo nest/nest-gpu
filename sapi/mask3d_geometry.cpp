@@ -41,8 +41,8 @@
 
 namespace sapi {
 static_assert(4 <= MAX_MASK_HELPER_VECTORS<3> &&
-                  2 <= MAX_MASK_HELPER_SCALARS<3>,
-              "the 3D masks store up to 4 helper vectors and 2 scalars");
+                  4 <= MAX_MASK_HELPER_SCALARS<3>,
+              "the 3D masks store up to 4 helper vectors and 4 scalars");
 
 void initialize_ellipsoidal_mask_helpers(
     Mask<Coord3D> &mask, const std::vector<space_t> &mask_params) {
@@ -92,9 +92,11 @@ void initialize_parallelepiped_mask_helpers(
   mask.helper_vectors_ = {e0 + e1 + e2, e0 * 2, e1 * 2, e2 * 2};
 
   const CellEdges<Coord3D> edges(mask.helper_vectors_.data() + 1, 3);
-  mask.helper_scalars_ = {
-      cell_determinant<Coord3D>(edges),
-      cell_tolerance<Coord3D>(edges, vector_norm2(mask.anchor_))};
+  mask.helper_scalars_.resize(4);
+  mask.helper_scalars_[0] = cell_determinant<Coord3D>(edges);
+  cell_tolerances<Coord3D>(
+      edges, vector_norm2(mask.anchor_),
+      stored_cell_tolerances<Coord3D>(mask.helper_scalars_));
 
   if (flat_cell(mask.helper_scalars_[0], edges))
     throw std::invalid_argument("Invalid parallelepiped mask vectors");
@@ -122,9 +124,11 @@ void initialize_tetrahedral_mask_helpers(
   mask.helper_vectors_ = {a0, a1, a2};
 
   const CellEdges<Coord3D> edges(mask.helper_vectors_.data(), 3);
-  mask.helper_scalars_ = {
-      cell_determinant<Coord3D>(edges),
-      cell_tolerance<Coord3D>(edges, vector_norm2(mask.anchor_))};
+  mask.helper_scalars_.resize(4);
+  mask.helper_scalars_[0] = cell_determinant<Coord3D>(edges);
+  cell_tolerances<Coord3D>(
+      edges, vector_norm2(mask.anchor_),
+      stored_cell_tolerances<Coord3D>(mask.helper_scalars_));
 
   if (flat_cell(mask.helper_scalars_[0], edges))
     throw std::invalid_argument("Invalid tetrahedral mask vectors");
