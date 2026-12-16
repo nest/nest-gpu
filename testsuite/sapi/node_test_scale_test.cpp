@@ -28,7 +28,14 @@
 // ellipses and annuli. Far from the origin, the corner nodes of parallelogram
 // and triangular masks pass the bounding-disk prefilter, which the rounding of
 // their displacements would otherwise push out of a disk through the corners.
+// Blueprints applied far from the origin: once scaled to the positions
+// (scale_mask_to_positions), parallelotope and simplex blueprints keep the
+// lattice nodes on their faces 10^2 to 10^4 mask sizes from the origin, also
+// as an edge-wrap copy moved by a period, reject the nodes one lattice step
+// outside, and their tile filters keep small tiles around the face nodes.
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -37,6 +44,7 @@
 
 #include "coordinate_geometry.h"
 #include "mask.h"
+#include "tile.h"
 
 using namespace sapi;
 
@@ -153,6 +161,191 @@ void check_far_corners(const double s) {
             at("corner node rejected", "triangular", s, false));
   }
 }
+
+// Lattice of step 1/10 (positions are correctly rounded k/10, as user
+// coordinates usually are), blueprint faces on lattice planes 2 steps from
+// the anchor; the offsets of a candidate from the driver, in steps, decide
+// the intended verdict exactly
+constexpr long FACE_STEPS = 2;
+constexpr double STEP = 0.1;
+
+// Coordinate k / 10 of integer lattice indices
+template <Coordinate CoordT>
+CoordT lattice_point(const std::array<long, CoordT::D> &index) {
+  std::vector<space_t> values;
+  for (const long k : index)
+    values.push_back(static_cast<double>(k) / 10.);
+  auto it = values.cbegin();
+  return CoordT::copy_from_vec(it);
+}
+
+// Intended verdict of the offset: in (on a face or inside) or out
+bool lattice_offset_in(const MASK_SHAPE shape,
+                       const std::array<long, 3> &offset, const dim_t dims) {
+  long sum = 0, largest = 0;
+  bool negative = false;
+  for (dim_t i = 0; i < dims; ++i) {
+    sum += offset[i];
+    largest = std::max(largest, std::abs(offset[i]));
+    negative = negative || offset[i] < 0;
+  }
+  if (shape == MASK_SHAPE::PARALLELOGRAM || shape == MASK_SHAPE::PARALLELEPIPED)
+    return largest <= FACE_STEPS;
+  return !negative && sum <= FACE_STEPS;
+}
+
+template <Coordinate CoordT>
+void check_far_blueprint(const MASK_SHAPE shape, const char *name,
+                         const std::vector<space_t> &params,
+                         const double distance, const bool wrapped) {
+  constexpr dim_t D = CoordT::D;
+  Mask<CoordT> blueprint = construct_mask<CoordT>(shape, {}, params, {});
+  const long base = std::lround(distance / STEP);
+  // Image displacement of an edge-wrap copy: one period of 73 steps per
+  // axis, as stored positions round it
+  std::array<long, D> period_steps;
+  period_steps.fill(wrapped ? 73 : 0);
+  const CoordT period = lattice_point<CoordT>(period_steps);
+
+  // Every position is within sqrt(D) (distance + 10) of the origin; twice
+  // that, plus the period, as compute_spatial_connections bounds it
+  const double position_bound = std::sqrt(double(D)) * (distance + 10.);
+  scale_mask_to_positions(blueprint,
+                          2 * position_bound + std::sqrt(vector_norm2(period)));
+  // The copy that tests an image (shift_blueprints): a candidate one period
+  // back stands for its image next to the driver, the blueprint moves back
+  // by the period
+  Mask<CoordT> tested = blueprint;
+  tested.anchor_ = blueprint.anchor_ - period;
+  tested.bounding_disk_.origin_ = blueprint.bounding_disk_.origin_ - period;
+
+  const TILE_SHAPE tile_shape =
+      D == 2 ? TILE_SHAPE::RECTANGLE : TILE_SHAPE::BOX;
+  const std::vector<space_t> tile_angles(D == 2 ? 1 : 3, 0.);
+  char text[160];
+  for (long driver = 0; driver < 9; ++driver) {
+    std::array<long, D> a_index;
+    for (dim_t i = 0; i < D; ++i)
+      a_index[i] = base + driver * (i + 1) - 4 * i;
+    const CoordT a = lattice_point<CoordT>(a_index);
+    const Tile<CoordT> a_tile(tile_shape, a, {1e-3}, tile_angles);
+
+    std::array<long, 3> offset{};
+    const long span = FACE_STEPS + 1;
+    long count = 1;
+    for (dim_t i = 0; i < D; ++i)
+      count *= 2 * span + 1;
+    for (long code = 0; code < count; ++code) {
+      long rest = code;
+      std::array<long, D> b_index;
+      for (dim_t i = 0; i < D; ++i) {
+        offset[i] = rest % (2 * span + 1) - span;
+        rest /= 2 * span + 1;
+        b_index[i] = a_index[i] + offset[i] - period_steps[i];
+      }
+      const CoordT b = lattice_point<CoordT>(b_index);
+      const bool in = lattice_offset_in(shape, offset, D);
+      std::snprintf(text, sizeof text,
+                    "%s blueprint %g from the origin%s, offset (%ld, %ld, %ld)",
+                    name, distance, wrapped ? ", wrapped" : "", offset[0],
+                    offset[1], offset[2]);
+      require(
+          tested.coord_in_mask(a, b).first == in,
+          std::string(in ? "face node rejected: " : "outside node accepted: ") +
+              text);
+      if (!in)
+        continue;
+      const Tile<CoordT> b_tile(tile_shape, b, {1e-3}, tile_angles);
+      require(tested.overlap_with_tile_surface(a, b_tile),
+              std::string("tile of a face node filtered out: ") + text);
+      require(tested.tiles_within_mask_range(a_tile, b_tile),
+              std::string("tile pair of a face node filtered out: ") + text);
+    }
+  }
+}
+
+void check_far_blueprints() {
+  const double f = FACE_STEPS * STEP;
+  for (const double distance : {20., 200., 2000.})
+    for (const bool wrapped : {false, true}) {
+      check_far_blueprint<Coord2D>(MASK_SHAPE::PARALLELOGRAM, "parallelogram",
+                                   {f, 0, 0, f}, distance, wrapped);
+      check_far_blueprint<Coord2D>(MASK_SHAPE::TRIANGULAR, "triangular",
+                                   {f, 0, 0, f}, distance, wrapped);
+      check_far_blueprint<Coord3D>(MASK_SHAPE::PARALLELEPIPED, "parallelepiped",
+                                   {f, 0, 0, 0, f, 0, 0, 0, f}, distance,
+                                   wrapped);
+      check_far_blueprint<Coord3D>(MASK_SHAPE::TETRAHEDRAL, "tetrahedral",
+                                   {f, 0, 0, 0, f, 0, 0, 0, f}, distance,
+                                   wrapped);
+    }
+}
+
+// Nodes on the exact vertices of the leaves of a tile far from the origin, each
+// vertex rounded once: every leaf accepts the nodes on its own vertices. The
+// exact vertices are the origin B (a double) plus the vertices of the same
+// tile built at the coordinate origin, summed in long double; the stored
+// vertices of the far tile are rounded with |B|, so its disk must cover them.
+template <Coordinate CoordT>
+void check_far_tile_vertices(const TILE_SHAPE shape,
+                             const std::vector<space_t> &angles,
+                             const char *name) {
+  constexpr dim_t D = CoordT::D;
+  const std::vector<space_t> zero(D, 0.);
+  Tile<CoordT> reference(shape, CoordT::copy_from_vec(zero.begin()), {1.},
+                         angles);
+  reference.split(2, true);
+  char text[160];
+  for (const long double distance : {1e2L, 2e2L, 5e2L, 1e3L, 1e4L, 1e5L})
+    for (const long double jitter : {1.0L, 1.3L, 1.77L})
+      for (const long double sign : {1.0L, -1.0L}) {
+        // Offsets keep the mantissas generic; the sign mixes the quadrants
+        std::vector<space_t> origin(D);
+        for (dim_t axis = 0; axis < D; ++axis)
+          origin[axis] = static_cast<space_t>(distance * jitter *
+                                                  (axis % 2 ? sign : 1.0L) +
+                                              0.123456789L * (axis + 1));
+        Tile<CoordT> far(shape, CoordT::copy_from_vec(origin.begin()), {1.},
+                         angles);
+        far.split(2, true);
+        require(far.leaf_tiles_.size() == reference.leaf_tiles_.size(),
+                "far tile splits differently from its reference");
+        for (std::size_t leaf = 0; leaf < far.leaf_tiles_.size(); ++leaf)
+          for (const CoordT &vertex : reference.leaf_tiles_[leaf]->vertices_) {
+            std::vector<space_t> node(D);
+            for (dim_t axis = 0; axis < D; ++axis)
+              node[axis] = static_cast<space_t>(
+                  static_cast<long double>(origin[axis]) +
+                  static_cast<long double>(vertex.component(axis)));
+            std::snprintf(text, sizeof text,
+                          "%s leaf rejects a node on its exact vertex at "
+                          "%Lg tile sizes",
+                          name, distance * jitter);
+            require(far.leaf_tiles_[leaf]->coord_in_tile(
+                        CoordT::copy_from_vec(node.begin())),
+                    text);
+          }
+      }
+}
+
+void check_far_tiles() {
+  for (const space_t angle : {0., 17.}) {
+    check_far_tile_vertices<Coord2D>(TILE_SHAPE::RECTANGLE, {angle},
+                                     "rectangle");
+    check_far_tile_vertices<Coord2D>(TILE_SHAPE::TRIANGLE, {angle}, "triangle");
+    check_far_tile_vertices<Coord2D>(TILE_SHAPE::HEXAGON, {angle}, "hexagon");
+  }
+  for (const std::vector<space_t> &angles :
+       {std::vector<space_t>{0., 0., 0.},
+        std::vector<space_t>{17., 29., 41.}}) {
+    check_far_tile_vertices<Coord3D>(TILE_SHAPE::BOX, angles, "box");
+    check_far_tile_vertices<Coord3D>(TILE_SHAPE::TRIANGULAR_PRISM, angles,
+                                     "triangular prism");
+    check_far_tile_vertices<Coord3D>(TILE_SHAPE::HEXAGONAL_PRISM, angles,
+                                     "hexagonal prism");
+  }
+}
+
 } // namespace
 
 int main() {
@@ -161,5 +354,7 @@ int main() {
     check_scale(s, {3 * s, -2 * s});
     check_far_corners(s);
   }
+  check_far_blueprints();
+  check_far_tiles();
   return 0;
 }

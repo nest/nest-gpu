@@ -24,6 +24,9 @@
 // and annular masks by name, with the expected shape, anchor, bounding disk
 // and helper scalars and vectors. Serial.
 
+#include <algorithm>
+#include <array>
+
 #include "coordinate_geometry.h"
 #include "creator_registry.h"
 #include "type_erasure_helpers.h"
@@ -50,14 +53,16 @@ int main() {
                       2 * (1 + 2 * EXACT_FILTER_REL_TOL)) &&
          m.anchor_ == construct_coord_2D(1, 2) &&
          m.bounding_disk_.origin_ == construct_coord_2D(1, 2) &&
-         m.helper_scalars_.size() == 2 &&
+         m.helper_scalars_.size() == 3 &&
          almost_equal(m.helper_scalars_.at(0), 4) &&
          m.helper_vectors_.size() == 4 &&
          m.helper_vectors_.at(3) == construct_coord_2D(-1, 1));
-  // The cell tolerance, from the corner anchor - a0 along a0 - a1, a0 + a1
-  assert(m.helper_scalars_.at(1) ==
-         cell_tolerance<Coord2D>(
-             CellEdges<Coord2D>(m.helper_vectors_.data() + 1, 2), m.anchor_));
+  // The cell tolerances, from the corner anchor - a0 along a0 - a1, a0 + a1
+  std::array<space_t, 2> tolerances;
+  cell_tolerances<Coord2D>(CellEdges<Coord2D>(m.helper_vectors_.data() + 1, 2),
+                           vector_norm2(m.anchor_), tolerances);
+  assert(std::ranges::equal(stored_cell_tolerances<Coord2D>(m.helper_scalars_),
+                            tolerances));
 
   // The ellipse stores the (cos, sin) of its rotation
   m = mkr.get_creator("elliptical")->create({}, {1, 0.5, 90}, {});
@@ -76,12 +81,13 @@ int main() {
          m.bounding_disk_.radius2_ <= 1 + 2 * EXACT_FILTER_REL_TOL &&
          m.anchor_ == construct_coord_2D(10, 1) &&
          m.bounding_disk_.origin_ == construct_coord_2D(10, 2) &&
-         m.helper_scalars_.size() == 2 &&
+         m.helper_scalars_.size() == 3 &&
          almost_equal(m.helper_scalars_.at(0), 2) &&
          m.helper_vectors_.size() == 2);
-  assert(m.helper_scalars_.at(1) ==
-         cell_tolerance<Coord2D>(
-             CellEdges<Coord2D>(m.helper_vectors_.data(), 2), m.anchor_));
+  cell_tolerances<Coord2D>(CellEdges<Coord2D>(m.helper_vectors_.data(), 2),
+                           vector_norm2(m.anchor_), tolerances);
+  assert(std::ranges::equal(stored_cell_tolerances<Coord2D>(m.helper_scalars_),
+                            tolerances));
 
   m = mkr.get_creator("annular")->create({1, 2}, {0.5, 2}, {});
   assert(m.shape_ == MASK_SHAPE::ANNULAR &&

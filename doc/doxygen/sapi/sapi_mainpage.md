@@ -208,11 +208,27 @@ that lie fully inside the mask are listed like partially overlapping ones,
 and the nodes of both are node-tested. Every filter widens its reach by
 `exact_filter_margin`, `2^-30` times the square root of the summed squared
 radii and squared origin norms of the disks involved: far above the filter
-rounding and far below real gaps. It admits only false positives, in a band
-of about one part in 10^9 of the scale, which the node test rejects, so the
-connections do not change. The node test is not widened: that would change
-the connectivity itself, would not remove the mismatch between filter and
-node rounding, and the per-pair loops inline the node tests only through
+rounding and far below real gaps. A filter rejects nothing that the node test
+accepts only while the node test's band beyond the mask boundary stays below
+this margin. The band of thin or skewed polygonal and polyhedral masks
+(needles, slivers, thin tetrahedra) can exceed it, so the band bound of each
+such mask (`Mask::node_band_`, from `cell_acceptance_band`) is added to the
+margin. A blueprint's node test also rounds in the positions it subtracts,
+anywhere in the grid, so its margin, and the cell tolerances of a
+parallelotope or simplex blueprint, share one scale (`Mask::position_scale_`,
+set by `scale_mask_to_positions`). The rule thus holds under three
+conditions: band below margin, the node band added for skewed cells, and the
+shared scale for blueprints. In 2D the margin exceeds the node test's
+measured overshoot beyond the mask boundary by a factor of at least 12 at the
+worst placement; a change to the margin (`EXACT_FILTER_REL_TOL`,
+`Mask::node_band_`) or to the cell tolerances must keep it above that
+overshoot (`blueprint_headroom_test` fails below a factor of 10, and
+`thin_tiles3d_test` checks the filters on very thin 3D tiles). The margin
+admits only false positives, in a band of about one part in 10^9 of the
+scale plus the node band, which the node test rejects, so the connections do
+not change. The node test is not widened: that would
+change the connectivity itself, would not remove the mismatch between filter
+and node rounding, and the per-pair loops inline the node tests only through
 raised compiler limits, so extra work there is costly. Its verdict, rounding
 included, is the single definition of the mask boundary. A change that
 skipped the node test for fully covered leaves would turn the invariant
@@ -222,10 +238,15 @@ around: such leaves would then have to be shrunk by the margin (see
 **Tile disks come from the rounded vertices.** The circumscribed disk or ball
 of a tile is `max_distance2` over the tile's rounded vertices, never derived
 from a parent, a side length or one vertex: a rounded vertex would then fail
-the radius test of `coord_in_tile`, and root tiles have no fallback. Nonzero
+the radius test of `coord_in_tile`, and root tiles have no fallback. The tile
+constructors then widen it once by `TILE_DISK_REL_TOL` times the tile's
+distance from the origin and size (`widen_over_vertex_rounding`): a node on an
+exact vertex of a far tile is off the stored vertices by their rounding, and
+on the outer boundary of a grid no neighbor would take it. Nonzero
 `CircumscribedRadius` values go through `set_radius2` or
 `construct_circumscribed_radius`, which keep `radius_` consistent;
-`tile_disk_cover_test` and `stored_radius_test` guard both.
+`tile_disk_cover_test` and `stored_radius_test` guard both, and
+`node_test_scale_test` the far vertices.
 
 **Rotations turn clockwise everywhere.** `rotate_displacement` places a body
 (2D: R(-alpha), computed from the cosine and sine of +alpha; 3D: `Rotation3D`
@@ -353,25 +374,31 @@ warn. A test source is built only when it is listed in
 
 ## References
 
-The external sources cited in SAPI, by topic. Each one is cited in full
-(DOI or URL, section, license) once, in the documentation of the code it
-supports; this list names it and points there.
+The external sources cited in SAPI, by topic. Each one is cited in full (DOI
+or URL, section, and its license or that it is readable but not openly
+licensed) once, in the documentation of the code it supports; this list names
+it and points there.
 
 | Topic | Source | Cited at |
 |---|---|---|
 | Simplex definition | Boyd and Vandenberghe, *Convex Optimization*, 2004 | `Simplex` (`coordinates.h`) |
+| GJK, support function of the set difference | Gilbert, Johnson and Keerthi, *A fast procedure for computing the distance between complex objects in three-dimensional space*, 1988 | `convex_sets_intersect` (`convex_intersection.h`) |
 | GJK on the Minkowski difference, boolean query | Montaut et al., *GJK++*, 2024 | `convex_sets_intersect` (`convex_intersection.h`) |
+| Johnson sub-algorithm inaccurate on degenerate simplices | Montanari, Petrinic and Barbieri, *Improving the GJK Algorithm for Faster and More Reliable Distance Queries Between Convex Objects*, 2017 | `convex_sets_intersect` (`convex_intersection.h`) |
+| Minkowski sum of convex polygons by merging edges | Das and Sarvottamananda, *Computing the Minkowski Sum of Convex Polytopes in R^d*, 2018 (arXiv preprint) | `minkowski_difference_2D` (`tile2d_geometry.cpp`) |
 | Rounding of products of coordinate differences | Bartels, Fisikopoulos and Weiser, *Fast floating-point filters for robust predicates*, 2023 | `edge_product_tolerance` (`numerics.h`) |
-| Smallest enclosing ball of at most d + 1 points | Welzl, *Smallest enclosing disks (balls and ellipsoids)*, 1991 | `smallest_enclosing_ball` (`coordinate_geometry.h`) |
+| Error bound of the 3D orientation determinant | Shewchuk, *Adaptive Precision Floating-Point Arithmetic and Fast Robust Geometric Predicates*, 1997 | `CELL_TOLERANCE_REL_TOL` (`sapi_config.h`) |
+| Smallest enclosing ball of at most d + 1 points, its uniqueness | Welzl, *Smallest enclosing disks (balls and ellipsoids)*, 1991 | `smallest_enclosing_ball` (`coordinate_geometry.h`) |
 | Point in a convex polygon, vertex order | Bourke, *Polygons and meshes* | `point_in_convex_polygon` (`coordinate_geometry.h`) |
 | Closest point of a triangle to a point | Eberly, *Distance Between Point and Triangle in 3D*, 2020 | `closest_point_on_triangle_to_origin` (`coordinate_geometry.h`) |
+| Hausdorff distance | Wikipedia, *Hausdorff distance* | `cross_2D` (`coordinate_geometry.h`) |
 | Weighted sampling keys and exponential jumps | Wikipedia, *Reservoir sampling* | `compute_fixed_connections` (`connection_rules.h`) |
 | One-dimensional partitioning, the probe | Konrad, *Streaming Partitioning of Sequences and Trees*, 2016 | `chunk_bounds` (`task_helpers.h`) |
 | Longest processing time rule | Benoit et al., *An update on the asymptotic optimality of the longest processing time heuristic*, 2026 | `balance_into_bins` (`task_helpers.h`) |
 | Privatized per-thread histograms | Ashkiani et al., *GPU Multisplit*, 2017 | `thread_histograms` (`node_distribution.h`) |
+| Fisher-Yates shuffle in place | Durstenfeld, *Algorithm 235: Random permutation*, 1964 | `batched_draw` (`node_distribution.h`) |
 | Partial Fisher-Yates shuffle as a uniform subset | Zhang, *Exact Online Rank Recycling in Floyd's Uniform Subset Sampler*, 2026 | `batched_draw` (`node_distribution.h`) |
 
-The original works of some methods are not openly readable and are named in
-the text only: Gilbert, Johnson and Keerthi (GJK, 1988), Ericson (closest
-points, 2005), Efraimidis and Spirakis (A-ExpJ, 2006), Graham (LPT, 1969) and
-Durstenfeld (in-place shuffle, 1964).
+The original works of some methods could not be read and are not cited;
+the cited sources that describe the methods name their authors: Efraimidis and
+Spirakis (A-ExpJ, through Wikipedia) and Graham (LPT, through Benoit et al.).

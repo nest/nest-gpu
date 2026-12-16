@@ -49,6 +49,10 @@
  * - `EDGE_PRODUCT_REL_TOL` times a geometric scale the caller computes (edge
  *   length times edge length plus distance from the origin): the rounding of
  *   one product of edge vectors, applied as an absolute tolerance;
+ * - `CELL_TOLERANCE_REL_TOL` (the same in 2D, four times it in 3D) times the
+ *   scale of one numerator of the cell test (`cell_tolerances`);
+ * - `TILE_DISK_REL_TOL` times a tile's distance from the origin and size: the
+ *   widening of tile disks over the rounding of their stored vertices;
  * - `SP_RELATIVE_TOLERANCE` times the operands `|a| + |b|` of `almost_equal`:
  *   closes comparisons between values computed along different paths, with the
  *   absolute floor `SP_EPSILON` near zero;
@@ -274,7 +278,20 @@ inline constexpr space_t SP_RELATIVE_TOLERANCE = SP_EPSILON * 256;
  * The conservative mask filters (bounding disks, exact tile tests) are widened
  * by this margin, and the edge-wrap reach limits are lowered by it. It is far
  * above the rounding slack of the node-level tests and far below any real gap,
- * so a filter never rejects what the node test accepts.
+ * so a filter does not reject what the node test accepts, as long as the band
+ * beyond the mask boundary in which the node test still accepts a point (its
+ * closing tolerance) stays below the margin. The band does not depend on a
+ * mask's aspect ratio, but it grows as the angle between its edges shrinks
+ * and can exceed this margin for skewed masks (slivers, spike-like
+ * tetrahedra), so polygonal and polyhedral masks add their band
+ * (`Mask::node_band_`) to the margin. A blueprint's node test also rounds in
+ * the positions it subtracts, anywhere in the grid: its margin, and the cell
+ * tolerances of a parallelotope or simplex blueprint, are sized from the same
+ * scale (`Mask::position_scale_`, set by `scale_mask_to_positions`), so the
+ * band and the margin grow together. In 2D the margin exceeds the node test's
+ * measured overshoot beyond the mask boundary by a factor of at least 12 at
+ * the worst placement; a change to this margin or to the cell tolerances
+ * must keep it above that overshoot.
  *
  * @ingroup configuration
  */
@@ -291,6 +308,62 @@ constexpr static const space_t EXACT_FILTER_REL_TOL = 0x1p-30;
  * @ingroup configuration
  */
 constexpr static const space_t EDGE_PRODUCT_REL_TOL =
+    16 * std::numeric_limits<space_t>::epsilon();
+
+/**
+ * @brief Relative tolerance of the numerators of the cell test in `D`
+ * dimensions: 16 machine epsilons in 2D, 64 in 3D.
+ *
+ * A numerator of the cell test (`coordinate_geometry.h`) is a product of the
+ * displacement and `D - 1` edges; `cell_tolerances` multiplies this factor by
+ * `(L + |corner|)` and those edges' lengths. In units of `u = 2^-53` (half an
+ * epsilon) the factor is 32 u in 2D and 128 u in 3D. Rounding the
+ * displacement and the products moves numerator `i` by at most `3 u |d| P_i`
+ * for the 2D cross product and `6 sqrt(2) u |d| P_i` for the 3D triple
+ * product, `P_i` the product of the other edges' lengths: the triple
+ * product's error is a few `u` times its permanent (the sum of the absolute
+ * values of its terms, `(7 u + 56 u^2)` times it for the orientation
+ * determinant in J. R. Shewchuk, Adaptive precision floating-point arithmetic
+ * and fast robust geometric predicates, Discrete & Computational Geometry
+ * 18(3), 305-363, 1997, table 3, https://doi.org/10.1007/PL00009321,
+ * readable, not openly licensed), and the
+ * permanent of three vectors is at most `sqrt(2)` times the product of their
+ * lengths. With the rounding of the stored cell itself, a point of the closed
+ * cell is accepted if the factor is at least about 10 u (2D) or 36 u (3D) for
+ * masks, whose edges are stored exactly. Tiles also round their stored
+ * vertices, by up to `3.6 u (|corner| + L)` in a sampling of 200,000 boxes (a
+ * measured value, not a derived one), which raises the need to about 13 u for
+ * triangle cells, 21 u for rectangle cells, 61 u for 3D cells and, for the
+ * hexagon's cells, about 21 u by a direct estimate (36 u by a coarser bound
+ * that adds the vertex errors of the cell's corner and edges separately).
+ * The numerator errors measured by `cell_tolerance_test` over thin and fair
+ * cells are about 0.05 of the tolerance; the test requires less than 0.25.
+ *
+ * @tparam D number of dimensions, 2 or 3
+ * @ingroup configuration
+ */
+template <dim_t D>
+inline constexpr space_t CELL_TOLERANCE_REL_TOL =
+    D == 2 ? EDGE_PRODUCT_REL_TOL : 4 * EDGE_PRODUCT_REL_TOL;
+
+/**
+ * @brief Relative widening of tile disks: 16 machine epsilons.
+ *
+ * A tile's disk or ball is the largest distance to its stored vertices, which
+ * are rounded with the tile's distance from the origin `|B|` and its size `L`
+ * (measured: up to `1.9 u (|B| + L)` beyond the stored radius for a node on
+ * an exact vertex, `u = 2^-53`). The disk test that starts `coord_in_tile`
+ * compares squared distances with a relative tolerance, which does not cover
+ * that rounding far from the origin: a node on an exact vertex would fail it,
+ * and on the outer boundary of a grid no neighbor takes the node. Tile disks
+ * are therefore widened once, at construction, by this factor times
+ * `|origin| + 3 r` (`r` the radius; `3 r` bounds `L` plus the vertex's
+ * distance from the origin beyond `|origin|`), so the cell test behind the
+ * disk decides.
+ *
+ * @ingroup configuration
+ */
+constexpr static const space_t TILE_DISK_REL_TOL =
     16 * std::numeric_limits<space_t>::epsilon();
 
 /**
@@ -337,14 +410,14 @@ inline constexpr std::size_t MAX_TILE_HELPER_VECTORS = D == 2 ? 6 : 7;
  * @brief Capacity of the inline helper-scalar storage of a tile in `D`
  * dimensions.
  *
- * Every tile shape of either dimension has 2 helper scalars: the cell
- * determinant and its tolerance.
+ * Every tile shape has `D + 1` helper scalars: the cell determinant and the
+ * tolerances of its `D` numerators.
  *
  * @tparam D number of dimensions, 2 or 3
  * @see TileHelperScalars
  * @ingroup configuration
  */
-template <dim_t D> inline constexpr std::size_t MAX_TILE_HELPER_SCALARS = 2;
+template <dim_t D> inline constexpr std::size_t MAX_TILE_HELPER_SCALARS = D + 1;
 
 /**
  * @brief Capacity of the inline helper-vector storage of a mask in `D`
@@ -365,15 +438,15 @@ template <dim_t D> inline constexpr std::size_t MAX_MASK_HELPER_VECTORS = 4;
  * @brief Capacity of the inline helper-scalar storage of a mask in `D`
  * dimensions.
  *
- * At most 2 helper scalars. The parallelogram and the parallelepiped hold the
- * cell determinant and its tolerance; the annulus and the spherical shell hold
- * the squared inner radius and the inner radius.
+ * At most `D + 1` helper scalars. The parallelotope and simplex masks hold
+ * the cell determinant and the tolerances of its `D` numerators; the annulus
+ * and the spherical shell hold the squared inner radius and the inner radius.
  *
  * @tparam D number of dimensions, 2 or 3
  * @see MaskHelperScalars
  * @ingroup configuration
  */
-template <dim_t D> inline constexpr std::size_t MAX_MASK_HELPER_SCALARS = 2;
+template <dim_t D> inline constexpr std::size_t MAX_MASK_HELPER_SCALARS = D + 1;
 
 /**
  * @brief Grid periods a tile is shifted by along each dimension to form its

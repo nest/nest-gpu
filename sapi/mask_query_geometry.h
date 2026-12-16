@@ -53,12 +53,13 @@
  *   `helper_vectors_[0]` is the sum of its half-edges, the offset of the corner
  *   `anchor_ - helper_vectors_[0]` from which the full edges
  *   `helper_vectors_[1]` to `[D]` span the cell; `helper_scalars_` holds the
- *   determinant and the closing tolerance of that cell
- *   (`cell_determinant`, `cell_tolerance`).
+ *   determinant and the closing tolerances of that cell
+ *   (`cell_determinant`, `cell_tolerances`; a blueprint's tolerances are
+ *   rescaled to the positions it is applied to by `scale_mask_to_positions`).
  * - A simplex (triangle, tetrahedron) is defined from its anchor vertex by the
  *   edge vectors `helper_vectors_[0]` to `[D - 1]`, with the determinant and
- *   tolerance of that cell in `helper_scalars_`. Its bounding disk is the
- *   smallest enclosing ball, centered on the simplex, not on the anchor.
+ *   numerator tolerances of that cell in `helper_scalars_`. Its bounding disk
+ *   is the smallest enclosing ball, centered on the simplex, not on the anchor.
  *
  * Squared sizes within `SP_EPSILON` of zero are degenerate for every shape, and
  * the node tests compare relative to the squared size.
@@ -296,7 +297,8 @@ inline OptDisp<CoordT> coord_in_ball_mask(const CoordT &coord,
  * reach the inner test, which is exact: `!(distance2 < r_in^2)`, with no
  * tolerance, so points on either sphere are in the mask. With `r_in = 0` the
  * inner test always passes. The tile filters only reject with a margin, so
- * they never reject a node that this test accepts.
+ * they do not reject a node that this test accepts, within the conditions of
+ * `EXACT_FILTER_REL_TOL` (`sapi_config.h`).
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param distance2 squared distance of the node from the anchor
@@ -448,8 +450,8 @@ inline OptDisp<CoordT> coord_in_ellipsoid_mask(const CoordT &coord,
  * After the bounding-disk prefilter, the exact test is the cell test
  * (`algebraic_projection_comparison`) of the cell spanned from the corner
  * `anchor_ - helper_vectors_[0]` (the sum of the half-edges) by the full edges
- * `helper_vectors_[1]` to `[D]`, with the determinant and tolerance in
- * `helper_scalars_`.
+ * `helper_vectors_[1]` to `[D]`, with the determinant and numerator tolerances
+ * in `helper_scalars_`.
  *
  * @tparam placed `true` for the mask placed at `a`, `false` for the mask left
  *         in place (`a` unused)
@@ -460,7 +462,7 @@ inline OptDisp<CoordT> coord_in_ellipsoid_mask(const CoordT &coord,
  * @return whether the node is in the mask, and its displacement from the
  *         anchor
  * @pre `mask.helper_vectors_` holds more than `D` vectors and
- *      `mask.helper_scalars_` more than 1 (asserted after the prefilter).
+ *      `mask.helper_scalars_` more than `D` (asserted after the prefilter).
  *
  * @ingroup masks
  */
@@ -471,18 +473,19 @@ inline OptDisp<CoordT> coord_in_parallelotope_mask(const CoordT &a,
   auto od = anchor_displacement_in_disk<placed>(a, b, mask);
   if (od.first) {
     assert(CoordT::D < mask.helper_vectors_.size());
-    assert(1 < mask.helper_scalars_.size());
+    assert(CoordT::D < mask.helper_scalars_.size());
     if constexpr (CoordT::D == 2)
       od.first = algebraic_projection_comparison<false>(
           od.second.displacement_ + mask.helper_vectors_[0],
           mask.helper_vectors_[1], mask.helper_vectors_[2],
-          mask.helper_scalars_[0], mask.helper_scalars_[1]);
+          mask.helper_scalars_[0],
+          stored_cell_tolerances<CoordT>(mask.helper_scalars_));
     else
       od.first = algebraic_projection_comparison<false>(
           od.second.displacement_ + mask.helper_vectors_[0],
           mask.helper_vectors_[1], mask.helper_vectors_[2],
           mask.helper_vectors_[3], mask.helper_scalars_[0],
-          mask.helper_scalars_[1]);
+          stored_cell_tolerances<CoordT>(mask.helper_scalars_));
   }
   return od;
 }
@@ -511,8 +514,9 @@ inline OptDisp<CoordT> coord_in_parallelotope_mask(const CoordT &coord,
  * The simplex is defined relative to the anchor vertex by the edges
  * `helper_vectors_[0]` to `[D - 1]`, while the bounding disk is centered on the
  * simplex: the prefilter uses the disk, the exact cell test
- * (`algebraic_projection_comparison`, with the determinant and tolerance of
- * `helper_scalars_`) and the returned displacement use the anchor.
+ * (`algebraic_projection_comparison`, with the determinant and numerator
+ * tolerances of `helper_scalars_`) and the returned displacement use the
+ * anchor.
  *
  * @tparam placed `true` for the mask placed at `a`, `false` for the mask left
  *         in place (`a` unused)
@@ -523,7 +527,7 @@ inline OptDisp<CoordT> coord_in_parallelotope_mask(const CoordT &coord,
  * @return whether the node is in the mask, and its displacement from the
  *         anchor
  * @pre `mask.helper_vectors_` holds at least `D` vectors and
- *      `mask.helper_scalars_` more than 1 (asserted after the prefilter).
+ *      `mask.helper_scalars_` more than `D` (asserted after the prefilter).
  *
  * @ingroup masks
  */
@@ -536,17 +540,18 @@ inline OptDisp<CoordT> coord_in_simplex_mask(const CoordT &a, const CoordT &b,
                        a, b, mask.bounding_disk_.origin_)),
                    mask.bounding_disk_.radius2_)) {
     assert(CoordT::D <= mask.helper_vectors_.size());
-    assert(1 < mask.helper_scalars_.size());
+    assert(CoordT::D < mask.helper_scalars_.size());
     if constexpr (CoordT::D == 2)
       od.first = algebraic_projection_comparison<true>(
           od.second.displacement_, mask.helper_vectors_[0],
           mask.helper_vectors_[1], mask.helper_scalars_[0],
-          mask.helper_scalars_[1]);
+          stored_cell_tolerances<CoordT>(mask.helper_scalars_));
     else
       od.first = algebraic_projection_comparison<true>(
           od.second.displacement_, mask.helper_vectors_[0],
           mask.helper_vectors_[1], mask.helper_vectors_[2],
-          mask.helper_scalars_[0], mask.helper_scalars_[1]);
+          mask.helper_scalars_[0],
+          stored_cell_tolerances<CoordT>(mask.helper_scalars_));
   }
   return od;
 }
@@ -778,7 +783,8 @@ inline bool ball_mask_meets_tile(const Mask<CoordT> &mask,
   return mask.bounding_disk_
       .coord_in_radius(
           tile.project_point_to_surface(mask.bounding_disk_.origin_),
-          exact_filter_margin(mask.bounding_disk_, tile.c_radius_))
+          exact_filter_margin(mask.position_scale_, mask.node_band_,
+                              mask.bounding_disk_, tile.c_radius_))
       .first;
 }
 
@@ -810,7 +816,8 @@ inline bool mask_support_meets_tile(const Mask<CoordT> &mask,
       [&mask](const CoordT &u) { return mask_support(mask, u); },
       [&tile](const CoordT &u) { return tile.support(u); },
       mask.bounding_disk_.origin_ - tile.c_radius_.origin_,
-      exact_filter_margin(mask.bounding_disk_, tile.c_radius_));
+      exact_filter_margin(mask.position_scale_, mask.node_band_,
+                          mask.bounding_disk_, tile.c_radius_));
 }
 
 /**
@@ -841,7 +848,7 @@ inline bool coord_tile_in_ball_blueprint(const Mask<CoordT> &mask,
   const space_t reach =
       mask.bounding_disk_.radius_ +
       exact_filter_margin(
-          mask.bounding_disk_,
+          mask.position_scale_, mask.node_band_, mask.bounding_disk_,
           CircumscribedRadius<CoordT>{.radius2_ = 0., .origin_ = coord},
           tile.c_radius_);
   return leq_test(distance2(center, tile.project_point_to_surface(center)),
@@ -873,7 +880,8 @@ inline bool tile_pair_in_ball_blueprint(const Mask<CoordT> &mask,
                                         const Tile<CoordT> &b) {
   const space_t reach =
       mask.bounding_disk_.radius_ +
-      exact_filter_margin(mask.bounding_disk_, a.c_radius_, b.c_radius_);
+      exact_filter_margin(mask.position_scale_, mask.node_band_,
+                          mask.bounding_disk_, a.c_radius_, b.c_radius_);
   return tiles_within_range(a, b, mask.bounding_disk_.origin_, reach * reach);
 }
 
@@ -909,7 +917,7 @@ inline bool coord_tile_in_blueprint_support(const Mask<CoordT> &mask,
       .radius_ = mask.bounding_disk_.radius_,
       .origin_ = coord + mask.bounding_disk_.origin_};
   const space_t margin = exact_filter_margin(
-      mask.bounding_disk_,
+      mask.position_scale_, mask.node_band_, mask.bounding_disk_,
       CircumscribedRadius<CoordT>{.radius2_ = 0., .origin_ = coord},
       tile.c_radius_);
   if (!disk.overlapping_radi(tile.c_radius_, margin).first)
@@ -951,7 +959,8 @@ inline bool tile_pair_in_blueprint_support(const Mask<CoordT> &mask,
         return b.support(u) - a.support(u.negative());
       },
       mask.bounding_disk_.origin_ - (b.c_radius_.origin_ - a.c_radius_.origin_),
-      exact_filter_margin(mask.bounding_disk_, a.c_radius_, b.c_radius_));
+      exact_filter_margin(mask.position_scale_, mask.node_band_,
+                          mask.bounding_disk_, a.c_radius_, b.c_radius_));
 }
 
 /**
@@ -1057,7 +1066,8 @@ overlap_with_all_vertices_in_shell_mask(const Mask<CoordT> &mask,
 
   const space_t reach =
       mask.helper_scalars_[1] +
-      exact_filter_margin(mask.bounding_disk_, tile.c_radius_);
+      exact_filter_margin(mask.position_scale_, mask.node_band_,
+                          mask.bounding_disk_, tile.c_radius_);
   return leq_test(reach * reach, distance2(mask.bounding_disk_.origin_,
                                            tile.project_point_to_surface(
                                                mask.bounding_disk_.origin_)))
@@ -1096,7 +1106,8 @@ inline bool shell_mask_meets_tile(const Mask<CoordT> &mask,
           [&] {
             return max_distance2(tile.vertices_, mask.bounding_disk_.origin_);
           },
-          exact_filter_margin(mask.bounding_disk_, tile.c_radius_)))
+          exact_filter_margin(mask.position_scale_, mask.node_band_,
+                              mask.bounding_disk_, tile.c_radius_)))
     return false;
 
   return ball_mask_meets_tile(mask, tile);
@@ -1128,7 +1139,7 @@ inline bool coord_tile_in_shell_blueprint(const Mask<CoordT> &mask,
           farthest_bound(tile, center),
           [&] { return max_distance2(tile.vertices_, center); },
           exact_filter_margin(
-              mask.bounding_disk_,
+              mask.position_scale_, mask.node_band_, mask.bounding_disk_,
               CircumscribedRadius<CoordT>{.radius2_ = 0., .origin_ = coord},
               tile.c_radius_)))
     return false;
@@ -1172,7 +1183,8 @@ inline bool tile_pair_in_shell_blueprint(const Mask<CoordT> &mask,
             return max_difference_norm2(a.vertices_, b.vertices_,
                                         mask.bounding_disk_.origin_);
           },
-          exact_filter_margin(mask.bounding_disk_, a.c_radius_, b.c_radius_)))
+          exact_filter_margin(mask.position_scale_, mask.node_band_,
+                              mask.bounding_disk_, a.c_radius_, b.c_radius_)))
     return false;
 
   return tile_pair_in_ball_blueprint(mask, a, b);
@@ -1192,7 +1204,16 @@ inline bool tile_pair_in_shell_blueprint(const Mask<CoordT> &mask,
  * `(-(P - stagger), P - stagger)` holds none of them, whatever its shape. The
  * limit is lowered by `EXACT_FILTER_REL_TOL` times the period, so the rounding
  * of the node tests and of the node coordinates cannot accept an image beyond
- * it.
+ * it. That lowering covers the coordinate rounding only while the grid lies
+ * within about 2^22 periods of the origin, its distance measured in multiples
+ * of its own length along the axis (the rounding of a coordinate grows with
+ * its distance from the origin); beyond that it can fall short. The limit is
+ * not reached in practice: the blueprint fits within about one period (two
+ * for centered balls, `ball_blueprint_within_wrap`), so it would lie millions
+ * of its own sizes from the origin, where the node tests' own rounding limits
+ * are passed long before. Grids with periods from 1e-3 to
+ * 1e-1, placed up to 1e5 periods from the origin, showed no missed or wrong
+ * image.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param blueprint blueprint whose `bounding_disk_` is tested
@@ -1226,10 +1247,12 @@ inline bool bounding_disk_within_wrap(const Mask<CoordT> &blueprint,
  * `d - c` projects beyond `P / 2`, so `d - period` is in the disk too, and it
  * is shorter (`d` projects beyond `P / 2` as well). Stepping down reaches a
  * tested image (`k = +1`), which edge wrap then takes as the closest; likewise
- * for `k <= -2`. Such a centered ball loses no pair at any radius; the radius
- * is still capped below two periods, which covers the centered circles that the
- * offset rows of hexagon grids push past `P - stagger`. Both limits are lowered
- * by `EXACT_FILTER_REL_TOL` times the period, like the bounding disk's.
+ * for `k <= -2`. The argument holds at any radius, so the cap of the radius
+ * below two periods is not needed for it; it is kept as a plain guard. A
+ * centered ball of radius two periods or more therefore fails both rules (the
+ * bounding-disk rule needs a radius below one period), and the connection call
+ * rejects it, although no pair would be lost. Both limits are lowered by
+ * `EXACT_FILTER_REL_TOL` times the period, like the bounding disk's.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param blueprint ball blueprint

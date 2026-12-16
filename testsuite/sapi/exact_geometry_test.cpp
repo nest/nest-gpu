@@ -156,7 +156,8 @@ bool conservative_surface(const Mask<Coord2D> &mask,
          mask.bounding_disk_
              .coord_in_radius(
                  tile.project_point_to_surface(mask.bounding_disk_.origin_),
-                 exact_filter_margin(mask.bounding_disk_, tile.c_radius_))
+                 exact_filter_margin(mask.position_scale_, mask.node_band_,
+                                     mask.bounding_disk_, tile.c_radius_))
              .first;
 }
 
@@ -166,7 +167,8 @@ bool conservative_pair(const Mask<Coord2D> &bp, const Tile<Coord2D> &a,
                        const Tile<Coord2D> &b) {
   const auto &disk = bp.bounding_disk_;
   const double reach = std::sqrt(disk.radius2_) +
-                       exact_filter_margin(disk, a.c_radius_, b.c_radius_);
+                       exact_filter_margin(bp.position_scale_, bp.node_band_,
+                                           disk, a.c_radius_, b.c_radius_);
   if (!a.c_radius_
            .coord_in_radius(b.c_radius_.origin_ - disk.origin_,
                             std::sqrt(b.c_radius_.radius2_) + reach)
@@ -181,7 +183,7 @@ bool conservative_point(const Mask<Coord2D> &bp, const Coord2D &coord,
   const double reach =
       std::sqrt(bp.bounding_disk_.radius2_) +
       exact_filter_margin(
-          bp.bounding_disk_,
+          bp.position_scale_, bp.node_band_, bp.bounding_disk_,
           CircumscribedRadius<Coord2D>{.radius2_ = 0., .origin_ = coord},
           tile.c_radius_);
   return tile.coord_in_tile(shifted) ||

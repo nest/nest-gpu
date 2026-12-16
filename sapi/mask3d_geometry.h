@@ -35,7 +35,7 @@
  * with `anchor_` already set. The ball and shell initializers and every mask
  * query are generic, in `mask_query_geometry.h`, so the dimension-aware layer
  * keeps only these initializers. A 3D mask stores at most 4 helper vectors and
- * 2 helper scalars inline (`MAX_MASK_HELPER_VECTORS`,
+ * 4 helper scalars inline (`MAX_MASK_HELPER_VECTORS`,
  * `MAX_MASK_HELPER_SCALARS` in `sapi_config.h`); the parallelepiped and the
  * turned ellipsoid need all 4 vectors. The shapes (`MASK_SHAPE`, in
  * `enum_store.h`) are registered only for their own dimension, so a mask name
@@ -99,10 +99,11 @@ void initialize_ellipsoidal_mask_helpers(
  * - `helper_vectors_`: `{e0 + e1 + e2, 2 e0, 2 e1, 2 e2}`, the corner offset
  *   and then the edges of the cell;
  * - `helper_scalars_`: the determinant of the three edges and the closing
- *   tolerance of the cell test (`cell_determinant`, `cell_tolerance` with
+ *   tolerances of its numerators (`cell_determinant`, `cell_tolerances` with
  *   `anchor_` as the corner; the cell's own corner
  *   `anchor_ - helper_vectors_[0]` is at a distance from the origin within
- *   `|anchor_|` plus the sum of the half-edge lengths);
+ *   `|anchor_|` plus the sum of the half-edge lengths; a blueprint's
+ *   tolerances are rescaled by `scale_mask_to_positions`);
  * - `bounding_disk_`: the bounding sphere, centered on the anchor, through the
  *   farthest corner, with the squared radius scaled by
  *   `1 + 2 * EXACT_FILTER_REL_TOL`, like the parallelogram's disk.
@@ -131,8 +132,9 @@ void initialize_parallelepiped_mask_helpers(
  * Sets:
  * - `helper_vectors_`: `{a0, a1, a2}`;
  * - `helper_scalars_`: the determinant of the three edges and the closing
- *   tolerance of the cell test (`cell_determinant`, `cell_tolerance` with
- *   `anchor_` as the corner);
+ *   tolerances of its numerators (`cell_determinant`, `cell_tolerances` with
+ *   `anchor_` as the corner; a blueprint's tolerances are rescaled by
+ *   `scale_mask_to_positions`);
  * - `bounding_disk_`: the smallest ball holding `{0, a0, a1, a2}`
  *   (`smallest_enclosing_ball`), centered on the tetrahedron and not on the
  *   anchor, with the squared radius scaled by `1 + 2 * EXACT_FILTER_REL_TOL`

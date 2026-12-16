@@ -24,10 +24,18 @@
 // several rotations, sizes and side lengths down to 1e-7: tile origins match
 // the lattice, the eight edge-wrap images sit at the expected positions,
 // neighborhoods are reciprocal, and neighbors share the expected number of
-// vertices.
+// vertices. Grids built at centered_grid_origin have the mean of their tile
+// centroids at 0 for every shape, dimensions 1 to 7, random sides and angles.
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <random>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "coordinate_geometry.h"
 #include "creator_registry.h"
@@ -38,6 +46,7 @@
 #include "bounding_box.h"
 #include "gf2d_geometry.h"
 #include "gf_creators.h"
+#include "grid_centering.h"
 #include "grid_generation.h"
 
 using namespace sapi;
@@ -264,6 +273,73 @@ void test_grid(TAArray<GFCollection<Coord2D>> &gc_array,
   }
 }
 
+void require(const bool condition, const std::string &what) {
+  if (!condition) {
+    std::fprintf(stderr, "tile2d_grid_gen_test: %s\n", what.c_str());
+    std::abort();
+  }
+}
+
+// Mean of the tile centroids (vertex means) of a grid built at the centered
+// origin, against the grid's extent
+void test_centered(
+    const CreatorRegistry<GridTargetPositionShifts<Coord2D>> &gscr,
+    const CreatorRegistry<ShiftedOriginCreator<Coord2D>> &socr,
+    const CreatorRegistry<CachedTileCreator<Coord2D>> &ctcr) {
+  std::mt19937 gen(20261216);
+  std::uniform_real_distribution<space_t> side(0.2, 3.);
+  std::uniform_real_distribution<space_t> angle(-360., 360.);
+  const std::array<std::pair<const char *, std::size_t>, 3> shapes{
+      {{rectangle_str, 2}, {triangle_str, 2}, {hexagon_str, 1}}};
+  long grids = 0;
+  for (const auto &[shape, max_sides] : shapes)
+    for (tileidx_t nx = 1; nx <= 7; ++nx)
+      for (tileidx_t ny = 1; ny <= 7; ++ny) {
+        const std::string shape_name = shape;
+        if (nx * ny > 1 && ((shape_name == triangle_str && nx % 2) ||
+                            (shape_name == hexagon_str && ny % 2)))
+          continue;
+        GridParameters parameters;
+        parameters.grid_dimensions_ = {nx, ny};
+        parameters.tile_type_ = shape_name;
+        const std::size_t count = 1 + gen() % max_sides;
+        for (std::size_t k = 0; k < count; ++k)
+          parameters.tile_side_lengths_.push_back(side(gen));
+        parameters.tile_angular_offsets_ = {angle(gen)};
+        const auto origin = centered_grid_origin<Coord2D>(parameters);
+        const auto gfc = construct_gf_collection<Coord2D>(
+            origin, parameters.grid_dimensions_, parameters.tile_type_,
+            parameters.tile_side_lengths_, parameters.tile_angular_offsets_,
+            gscr, socr, ctcr);
+
+        long double sum_x = 0, sum_y = 0, extent = 0;
+        for (tileidx_t i = 0; i < nx; ++i)
+          for (tileidx_t j = 0; j < ny; ++j) {
+            const GridPosition<Coord2D> position{i, j};
+            const GridPositionParity<Coord2D> parity{evenTix(i), evenTix(j)};
+            const auto tile =
+                gfc.create_tile(gfc.shift_origin(position, parity), parity);
+            const long double weight = 1.0L / tile.vertices_.size();
+            for (const auto &vertex : tile.vertices_) {
+              sum_x += weight * vertex.x_;
+              sum_y += weight * vertex.y_;
+              extent = std::max(
+                  extent,
+                  std::hypot(static_cast<long double>(vertex.x_), vertex.y_));
+            }
+          }
+        const long double mean_norm = std::hypot(sum_x, sum_y) / (nx * ny);
+        char text[160];
+        std::snprintf(text, sizeof text,
+                      "centered %s grid %ldx%ld: centroid mean %Lg from 0, "
+                      "extent %Lg",
+                      shape, long(nx), long(ny), mean_norm, extent);
+        require(mean_norm <= 1e-14L * (1 + extent), text);
+        ++grids;
+      }
+  require(grids > 70, "too few centered grids checked");
+}
+
 } // namespace
 
 int main() {
@@ -276,6 +352,7 @@ int main() {
   initialize_gsc_registry(gscr);
   initialize_soc_registry(socr);
   initialize_ctc_registry(ctcr);
+  test_centered(gscr, socr, ctcr);
 
   // Quarter turns (exact), angles the former per-shape rules allowed (30, 45,
   // 180) and others; grid_rotation_test checks every quarter degree

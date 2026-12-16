@@ -471,8 +471,9 @@ void test_projection_comparison_lattice() {
                   BE = to_c3(scale(k[2], 6));
     const space_t det = triple_product(BC, BD, BE);
     require(det == 216 * det3(k[0], k[1], k[2]), "lattice determinant");
-    const space_t tol = cell_tolerance<Coord3D>(
-        CellEdges<Coord3D>(std::array<Coord3D, 3>{BC, BD, BE}), Coord3D());
+    std::array<space_t, 3> tol;
+    cell_tolerances<Coord3D>(
+        CellEdges<Coord3D>(std::array<Coord3D, 3>{BC, BD, BE}), 0., tol);
 
     for (int ns = -2; ns <= 8; ++ns)
       for (int nt = -2; nt <= 8; ++nt)
@@ -542,9 +543,10 @@ void test_projection_comparison_random() {
     const Coord3D BC = to_c3(cell.edges[0]), BD = to_c3(cell.edges[1]),
                   BE = to_c3(cell.edges[2]);
     const space_t det = triple_product(BC, BD, BE);
-    const space_t tol = cell_tolerance<Coord3D>(
+    std::array<space_t, 3> tol;
+    cell_tolerances<Coord3D>(
         CellEdges<Coord3D>(std::array<Coord3D, 3>{BC, BD, BE}),
-        to_c3(cell.corner));
+        vector_norm2(to_c3(cell.corner)), tol);
 
     // A random point, classified by the inverse matrix (columns are the edges)
     const V3 w = random_v3(rng, -0.4, 1.4);
@@ -1404,10 +1406,11 @@ void test_cells() {
     require(det3 == triple_product(e3[0], e3[1], e3[2]), "3D cell determinant");
     if (std::fabs(det3) < 0.1)
       continue;
-    const space_t tol3 =
-        cell_tolerance<Coord3D>(CellEdges<Coord3D>(e3), Coord3D());
+    std::array<space_t, 3> tol3;
+    cell_tolerances<Coord3D>(CellEdges<Coord3D>(e3), 0., tol3);
     const Coord3D p = to_c3(random_v3(rng, -3, 3));
-    require(0 < tol3 && std::isfinite(tol3), "3D cell tolerance");
+    for (const space_t tolerance : tol3)
+      require(0 < tolerance && std::isfinite(tolerance), "3D cell tolerance");
 
     const std::array<Coord2D, 2> e2{construct_coord_2D(e3[0].x_, e3[0].y_),
                                     construct_coord_2D(e3[1].x_, e3[1].y_)};
@@ -1415,8 +1418,8 @@ void test_cells() {
     require(det2 == cross_2D(e2[0], e2[1]), "2D cell determinant");
     if (std::fabs(det2) < 0.1)
       continue;
-    const space_t tol2 =
-        cell_tolerance<Coord2D>(CellEdges<Coord2D>(e2), Coord2D());
+    std::array<space_t, 2> tol2;
+    cell_tolerances<Coord2D>(CellEdges<Coord2D>(e2), 0., tol2);
     // Independent oracle: coefficients by the explicit inverse
     const Coord2D p2 = construct_coord_2D(p.x_, p.y_);
     const double s = (p2.x_ * e2[1].y_ - p2.y_ * e2[1].x_) / det2;

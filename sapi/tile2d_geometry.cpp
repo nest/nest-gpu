@@ -57,9 +57,9 @@ namespace sapi {
 using MinkowskiVertices2D = InplaceVector<Coord2D, 2 * MAX_TILE_VERTICES<2>>;
 
 // The inline tile storage holds the largest 2D shape: the hexagon, with 6
-// vertices, 6 helper vectors (3 cells of 2 edges) and 2 helper scalars
+// vertices, 6 helper vectors (3 cells of 2 edges) and 3 helper scalars
 static_assert(6 <= MAX_TILE_VERTICES<2> && 6 <= MAX_TILE_HELPER_VECTORS<2> &&
-              2 <= MAX_TILE_HELPER_SCALARS<2>);
+              3 <= MAX_TILE_HELPER_SCALARS<2>);
 
 space_t
 validate_tile_parameters_2D(const TILE_SHAPE shape,
@@ -171,8 +171,10 @@ void initialize_helpers_2D(TileHelperVectors<Coord2D> &helper_vectors,
   helper_vectors[1] = vertices[2] - vertices[1];
 
   const CellEdges<Coord2D> edges(helper_vectors.data(), 2);
-  helper_scalars = {cell_determinant<Coord2D>(edges),
-                    cell_tolerance<Coord2D>(edges, vertices[1])};
+  helper_scalars.resize(3);
+  helper_scalars[0] = cell_determinant<Coord2D>(edges);
+  cell_tolerances<Coord2D>(edges, vector_norm2(vertices[1]),
+                           stored_cell_tolerances<Coord2D>(helper_scalars));
 
   assert(helper_scalars[0] != 0);
 }
@@ -191,9 +193,15 @@ void initialize_hexagon_helpers(TileHelperVectors<Coord2D> &helper_vectors,
         vertices[static_cast<std::size_t>((vix + 4) % 6)] - vertices[vix]);
   }
 
+  // The three cells share one tolerance, sized from the corner farthest from
+  // the origin so that it covers the rounding of every cell's displacements
+  const Coord2D &corner =
+      vertices[max_norm2(std::span<const Coord2D, 3>(vertices.data(), 3))];
   const CellEdges<Coord2D> edges(helper_vectors.data(), 2);
-  helper_scalars = {cell_determinant<Coord2D>(edges),
-                    cell_tolerance<Coord2D>(edges, vertices[0])};
+  helper_scalars.resize(3);
+  helper_scalars[0] = cell_determinant<Coord2D>(edges);
+  cell_tolerances<Coord2D>(edges, vector_norm2(corner),
+                           stored_cell_tolerances<Coord2D>(helper_scalars));
 
   assert(helper_scalars[0] != 0);
 }
@@ -349,10 +357,10 @@ bool coord_in_rectangle(const Coord2D &coord,
   // The cell spanned by the edges from vertex 1
   assert(2 <= helper_vectors.size());
   assert(1 < vertices.size());
-  assert(2 <= helper_scalars.size());
+  assert(2 < helper_scalars.size());
   return algebraic_projection_comparison<false>(
       coord - vertices[1], helper_vectors[0], helper_vectors[1],
-      helper_scalars[0], helper_scalars[1]);
+      helper_scalars[0], stored_cell_tolerances<Coord2D>(helper_scalars));
 }
 
 bool coord_in_triangle(const Coord2D &coord,
@@ -366,10 +374,10 @@ bool coord_in_triangle(const Coord2D &coord,
   // The simplex spanned by the edges from vertex 1
   assert(2 <= helper_vectors.size());
   assert(1 < vertices.size());
-  assert(2 <= helper_scalars.size());
+  assert(2 < helper_scalars.size());
   return algebraic_projection_comparison<true>(
       coord - vertices[1], helper_vectors[0], helper_vectors[1],
-      helper_scalars[0], helper_scalars[1]);
+      helper_scalars[0], stored_cell_tolerances<Coord2D>(helper_scalars));
 }
 
 bool coord_in_hexagon(const Coord2D &coord,
@@ -383,14 +391,15 @@ bool coord_in_hexagon(const Coord2D &coord,
   // Parallelogram based comparison using rotating rectangles
   assert(6 <= helper_vectors.size());
   assert(3 <= vertices.size());
-  assert(2 <= helper_scalars.size());
+  assert(2 < helper_scalars.size());
   bool res = false;
   vertidx_t rel_vix;
   for (vertidx_t vix = 0; vix < 3; ++vix) {
     rel_vix = 2 * vix;
     res = algebraic_projection_comparison<false>(
         coord - vertices[vix], helper_vectors[rel_vix],
-        helper_vectors[rel_vix + 1u], helper_scalars[0], helper_scalars[1]);
+        helper_vectors[rel_vix + 1u], helper_scalars[0],
+        stored_cell_tolerances<Coord2D>(helper_scalars));
     if (res)
       break;
   }
@@ -633,14 +642,23 @@ std::size_t lowest_vertex(const TileVertices<Coord2D> &vertices) {
  * are merged in angle order: the next edge of `B` comes first when the next
  * edge of `-A` turns left from it, both on parallel edges. Every pending edge
  * lies within a half turn of the last merged one, so the sign of the cross
- * product orders them; on nearly parallel edges a wrong sign only moves a
- * vertex by the rounding of the products. `-A` advances whenever `B` does not,
- * also on a NaN cross product, so the loop always ends.
+ * product orders them; on nearly parallel edges a wrong sign changes the
+ * polygon by at most the rounding of the products in Hausdorff distance
+ * (defined in the note of `cross_2D`), not one vertex by that amount. `-A`
+ * advances whenever `B` does not, also on a NaN cross product, so the loop
+ * always ends.
  *
  * @param a vertices of the polygon `A`
  * @param b vertices of the polygon `B`
  * @return the vertices of `B - A` in counterclockwise order
  * @pre Both polygons have at least one vertex (asserted).
+ * @par References
+ * S. Das, S. Sarvottamananda, Computing the Minkowski Sum of Convex Polytopes
+ * in R^d, arXiv:1811.05812, 2018 (preprint; readable, not openly licensed:
+ * arXiv's default license), https://doi.org/10.48550/arXiv.1811.05812, section
+ * 3, theorem 1: the Minkowski sum of two convex polygons of n and m vertices
+ * takes O(n + m) time, by walking both counterclockwise and merging their
+ * edges.
  *
  * @ingroup tiles
  */

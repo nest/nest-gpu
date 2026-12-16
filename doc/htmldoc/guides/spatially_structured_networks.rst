@@ -183,7 +183,17 @@ hexagon shapes (and their prisms) need an even number of tiles, or a single
 one. A tile count with unbalanced factors, such as a prime number, gives
 elongated tiles and a warning. The returned dictionary can be changed before it
 is passed to ``generate_tile_grid``, but changing the lengths or angles moves
-the grid off center.
+the grid off center: the origin in the dictionary was computed for the
+returned lattice, so new lengths change the lattice and its mean, and new
+angles turn the grid about the old origin, which is no longer the mean of the
+tile centroids. To get a different centered grid, call
+``centered_grid_params`` again with another extent, tile count or angles
+instead of editing the dictionary.
+
+The center is the mean of the tile centroids. For every grid except a single
+triangle (or a single triangular prism face, stacked along z), this is also the
+center of the grid's bounding box. A single triangle is centered on its vertex
+mean, which is not the center of its bounding box.
 
 A three-dimensional grid of 8 hexagonal prisms filling a volume of 1, turned
 about the z axis by 15 degrees:
@@ -917,28 +927,64 @@ neurons on or very close to a border:
 
 * **Small tiles far from the origin.** For tiles small compared with their
   distance from the origin, a position on a tile's edge or corner is decided by
-  rounding. The position is still placed in exactly one of the neighboring
-  tiles, but which one can depend on rounding. Tile sides below about ``2e-8``
-  (about ``3e-8`` for a rectangle or triangle given by a single length) are
-  rejected as zero with ``ValueError``, as are masks smaller than about
-  ``2e-8``, and tiles just above that size are handled only coarsely.
+  rounding. Inside the grid the position is still placed in exactly one of
+  the neighboring tiles, but which one can depend on rounding. A position
+  exactly on a vertex of the grid's outer boundary, which has no neighbor to
+  fall to, is placed too: each tile allows for the rounding of its own
+  corners, which grows with its distance from the origin (tested up to
+  ``1e5`` tile sizes from the origin and for tiles with an aspect ratio up to
+  ``1e4``). Tile sides below about ``2e-8`` (about ``3e-8`` for a rectangle or
+  triangle given by a single length) are rejected as zero with ``ValueError``,
+  as are masks smaller than about ``2e-8``, and tiles just above that size are
+  handled only coarsely.
 * **Thin masks.** Parallelogram, triangle, parallelepiped and tetrahedron masks
   whose edge vectors are parallel (or coplanar) up to rounding, that is with
   the sine of their angle below about ``3.5e-15``, are rejected as flat.
-  Thinner masks above that limit are valid, but the rounding band around their
-  sides is about ``3.5e-15`` times the sum of their longest edge and their
-  distance from the origin: a mask not much thicker than that band can count
-  neurons next to a long side as inside.
+  Thinner masks above that limit are valid. The rounding band around each side
+  or face is at most about ``7e-15`` (2D) or ``3e-14`` (3D) times the sum of
+  the mask's longest edge and its distance from the origin, whatever the
+  mask's aspect ratio, and a few times that at the corners of triangles and
+  tetrahedra: a mask not much thicker than that band can count neurons next to
+  a long side as inside. Where edges meet at a small angle (slivers), the
+  band beyond the faces they span grows with one over the sine of that angle,
+  and a spike-like tetrahedron, whose three edges leave the anchor corner in
+  nearly the same direction, has a wide band beyond its far face. The faster
+  tests that run first, which skip whole tiles or leaves (groups of neurons)
+  at once, widen their reach by each mask's widest band, so they keep every
+  neuron the deciding test accepts (tested for needles up to an aspect ratio
+  of ``1e6`` and slivers down to a sine of ``1e-8``). For slivers and spikes
+  they then skip fewer tiles, which costs time but does not change the
+  connections.
 * **Small masks in big tiles.** A mask can be much smaller than the tiles: the
   inside tests are relative to the mask's size. Far from the origin, however,
-  the rounding of positions eventually exceeds that relative accuracy: beyond
-  about 500 mask sizes from the origin, neurons within about ``2e-16 * R`` of
-  the mask's border may be counted on either side (polygonal and polyhedral
-  masks count them as inside).
+  the rounding of positions eventually exceeds that relative accuracy. Neurons
+  within about ``2e-16 * R`` of the mask's border may be counted on either side
+  beyond about 100 to 300 radii from the origin for circles and balls (in a
+  test, 90 % of the neurons exactly on a circle's border were kept at 300
+  radii, and 60 % at 1000). Polygonal and polyhedral masks of a mask
+  blueprint (the mask placed at each source neuron) allow for the rounding of
+  every position in the grid instead: neurons exactly on the border are kept
+  up to about a million mask sizes from the origin (tested from 50 to 10000
+  mask sizes, with and without ``edge_wrap``). In exchange, with ``G`` the
+  largest distance of a neuron from the origin, neurons within about
+  ``1.4e-14 * G`` (2D) or ``6e-14 * G`` (3D) of a side or face of such a mask
+  count as inside.
+* **Edge wrapping far from the origin.** With ``edge_wrap``, the test that
+  checks whether a mask fits the period allows for the rounding of coordinates
+  only while the grid lies within about ``2**22`` (about four million) periods
+  of the origin, a period being the grid's size along the wrapped axis.
+  Beyond that, a mask that reaches just past the tested images could be
+  accepted, and a pair whose closest image lies farther away would be missed.
+  This limit is not reached in practice: a mask must fit within about one
+  period (two for centered circles and balls), so such a grid places every
+  mask millions of its own sizes away from the origin, far beyond the limits
+  of the items above. Grids up to ``1e5`` periods from the origin showed no
+  error.
 
-These limits rarely matter, and the remedy for all of them is the same: keep
+These limits rarely matter. For most of them the remedy is the same: keep
 the grid centered on the origin (as ``centered_grid_params`` does) and choose
-units in which masks, tiles and coordinates are of similar magnitude.
+units in which masks, tiles and coordinates are of similar magnitude; thin 3D
+masks need to be made thicker instead.
 
 Other limitations
 ~~~~~~~~~~~~~~~~~

@@ -58,9 +58,10 @@
  *   (see get_possible_sub_tile_branches_3D).
  * - **Cell:** a parallelepiped (box) or triangular prism spanned from one
  *   vertex by three edge vectors, which the point test evaluates natively in
- *   3D with the cell determinant and a tolerance (the helper scalars), without
- *   a transform into a tile frame. The hexagonal prism uses three rhombic
- *   prism cells. The edges are the helper vectors of the tile.
+ *   3D with the cell determinant and its numerator tolerances (the helper
+ *   scalars), without
+ *   a transform into a tile frame. The hexagonal prism uses three
+ *   rectangular prism cells. The edges are the helper vectors of the tile.
  * - **Face frame:** the 2D frame `PrismFrame` builds from a tile's vertices
  *   (bottom vertex 0 is the origin, u points toward bottom vertex 1 and
  *   `v = axis x u` with `axis` along the height edge), in which the face is
@@ -236,13 +237,16 @@ void initialize_tile_vertices_3D(TileVertices<Coord3D> &vertices,
  * The helpers are the cells of the point test (see the file comment):
  * - box and triangular prism: one cell spanned from bottom vertex 1 by the
  *   edges to bottom vertices 0 and 2 and by the height edge, so three helper
- *   vectors, and two helper scalars (the cell determinant and the cell
- *   tolerance);
- * - hexagonal prism: three rhombic prism cells cornered at bottom vertices 0,
- *   1 and 2, each with two face edges (the face edges of the 2D hexagon
- *   cells) and sharing the height edge, which is the last of the seven helper
- *   vectors. The cells are congruent, so they share the determinant and the
- *   tolerance of the first, which are the two scalars.
+ *   vectors, and four helper scalars (the cell determinant and the
+ *   tolerances of its three numerators);
+ * - hexagonal prism: three rectangular prism cells (the face is a rectangle of
+ *   sides `s` by `sqrt(3) s`, `s` the hexagon side) cornered at bottom
+ *   vertices 0, 1 and 2, each with two face edges (the face edges of the 2D
+ *   hexagon cells) and sharing the height edge, which is the last of the
+ *   seven helper vectors. The cells are congruent, so they share the
+ *   determinant and their edge lengths; the tolerances are taken from the
+ *   bottom corner farthest from the origin, which covers all three cells.
+ *   These are the four scalars.
  *
  * @param[out] helper_vectors receives the helper vectors; must be empty
  * @param[out] helper_scalars receives the helper scalars; must be empty
@@ -266,9 +270,9 @@ void initialize_tile_helpers_3D(TileHelperVectors<Coord3D> &helper_vectors,
  * `sub_tiles`, and the digit it adds to the leaf index (`prefix * 8 + p`).
  * Sub-prisms are built from midpoints of the 3D vertices, so the split does
  * not depend on the rotation of the tile. The face points of a level are
- * computed once, so the faces that two sibling sub-prisms share, and those
- * shared with the neighboring tile (whose shared vertices are the same),
- * coincide bit for bit.
+ * computed once, so the faces that two sibling sub-prisms share coincide bit
+ * for bit. A face shared with a neighboring tile agrees only to rounding:
+ * each tile's vertices come from its own origin.
  * The sphere of a sub-box is centered on the midpoint of a diagonal, and its
  * squared radius is the largest squared distance to the stored vertices. The
  * recursion runs as OpenMP tasks.
@@ -300,10 +304,10 @@ void split_box(std::vector<Tile<Coord3D>> &sub_tiles,
  * The face is cut as the 2D triangle is (`sort_triangular_vertices`: the first
  * two sorted vertices are the split edge, cut at its midpoint, and the halves
  * keep the orientation), the top face follows the bottom vertices it lies
- * over, and the height is halved; the numbering, the bitwise-coincident shared
- * faces and the sphere (centered midway between the smallest enclosing disks
- * of the two faces) are as in split_box. This is also the split of the
- * sub-prisms of a hexagonal prism.
+ * over, and the height is halved; the numbering, the bitwise-coincident faces
+ * of sibling sub-prisms and the sphere (centered midway between the smallest
+ * enclosing disks of the two faces) are as in split_box. This is also the split
+ * of the sub-prisms of a hexagonal prism.
  *
  * @param[out] sub_tiles receives the sub-tiles; must be empty
  * @param[in,out] leaf_tiles as in split_box
@@ -357,7 +361,7 @@ void split_hexagonal_prism(std::vector<Tile<Coord3D>> &sub_tiles,
  * - triangular prism: the same with the `prism_comparison` mode of
  *   `algebraic_projection_comparison` (`s + t <= 1` and `u <= 1`);
  * - hexagonal prism: the point is in the tile if it is in one of the three
- *   rhombic prism cells.
+ *   rectangular prism cells.
  *
  * @param coord point to test
  * @param c_radius circumscribed sphere of the tile
@@ -366,7 +370,7 @@ void split_hexagonal_prism(std::vector<Tile<Coord3D>> &sub_tiles,
  * @param helper_scalars helper scalars of the tile
  * @param shape validated 3D tile shape
  * @return whether the point is in the tile (boundary included up to the
- * tolerance of the cell test)
+ * tolerances of the cell test)
  * @pre The helpers were computed by initialize_tile_helpers_3D from the same
  * vertices.
  *
@@ -417,6 +421,10 @@ std::vector<std::pair<nodeidx_t, Coord3D>> generate_coords_in_tile_3D(
  * @param coord point to project
  * @param vertices vertices of the prism
  * @return the closest surface point
+ * @pre The point is finite (positions are checked before they get here). A
+ * NaN coordinate fails the slab test and yields a NaN surface point, whereas
+ * `point_in_convex_polygon` reports a NaN point as inside, so the two do not
+ * treat NaN alike.
  *
  * @see project_point_to_polygon_perimeter
  * @ingroup tiles

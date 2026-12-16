@@ -170,7 +170,7 @@ OptDisp<Coord2D> old_triangular(const Coord2D &d, const Mask<Coord2D> &mask) {
                std::fmax(vector_norm2(a0), vector_norm2(a1))))
     od.first = algebraic_projection_comparison<true>(
         od.second.displacement_, a0, a1, mask.helper_scalars_[0],
-        mask.helper_scalars_[1]);
+        stored_cell_tolerances<Coord2D>(mask.helper_scalars_));
   return od;
 }
 

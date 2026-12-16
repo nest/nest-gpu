@@ -57,8 +57,8 @@
  *   for the point test: the edge vectors of the cells that cover the tile (a
  *   cell is defined in `tile2d_geometry.h` and `tile3d_geometry.h`; one cell
  *   for a rectangle, triangle, box or triangular prism, three for a hexagon or
- *   hexagonal prism) and the determinant and the closing tolerance shared by
- *   the cells (see `algebraic_projection_comparison` in
+ *   hexagonal prism) and the determinant and the numerator tolerances shared
+ *   by the cells (see `algebraic_projection_comparison` in
  *   `coordinate_geometry.h`).
  * - A root tile is a tile of the grid. A split replaces a tile by its
  *   sub-tiles, which partition it. Splitting a tile several times builds a
@@ -142,8 +142,8 @@ inline void initialize_tile_vertices(
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param[out] helper_vectors edge vectors of the cells, empty on entry
- * @param[out] helper_scalars determinant and tolerance of the cells, empty on
- *        entry
+ * @param[out] helper_scalars determinant and numerator tolerances of the cells,
+ *        empty on entry
  * @param vertices vertices of the tile
  * @param shape tile shape
  * @pre `shape` is valid for the dimension (asserted).

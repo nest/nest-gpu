@@ -89,21 +89,33 @@
  *   a node the node test accepts) loses a connection. Every filter therefore
  *   widens its reach by `exact_filter_margin` (`mask_geometry.h`), far above
  *   the rounding that differs between the filters and the node test and far
- *   below real gaps, so the filters are exact up to that margin and never
- *   reject what the node test accepts. This includes the rejects on the
- *   bounding disks: far from the origin the node test and the tile tests round
- *   coordinates differently, so a node on the mask boundary can sit in a tile
- *   whose disk misses the mask disk by a few ulps. The tile filters run generic
- *   fast accepts and rejects first and then defer to the dimension- and
- *   shape-aware tests of `mask_geometry.h`. `OVERLAP_LEVEL::FULL` and `PARTIAL`
- *   only differ in how the leaf list of a tile is collected: the nodes of a
- *   `FULL` tile are node-tested as well. A tile (pair) that is accepted only
- *   costs node tests of its leaves, so the cost grows with the number of
- *   partially covered tiles. Masks are assumed not to be orders of magnitude
- *   larger than a tile: very large thin masks, whose tiles are mostly accepted
- *   without holding a node of the mask, can raise the runtime considerably.
- *   For distant connections, source and target masks limit which tiles enter
- *   these tests.
+ *   below real gaps, so the filters are exact up to that margin and do not
+ *   reject what the node test accepts. That rule holds under three conditions
+ *   (`EXACT_FILTER_REL_TOL`, `sapi_config.h`): the node test's band beyond the
+ *   mask boundary stays below the margin; parallelotope and simplex masks,
+ *   whose band grows as the angle between their edges shrinks (needles,
+ *   slivers, spike-like tetrahedra), add their band bound (`node_band_`) to
+ *   the margin; and the margin of a blueprint, and the cell tolerances of a
+ *   parallelotope or simplex blueprint, share one scale, `position_scale_`,
+ *   which bounds the positions its node test subtracts anywhere in the grid.
+ *   In 2D the margin exceeds the node test's measured overshoot beyond the
+ *   mask boundary by a factor of at least 12 at the worst placement
+ *   (`blueprint_headroom_test` fails below 10); a change to the margin
+ *   (`EXACT_FILTER_REL_TOL`, `node_band_`) or to the cell tolerances must
+ *   keep it above that overshoot. This includes the rejects on
+ *   the bounding disks: far from the origin the node test and the tile tests
+ *   round coordinates differently, so a node on the mask boundary can sit in a
+ *   tile whose disk misses the mask disk by a few ulps. The tile filters run
+ *   generic fast accepts and rejects first and then defer to the dimension-
+ *   and shape-aware tests of `mask_geometry.h`. `OVERLAP_LEVEL::FULL` and
+ *   `PARTIAL` only differ in how the leaf list of a tile is collected: the
+ *   nodes of a `FULL` tile are node-tested as well. A tile (pair) that is
+ *   accepted only costs node tests of its leaves, so the cost grows with the
+ *   number of partially covered tiles. Masks are assumed not to be orders of
+ *   magnitude larger than a tile: very large thin masks, whose tiles are mostly
+ *   accepted without holding a node of the mask, can raise the runtime
+ *   considerably. For distant connections, source and target masks limit which
+ *   tiles enter these tests.
  *
  * Mask parameters: `construct_mask` takes the shape's parameters as a flat
  * vector of `space_t` values, which the shape initializers check
@@ -209,6 +221,34 @@ template <Coordinate CoordT> struct Mask {
   MaskHelperScalars<CoordT> helper_scalars_;
 
   /**
+   * Bound on the distance from the origin of the positions a blueprint is
+   * applied to (see `scale_mask_to_positions`): twice the norm of the grid's
+   * bounding-box corner farthest from the origin, which bounds every node
+   * position, plus, with edge wrap, the farthest image displacement.
+   *
+   * The node test of a blueprint subtracts the driver's position from the
+   * candidate's, so its rounding grows with their distance from the origin,
+   * not only with the offset. 0 for source and target masks (their node test
+   * rounds in the mask's own absolute frame) and for a blueprint not yet
+   * scaled. It enters the cell tolerances of parallelotope and simplex
+   * blueprints and the margin of every filter (`exact_filter_margin`).
+   */
+  space_t position_scale_ = 0;
+
+  /**
+   * Largest distance from the mask at which its node test can still accept
+   * a node (`cell_acceptance_band`), an absolute length.
+   *
+   * Set for parallelotope and simplex masks at setup and again when a
+   * blueprint is scaled (`scale_mask_to_positions`); 0 for the other shapes,
+   * whose bands the relative margin covers. Every filter margin adds it
+   * (`exact_filter_margin`), so the filters keep the nodes of needle masks,
+   * masks whose edges meet at a small angle and thin simplices, whose band
+   * exceeds the relative margin.
+   */
+  space_t node_band_ = 0;
+
+  /**
    * @brief Node test of a source or target mask: whether `coord` is in the
    * mask.
    *
@@ -293,8 +333,9 @@ template <Coordinate CoordT> struct Mask {
    * the offset lies inside it or within the radius of its perimeter; 3D: a
    * convex-set query), the other convex shapes a convex-set query on the mask
    * support and the support of `B - A`, and shells their own blueprint test.
-   * The result is exact up to `exact_filter_margin` and never rejects a pair
-   * that holds a node pair the node test accepts.
+   * The result is exact up to `exact_filter_margin` and does not reject a pair
+   * that holds a node pair the node test accepts, within the conditions of
+   * `EXACT_FILTER_REL_TOL` (`sapi_config.h`).
    *
    * @pre the mask was built by `construct_mask`: `shape_` is a shape of the
    * dimension of `CoordT`
@@ -464,7 +505,8 @@ inline bool Mask<CoordT>::tiles_within_mask_range(const Tile<CoordT> &a,
   if (!a.c_radius_
            .coord_in_radius(b.c_radius_.origin_ - bounding_disk_.origin_,
                             b.c_radius_.radius_ + bounding_disk_.radius_ +
-                                exact_filter_margin(bounding_disk_, a.c_radius_,
+                                exact_filter_margin(position_scale_, node_band_,
+                                                    bounding_disk_, a.c_radius_,
                                                     b.c_radius_))
            .first)
     return false;
@@ -486,9 +528,10 @@ template <Coordinate CoordT>
 OVERLAP_LEVEL Mask<CoordT>::tile_overlap(const Tile<CoordT> &tile) const {
 
   if (!bounding_disk_
-           .overlapping_radi(
-               tile.c_radius_,
-               exact_filter_margin(bounding_disk_, tile.c_radius_))
+           .overlapping_radi(tile.c_radius_,
+                             exact_filter_margin(position_scale_, node_band_,
+                                                 bounding_disk_,
+                                                 tile.c_radius_))
            .first)
     return OVERLAP_LEVEL::NONE;
 

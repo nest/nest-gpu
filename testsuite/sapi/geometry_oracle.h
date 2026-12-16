@@ -60,6 +60,13 @@ inline void require(const bool condition, const std::string &what) {
     fail(what);
 }
 
+// A value in %g form for messages (std::to_string prints 1e-8 as 0.000000)
+inline std::string label(const double value) {
+  char buffer[32];
+  std::snprintf(buffer, sizeof buffer, "%g", value);
+  return buffer;
+}
+
 template <sapi::Coordinate CoordT> struct GeometryOracle;
 
 struct MaskDef {

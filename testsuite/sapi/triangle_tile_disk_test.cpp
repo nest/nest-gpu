@@ -85,7 +85,8 @@ void check_triangle(const Tile<Coord2D> &tile, const std::string &where,
 
   // Up to the margin of the tile filters: the closed-form disks of hexagon
   // sectors hold their rounded vertices only within a few ulps
-  const double reach = std::sqrt(disk.radius2_) + exact_filter_margin(disk);
+  const double reach =
+      std::sqrt(disk.radius2_) + exact_filter_margin(0., 0., disk);
   for (const auto &vertex : v)
     require(norm2(vertex - disk.origin_) <= reach * reach,
             "vertex outside the tile disk: " + where);

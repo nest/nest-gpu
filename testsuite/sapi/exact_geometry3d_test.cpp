@@ -34,6 +34,13 @@
 // farthest-vertex reject of its hole, the ellipsoid's, parallelepiped's and
 // tetrahedron's by GJK of their support functions. The masks range from inside
 // a single leaf (the anchor-in-tile accept) to several tiles.
+// Thin masks: needle parallelepipeds (end and side faces), parallelepipeds
+// and tetrahedra whose edges meet at a small angle, and tetrahedra with a
+// thin face opposite the corner, as source masks and as blueprints near and
+// off the origin. The node test accepts nodes up to its band beyond such a
+// face, which exceeds the relative margin; the farthest node it accepts must
+// keep its tile (tile_overlap) or tile pair (overlap_with_tile_surface,
+// tiles_within_mask_range), which the mask's node band in the margin ensures.
 
 #include <cstdio>
 #include <map>
@@ -190,6 +197,155 @@ void test_blueprints(const TileGrid<Coord3D> &tg, const GridCase &g,
           }
       }
 }
+// One face, edge or corner of a thin mask: a point on it relative to the
+// anchor and the outward direction in which nodes are probed
+struct ThinFace {
+  const char *name;
+  double thinness; // thickness, sine or height that makes the mask thin
+  MASK_SHAPE shape;
+  std::vector<space_t> params;
+  Coord3D point;
+  Coord3D normal;
+};
+
+// Farthest d in [0, 1e-2] with accepted(d), by a geometric scan and bisection
+// (acceptance is monotone along the normal beyond the face)
+template <typename Accepted>
+space_t farthest_accepted(const Accepted &accepted) {
+  space_t last = 0;
+  for (space_t d = 1e-16; d <= 1e-2; d *= 1.25)
+    if (accepted(d))
+      last = d;
+  space_t lo = last, hi = last == 0 ? 1e-16 : last * 1.25;
+  for (int it = 0; it < 200; ++it) {
+    const space_t mid = 0.5 * (lo + hi);
+    if (mid == lo || mid == hi)
+      break;
+    (accepted(mid) ? lo : hi) = mid;
+  }
+  return lo;
+}
+
+std::vector<ThinFace> thin_faces() {
+  const auto c3 = [](const double x, const double y, const double z) {
+    return construct_coord_3D(x, y, z);
+  };
+  std::vector<ThinFace> faces;
+  for (const double l : {1e-3, 1e-4, 1e-5, 1e-6}) {
+    const std::vector<space_t> needle{1, 0, 0, 0, l, 0, 0, 0, l};
+    faces.push_back({"needle end face", l, MASK_SHAPE::PARALLELEPIPED, needle,
+                     c3(1, 0, 0), c3(1, 0, 0)});
+    faces.push_back({"needle side face", l, MASK_SHAPE::PARALLELEPIPED, needle,
+                     c3(0, l, 0), c3(0, 1, 0)});
+  }
+  // Edges in the xy-plane meeting at the angle theta; the third edge leans
+  for (const double sine : {1e-5, 1e-6, 1e-7, 1e-8}) {
+    const double phi = 0.37, theta = std::asin(sine);
+    const Coord3D e0 = c3(std::cos(phi), std::sin(phi), 0);
+    const Coord3D e1 =
+        c3(0.8 * std::cos(phi + theta), 0.8 * std::sin(phi + theta), 0);
+    const Coord3D e2 = c3(0.3, 0.2, 1);
+    const std::vector<space_t> edges{e0.x_, e0.y_, e0.z_, e1.x_, e1.y_,
+                                     e1.z_, e2.x_, e2.y_, e2.z_};
+    faces.push_back({"sliver parallelepiped top face", sine,
+                     MASK_SHAPE::PARALLELEPIPED, edges, e2, c3(0, 0, 1)});
+    faces.push_back({"sliver tetrahedron bottom face", sine,
+                     MASK_SHAPE::TETRAHEDRAL, edges, (e0 + e1) * (1. / 3),
+                     c3(0, 0, -1)});
+    // An acute edge parallel to e2 (for the parallelepiped through -(e0 + e1)
+    // from the center, for the tetrahedron from its anchor to e2),
+    // probed from its midpoint along the bisector of the two faces meeting
+    // there, away from the cell
+    const double bisector = std::sqrt(vector_norm2(e0 + e1));
+    faces.push_back({"sliver parallelepiped acute edge", sine,
+                     MASK_SHAPE::PARALLELEPIPED, edges, (e0 + e1) * -1.,
+                     (e0 + e1) * (-1. / bisector)});
+    faces.push_back({"sliver tetrahedron acute edge", sine,
+                     MASK_SHAPE::TETRAHEDRAL, edges, e2 * 0.5,
+                     (e0 + e1) * (-1. / bisector)});
+  }
+  // Corners where two equally thin side faces meet: thin plates, probed
+  // along the diagonal between the two faces' normals
+  for (const double t : {1e-6, 1e-7}) {
+    const double diagonal = std::sqrt(0.5);
+    faces.push_back({"plate corner",
+                     t,
+                     MASK_SHAPE::PARALLELEPIPED,
+                     {1, 0, 0, 0, 1, 0, 0, 0, t},
+                     c3(1, 1, 0),
+                     c3(diagonal, diagonal, 0)});
+  }
+  // Apex at the anchor, the opposite face a small triangle in the plane x = 1
+  for (const double h : {1e-3, 1e-4})
+    faces.push_back({"tetrahedron opposite face",
+                     h,
+                     MASK_SHAPE::TETRAHEDRAL,
+                     {1, 0, 0, 1, h, 0, 1, 0, h},
+                     c3(1, h / 3, h / 3),
+                     c3(1, 0, 0)});
+  return faces;
+}
+
+// Center of a box tile of side `side` with `node` at its corner (edge, face)
+// nearest the mask, on the side of `normal`
+Coord3D tile_center_beyond(const Coord3D &node, const Coord3D &normal,
+                           const double side) {
+  const auto offset = [side](const space_t component) {
+    return component > 0 ? side / 2 : component < 0 ? -side / 2 : 0.;
+  };
+  return node + construct_coord_3D(offset(normal.x_), offset(normal.y_),
+                                   offset(normal.z_));
+}
+
+void check_thin_mask_filters() {
+  constexpr double SIDE = 1e-3;
+  char text[160];
+  for (const ThinFace &face : thin_faces())
+    for (const double x : {0., 10.}) {
+      const Coord3D frame = construct_coord_3D(x, 0, 0);
+      std::snprintf(text, sizeof text, "%s, thinness %g, at x = %g", face.name,
+                    face.thinness, x);
+
+      // Source mask placed at the frame
+      const auto source = construct_mask<Coord3D>(
+          face.shape, {x, 0, 0}, std::vector<space_t>(face.params), {});
+      const Coord3D on_face = frame + face.point;
+      const space_t d_source = farthest_accepted([&](const space_t d) {
+        return source.coord_in_mask(on_face + face.normal * d).first;
+      });
+      const Coord3D node = on_face + face.normal * d_source;
+      const Tile<Coord3D> tile(TILE_SHAPE::BOX,
+                               tile_center_beyond(node, face.normal, SIDE),
+                               {SIDE}, {});
+      geometry_test::require(source.tile_overlap(tile) != OVERLAP_LEVEL::NONE,
+                             std::string("tile of a source mask node "
+                                         "filtered out: ") +
+                                 text);
+
+      // Blueprint placed at a driver node at the frame
+      const auto blueprint = construct_mask<Coord3D>(
+          face.shape, {}, std::vector<space_t>(face.params), {});
+      const space_t d_blueprint = farthest_accepted([&](const space_t d) {
+        return blueprint.coord_in_mask(frame, on_face + face.normal * d).first;
+      });
+      const Coord3D pair_node = on_face + face.normal * d_blueprint;
+      const Tile<Coord3D> b_tile(
+          TILE_SHAPE::BOX, tile_center_beyond(pair_node, face.normal, SIDE),
+          {SIDE}, {});
+      const Tile<Coord3D> a_tile(
+          TILE_SHAPE::BOX, tile_center_beyond(frame, face.normal * -1., SIDE),
+          {SIDE}, {});
+      geometry_test::require(blueprint.overlap_with_tile_surface(frame, b_tile),
+                             std::string("tile of a blueprint node filtered "
+                                         "out: ") +
+                                 text);
+      geometry_test::require(blueprint.tiles_within_mask_range(a_tile, b_tile),
+                             std::string("tile pair of a blueprint node "
+                                         "filtered out: ") +
+                                 text);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -213,6 +369,7 @@ int main() {
         std::string("degenerate test: no overlaps or no gaps for ") +
             MASK_SHAPE_NAMES[uint8_t(shape)]);
   }
+  check_thin_mask_filters();
   std::printf("exact_geometry3d_test passed\n");
   return 0;
 }

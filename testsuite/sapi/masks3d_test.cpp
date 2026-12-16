@@ -125,7 +125,7 @@ void test_registry() {
               box.helper_vectors_.size() == 4 &&
               box.helper_vectors_[0] == construct_coord_3D(1, 2, 3) &&
               box.helper_vectors_[3] == construct_coord_3D(0, 0, 6) &&
-              box.helper_scalars_.size() == 2 && box.helper_scalars_[0] == 48,
+              box.helper_scalars_.size() == 4 && box.helper_scalars_[0] == 48,
           "parallelepiped mask from the registry");
 
   const auto tetrahedron =
@@ -142,7 +142,7 @@ void test_registry() {
                                   construct_coord_3D(5. / 3, 5. / 3, 5. / 3))) <
                   1e-12 &&
               tetrahedron.helper_vectors_.size() == 3 &&
-              tetrahedron.helper_scalars_.size() == 2,
+              tetrahedron.helper_scalars_.size() == 4,
           "tetrahedral mask from the registry");
 
   expect_rejected([&] { registry.get_creator("circular"); },

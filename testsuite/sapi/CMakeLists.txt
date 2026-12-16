@@ -89,6 +89,8 @@ node_test_scale_test.cpp
 stored_radius_test.cpp
 tile_disk_cover_test.cpp
 shifted_blueprint_test.cpp
+blueprint_headroom_test.cpp
+thin_tiles3d_test.cpp
 )
 
 # Tests that may run on more than one MPI process; the others are serial and

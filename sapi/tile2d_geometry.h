@@ -167,13 +167,14 @@ void initialize_hexagon_vertices(TileVertices<Coord2D> &vertices,
  * They are tested as the cell spanned at vertex 1 by the edges to vertices 0
  * and 2: the helper vectors are `vertices[0] - vertices[1]` and
  * `vertices[2] - vertices[1]`, the helper scalars the determinant and the
- * tolerance of that cell. A rectangle's vertex 3 is implied (vertex 0 +
- * vertex 2 - vertex 1): the point test never reads it, and the stored vertex
- * 3, which `Tile::support` and the projections use, differs from it only by
- * rounding, far below the filter margins.
+ * two numerator tolerances of that cell. A rectangle's vertex 3 is implied
+ * (vertex 0 + vertex 2 - vertex 1): the point test never reads it, and the
+ * stored vertex 3, which `Tile::support` and the projections use, differs from
+ * it only by rounding, far below the filter margins.
  *
  * @param[out] helper_vectors the two edge vectors, empty on entry
- * @param[out] helper_scalars determinant and tolerance, empty on entry
+ * @param[out] helper_scalars determinant and numerator tolerances, empty on
+ *        entry
  * @param vertices 3 or 4 vertices of the tile
  * @pre The vertices are not flat (the determinant is nonzero) (asserted).
  *
@@ -189,10 +190,11 @@ void initialize_helpers_2D(TileHelperVectors<Coord2D> &helper_vectors,
  * The hexagon is tested as three cells, each the rectangle spanned by two
  * opposite edges of the hexagon (for vertex `vix` in 0, 1 and 2: the edge to
  * vertex `vix + 1` and the vector to vertex `vix + 4`), so the helper vectors
- * are six: the two sides of each cell in order. The cells share their
- * determinant and, up to the offset of their corner (covered by the edge
- * length), their tolerance, so the helper scalars are two, taken from the first
- * cell.
+ * are six: the two sides of each cell in order. The cells are congruent, so
+ * they share their determinant and their edge lengths; the tolerances also
+ * grow with the corner's distance from the origin, which differs per cell,
+ * so they are taken from the corner farthest from the origin and cover all
+ * three. The helper scalars are the determinant and the two tolerances.
  *
  * Hexagon tiles are regular (built from one side length): the tile radius is
  * the side and the sector disks of `split_hexagon` have a squared radius of
@@ -200,7 +202,8 @@ void initialize_helpers_2D(TileHelperVectors<Coord2D> &helper_vectors,
  * own cells and disks.
  *
  * @param[out] helper_vectors the six edge vectors, empty on entry
- * @param[out] helper_scalars determinant and tolerance, empty on entry
+ * @param[out] helper_scalars determinant and numerator tolerances, empty on
+ *        entry
  * @param vertices the 6 vertices of the tile
  * @pre The vertices are not flat (the determinant is nonzero) (asserted).
  *

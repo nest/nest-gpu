@@ -23,13 +23,102 @@
 // 2D coordinate primitives on the unit square and a few more points: sums,
 // differences, scaling, dot product, squared norm and distance, distance,
 // midpoint, projection, circumscribed center, the circumscribed radius
-// containment test and rotation of displacements. Serial.
+// containment test and rotation of displacements. The vertex order of
+// sort_triangular_vertices for right, isosceles (right, 120 degree and acute
+// apex) and equilateral triangles, in every vertex order, far from the origin
+// and in a tilted 3D plane. Serial.
+
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <numbers>
+#include <span>
+#include <string>
 
 #include "coordinate_geometry.h"
 
 using namespace sapi;
 
+namespace {
+void require(const bool condition, const std::string &what) {
+  if (!condition) {
+    std::fprintf(stderr, "coordinate_test: %s\n", what.c_str());
+    std::abort();
+  }
+}
+
+struct TriangleCase {
+  const char *name;
+  std::array<Coord2D, 3> vertices;
+  // Indices of the base vertices (hypotenuse, isosceles base or largest
+  // edge); both -1 for the equilateral triangle, where any edge is a base
+  std::array<int, 2> base;
+};
+
+// The result is a cyclic rotation A, B, C of the vertices with AB the
+// expected base; checked for every order of the input vertices
+template <Coordinate CoordT>
+void check_sorted(const TriangleCase &c, const std::array<CoordT, 3> &points,
+                  const char *where) {
+  constexpr std::array<std::array<vertidx_t, 3>, 6> orders{
+      {{0, 1, 2}, {1, 2, 0}, {2, 0, 1}, {0, 2, 1}, {2, 1, 0}, {1, 0, 2}}};
+  const std::string at = std::string(c.name) + " triangle " + where;
+  for (const auto &order : orders) {
+    const std::array<CoordT, 3> in{points[order[0]], points[order[1]],
+                                   points[order[2]]};
+    const auto [a, b, sorted_c] =
+        sort_triangular_vertices(std::span<const CoordT, 3>(in));
+    require(b == (a + 1) % 3 && sorted_c == (b + 1) % 3,
+            "not a cyclic rotation: " + at);
+    if (c.base[0] < 0)
+      continue;
+    const int base_a = order[a], base_b = order[b];
+    require((base_a == c.base[0] && base_b == c.base[1]) ||
+                (base_a == c.base[1] && base_b == c.base[0]),
+            "wrong base: " + at);
+  }
+}
+
+void test_sort_triangular_vertices() {
+  const space_t root3 = std::numbers::sqrt3;
+  const std::array<TriangleCase, 7> cases{{
+      {"3-4-5 right", {{{0, 0}, {4, 0}, {0, 3}}}, {1, 2}},
+      // Half of a split equilateral triangle, as the tiles round it
+      {"30-60-90 right", {{{0, 0}, {0.5, 0}, {0.5, root3 / 2}}}, {0, 2}},
+      {"isosceles right", {{{0, 0}, {1, 0}, {0, 1}}}, {1, 2}},
+      {"isosceles 120 degree",
+       {{{-root3 / 2, 0}, {root3 / 2, 0}, {0, 0.5}}},
+       {0, 1}},
+      // Base shorter than the equal sides: still the base
+      {"isosceles acute", {{{-0.2, 0}, {0.2, 0}, {0, 3}}}, {0, 1}},
+      {"scalene obtuse", {{{0, 0}, {5, 0}, {1, 1.5}}}, {0, 1}},
+      {"equilateral", {{{0, 0}, {1, 0}, {0.5, root3 / 2}}}, {-1, -1}},
+  }};
+  for (const auto &c : cases) {
+    check_sorted(c, c.vertices, "at the origin");
+
+    std::array<Coord2D, 3> far;
+    for (vertidx_t v = 0; v < 3; ++v)
+      far[v] = c.vertices[v] + construct_coord_2D(1234.5, -987.3);
+    check_sorted(c, far, "far from the origin");
+
+    // A tilted plane through (3, -2, 5) spanned by orthonormal u and v
+    const Coord3D u = construct_coord_3D(2. / 3, 2. / 3, 1. / 3);
+    const Coord3D v = construct_coord_3D(-1. / std::numbers::sqrt2,
+                                         1. / std::numbers::sqrt2, 0.);
+    std::array<Coord3D, 3> tilted;
+    for (vertidx_t k = 0; k < 3; ++k)
+      tilted[k] = construct_coord_3D(3., -2., 5.) + u * c.vertices[k].x_ +
+                  v * c.vertices[k].y_;
+    check_sorted(c, tilted, "in a tilted 3D plane");
+  }
+}
+} // namespace
+
 int main() {
+  test_sort_triangular_vertices();
+
   const Coord2D coordA = construct_coord_2D(0, 0);
   const Coord2D coordB = construct_coord_2D(0, 1);
   const Coord2D coordC = construct_coord_2D(1, 0);

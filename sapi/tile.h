@@ -76,9 +76,9 @@ namespace sapi {
  * is computed from the vertices on every call that needs it (sampling and
  * `project_point_to_surface`). The vertices and helper data live in
  * fixed-capacity inline storage, so a tile needs no heap allocation for them.
- * The measured sizes are 320 B for `Tile<Coord2D>` and 592 B for
+ * The measured sizes are 328 B for `Tile<Coord2D>` and 608 B for
  * `Tile<Coord3D>` (`sizeof`), where the 3D capacities (12 vertices,
- * 7 helper vectors, 2 helper scalars) are set by the hexagonal prism.
+ * 7 helper vectors, 4 helper scalars) are set by the hexagonal prism.
  *
  * Tiles are not synchronized. A tile shared between threads, such as the
  * tile of a `TilePosition`, is split under that position's `tile_lock_`.
@@ -109,7 +109,10 @@ template <Coordinate CoordT> struct Tile {
    * geometry halves exactly at every split level but the stored vertices do
    * not, and a derived radius can miss a rounded vertex by a few ulps, which
    * the tolerance of the test does not cover for small tiles far from the
-   * origin (root tiles have no fallback). Nonzero radii are set through
+   * origin (root tiles have no fallback). The constructors then widen it once
+   * over the rounding of the stored vertices with the tile's distance from
+   * the origin (`CircumscribedRadius::widen_over_vertex_rounding`), so a node
+   * on an exact vertex of a far tile passes too. Nonzero radii are set through
    * `CircumscribedRadius::set_radius2` or `construct_circumscribed_radius`,
    * which also keep `radius_`.
    */
@@ -361,6 +364,7 @@ Tile<CoordT>::Tile(const TILE_SHAPE shape, const CoordT &origin,
 
   initialize_tile_vertices(vertices_, c_radius_, side_lengths, angular_offsets,
                            shape_);
+  c_radius_.widen_over_vertex_rounding();
   initialize_tile_helpers(helper_vectors_, helper_scalars_, vertices_, shape_);
 }
 
@@ -368,7 +372,9 @@ template <Coordinate CoordT>
 Tile<CoordT>::Tile(const TILE_SHAPE shape,
                    CircumscribedRadius<CoordT> &&c_radius,
                    const TileVertices<CoordT> &vertices) noexcept
-    : shape_(shape), c_radius_(std::move(c_radius)), vertices_(vertices) {}
+    : shape_(shape), c_radius_(std::move(c_radius)), vertices_(vertices) {
+  c_radius_.widen_over_vertex_rounding();
+}
 
 template <Coordinate CoordT>
 Tile<CoordT>::Tile(Tile &&t) noexcept

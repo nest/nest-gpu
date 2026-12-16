@@ -214,7 +214,11 @@ inline WrapGeometry<CoordT> GFCollection<CoordT>::wrap_geometry() const {
  *
  * A triangle face of a single tile (x and y dimension 1; prisms may stack it
  * along z) has no partner: its centroid is its vertex mean, off its origin;
- * that offset is added to the mean before the result is negated.
+ * that offset is added to the mean before the result is negated. The test
+ * looks at the x dimension only: a triangle grid needs an even x unless the
+ * face is a single tile (`check_face_dimensions`), so a far corner of x
+ * position 0 means x dimension 1 and hence y dimension 1. If that rule is
+ * relaxed, the test must also check y.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param gfc collection of the grid, built with its origin at 0

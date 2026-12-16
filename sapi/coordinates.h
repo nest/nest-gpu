@@ -743,8 +743,8 @@ static_assert(Coordinate<Coord2D> && Coordinate<Coord3D>);
  * points). A k-simplex is the convex hull of k + 1 affinely independent
  * points (S. Boyd, L. Vandenberghe, Convex Optimization, Cambridge University
  * Press, 2004, section 2.2.4, "Simplexes", eq. (2.7),
- * https://doi.org/10.1017/CBO9780511804441; free copy at
- * https://web.stanford.edu/~boyd/cvxbook/).
+ * https://doi.org/10.1017/CBO9780511804441; readable, not openly licensed,
+ * free copy from the authors: https://web.stanford.edu/~boyd/cvxbook/).
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @see convex_sets_intersect
@@ -864,6 +864,15 @@ template <Coordinate CoordT> struct CircumscribedRadius {
   void set_radius2(const space_t radius2);
 
   /**
+   * @brief Widens the radius over the rounding of a tile's stored vertices.
+   *
+   * Adds `TILE_DISK_REL_TOL * (|origin_| + 3 radius_)` to the radius, so a
+   * node on an exact vertex of a tile far from the origin passes the disk
+   * test of `coord_in_tile`. Called once by the tile constructors.
+   */
+  void widen_over_vertex_rounding();
+
+  /**
    * @brief Whether a displacement from the origin lies within the radius.
    *
    * The comparison is the tolerant `leq_test` of the squared distance against
@@ -914,8 +923,9 @@ template <Coordinate CoordT> struct CircumscribedRadius {
    * Tests the origin of the other disk against this disk widened by the other
    * radius and `margin`. The filters that call it pass `exact_filter_margin`,
    * so the test only admits false positives (which the per-node test then
-   * rejects) and never rejects a pair whose shapes touch: the tile filters are
-   * one-sided prefilters and the node test defines the connections.
+   * rejects) and does not reject a pair whose shapes touch, within the
+   * conditions of `EXACT_FILTER_REL_TOL` (`sapi_config.h`): the tile filters
+   * are one-sided prefilters and the node test defines the connections.
    *
    * @param cr the other disk
    * @param margin absolute widening of the reach
@@ -996,6 +1006,14 @@ template <Coordinate CoordT>
 inline void CircumscribedRadius<CoordT>::set_radius2(const space_t radius2) {
   radius2_ = radius2;
   radius_ = std::sqrt(radius2);
+}
+
+template <Coordinate CoordT>
+inline void CircumscribedRadius<CoordT>::widen_over_vertex_rounding() {
+  const space_t radius =
+      radius_ +
+      TILE_DISK_REL_TOL * (std::sqrt(vector_norm2(origin_)) + 3 * radius_);
+  set_radius2(radius * radius);
 }
 
 template <Coordinate CoordT>

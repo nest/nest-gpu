@@ -163,6 +163,77 @@ inline void initialize_mask_helpers(Mask<CoordT> &mask,
       assert(false && "Invalid mask shape");
     }
   }
+  // The node band of parallelotopes and simplices, which every filter margin
+  // adds; a blueprint is scaled again before the per-pair tests
+  scale_mask_to_positions(mask, 0.);
+}
+
+/**
+ * @brief Sizes a blueprint's rounding allowances for the positions it is
+ * applied to.
+ *
+ * The node test of a blueprint tests the difference of two node positions
+ * minus the anchor, so its rounding grows with the positions' distance from
+ * the origin: cell tolerances sized from the anchor alone drop nodes on the
+ * boundary of a small blueprint applied far from the origin. The scale is
+ * stored in `position_scale_`, which every filter margin includes
+ * (`exact_filter_margin`); parallelotope and simplex blueprints also widen
+ * their cell tolerances to the corner norm `position_scale + |anchor|` and set
+ * their `node_band_` from it (`cell_acceptance_band`). The curved shapes keep
+ * their tolerances: the scale only widens their margins. Mask setup
+ * (`initialize_mask_helpers`) runs it with a scale of 0, which leaves the
+ * tolerances as computed and sets the band of every mask. Call it once more on
+ * the blueprint, before the per-pair tests; the scale holds
+ * for the edge-wrap copies (`shift_blueprints`), whose anchor moves by the
+ * image displacement that the scale includes.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param[in,out] mask the blueprint, with its helpers initialized
+ * @param position_scale bound on the norms the node test subtracts: twice the
+ *        norm of the grid's bounding-box corner farthest from the origin
+ *        (`BoundingBox::max_coord_norm`) plus, with edge wrap, the farthest
+ *        image displacement (`WrapGeometry::max_image_displacement`)
+ *
+ * @ingroup masks
+ */
+template <Coordinate CoordT>
+inline void scale_mask_to_positions(Mask<CoordT> &mask,
+                                    const space_t position_scale) {
+  mask.position_scale_ = position_scale;
+
+  bool simplex = false;
+  std::size_t first_edge = 0;
+  switch (mask.shape_) {
+  case MASK_SHAPE::PARALLELOGRAM:
+  case MASK_SHAPE::PARALLELEPIPED:
+    first_edge = 1;
+    break;
+
+  case MASK_SHAPE::TRIANGULAR:
+  case MASK_SHAPE::TETRAHEDRAL:
+    simplex = true;
+    break;
+
+  default:
+    return;
+  }
+
+  // (position_scale + |anchor|)^2, exactly |anchor|^2 for a scale of 0
+  const space_t anchor_norm2 = vector_norm2(mask.anchor_);
+  const space_t corner_norm2 =
+      anchor_norm2 +
+      position_scale * (position_scale + 2 * std::sqrt(anchor_norm2));
+  const CellEdges<CoordT> edges(mask.helper_vectors_.data() + first_edge,
+                                CoordT::D);
+  assert(CoordT::D < mask.helper_scalars_.size());
+  cell_tolerances<CoordT>(edges, corner_norm2,
+                          stored_cell_tolerances<CoordT>(mask.helper_scalars_));
+  mask.node_band_ =
+      simplex
+          ? cell_acceptance_band<true, CoordT>(
+                edges, stored_cell_tolerances<CoordT>(mask.helper_scalars_))
+          : cell_acceptance_band<false, CoordT>(
+                edges, stored_cell_tolerances<CoordT>(mask.helper_scalars_));
 }
 
 /**
@@ -380,22 +451,43 @@ inline OptDisp<CoordT> coord_in_mask(const CoordT &a, const CoordT &b,
  * given disks (the mask's bounding disk, the circumscribed disks of tiles, and
  * a node as a disk of radius 0). The rounding of the node tests and of the
  * filters grows with the sizes and the coordinates of all of them, so the
- * margin covers it and no pair that the node test accepts is rejected, while it
- * stays far below real gaps. It admits only false positives (about one part in
- * 10^9 of the scale), which the node test then rejects, so connection results
- * do not change.
+ * margin covers it and stays far below real gaps. No pair that the node test
+ * accepts is rejected while the node test's band beyond the mask boundary
+ * stays below the margin (see `EXACT_FILTER_REL_TOL`, at `sapi_config.h`). It
+ * admits only false positives (about one part in 10^9 of the scale, plus the
+ * node band), which the node test then rejects, so connection results do not
+ * change.
+ *
+ * A blueprint's node test also rounds in the positions it subtracts, which
+ * can lie far from the tiles and disks of the filter; the mask's
+ * `position_scale_` covers them, so the margin keeps up with the wider band of
+ * a scaled blueprint (`scale_mask_to_positions`).
+ *
+ * The mask's `node_band_` is added as it is: around needle masks, masks
+ * whose edges meet at a small angle and thin simplices, the node test accepts
+ * nodes farther out than the relative margin reaches. In 2D the margin exceeds
+ * the node test's measured overshoot beyond the mask boundary by a factor of
+ * at least 12 at the worst placement; a change to the margin or to the cell
+ * tolerances must keep it above that overshoot.
  *
  * @tparam Disks types with `radius2_` and `origin_` members, such as
  *         `CircumscribedRadius`
+ * @param position_scale the mask's `position_scale_` (0 for source and target
+ *        masks)
+ * @param node_band the mask's `node_band_`
  * @param disks the disks involved in the filter
  * @return the absolute margin
  *
  * @ingroup masks
  */
 template <typename... Disks>
-inline space_t exact_filter_margin(const Disks &...disks) {
+inline space_t exact_filter_margin(const space_t position_scale,
+                                   const space_t node_band,
+                                   const Disks &...disks) {
   return EXACT_FILTER_REL_TOL *
-         std::sqrt(((disks.radius2_ + vector_norm2(disks.origin_)) + ...));
+             std::sqrt(position_scale * position_scale +
+                       ((disks.radius2_ + vector_norm2(disks.origin_)) + ...)) +
+         node_band;
 }
 
 /**

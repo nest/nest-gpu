@@ -169,11 +169,20 @@ int main() {
                             vertex - subtile->c_radius_.origin_);
                         // Obtuse triangle tiles hold their apex inside
                         // their smallest enclosing disk, not on its boundary;
-                        // the other vertices lie on the tile circle
-                        assert(subtile->shape_ == TILE_SHAPE::TRIANGLE
-                                   ? subtile->c_radius_.disp_in_radius(sub_disp)
-                                   : almost_equal(subtile->c_radius_.radius2_,
-                                                  sub_disp.distance2_));
+                        // the other vertices lie on the tile circle before
+                        // the widening over vertex rounding
+                        [[maybe_unused]] const space_t vertex_distance =
+                            std::sqrt(sub_disp.distance2_);
+                        assert(
+                            subtile->shape_ == TILE_SHAPE::TRIANGLE
+                                ? subtile->c_radius_.disp_in_radius(sub_disp)
+                                : almost_equal(subtile->c_radius_.radius_,
+                                               vertex_distance +
+                                                   TILE_DISK_REL_TOL *
+                                                       (std::sqrt(vector_norm2(
+                                                            subtile->c_radius_
+                                                                .origin_)) +
+                                                        3 * vertex_distance)));
                         assert(parent_tile->c_radius_.disp_in_radius(par_disp));
                         assert(parent_tile->coord_in_tile(vertex));
                         assert(subtile->coord_in_tile(vertex));

@@ -38,6 +38,11 @@
 //   test_bounding     every tile's vertices in its leaf box, each tile once
 //   test_dimensions   triangular prism grids even in x, hexagonal prism grids
 //                     even in y (single-tile faces excepted), any z; message
+//   test_odd_prisms   each odd triangular prism tile is its even partner
+//                     reflected through their shared origin, at any angles
+//   test_centered     centered_grid_origin puts the mean of the tile centroids
+//                     at 0 for every shape, dimensions 1 to 7, random sides
+//                     and angles
 
 #include <algorithm>
 #include <array>
@@ -49,12 +54,14 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "bounding_box.h"
 #include "coordinate_geometry.h"
 #include "creator_registry.h"
 #include "gf_creators.h"
+#include "grid_centering.h"
 #include "grid_generation.h"
 #include "rng_creators.h"
 #include "thread_aligned_array.h"
@@ -453,6 +460,108 @@ void test_dimensions(const Registries &reg) {
   require(!accepted(reg, TILE_SHAPE::RECTANGLE, {2, 2, 2}, message),
           "2D shape in a 3D grid");
 }
+// The odd triangular prism of a pair is the even one turned by 180 degrees
+// about the prism's own z axis before the grid's rotation, and the prism is
+// symmetric in z, so it is the even prism reflected through their shared
+// origin, also when the grid is tilted (second and third angles nonzero)
+void test_odd_prisms(const Built &b, const GridCase &c,
+                     const std::vector<space_t> &angles) {
+  if (c.shape != TILE_SHAPE::TRIANGULAR_PRISM || c.dims[0] < 2)
+    return;
+  const std::string at = where(c, angles);
+  for (const auto &pos : b.grid.positions_) {
+    if (pos.position_[0] % 2)
+      continue;
+    auto partner_position = pos.position_;
+    ++partner_position[0];
+    const auto &partner = b.grid
+                              .positions_[static_cast<std::size_t>(
+                                  b.gfc.compute_index(partner_position))]
+                              .tile_;
+    const V3 shared = geometry3d_test::from(pos.tile_.c_radius_.origin_);
+    require(geometry3d_test::norm(
+                geometry3d_test::from(partner.c_radius_.origin_) - shared) <=
+                scale(c),
+            "odd prism off its partner's origin: " + at);
+    for (const auto &vertex : pos.tile_.vertices_) {
+      const V3 reflected = shared * 2 - geometry3d_test::from(vertex);
+      real nearest = std::numeric_limits<real>::infinity();
+      for (const auto &odd : partner.vertices_)
+        nearest =
+            std::min(nearest, geometry3d_test::norm(geometry3d_test::from(odd) -
+                                                    reflected));
+      require(nearest <= scale(c),
+              "odd prism not the reflected even prism: " + at);
+    }
+  }
+}
+
+// Mean of the tile centroids (vertex means) of a grid built at the centered
+// origin, against the grid's extent
+void test_centered(const Registries &reg) {
+  std::mt19937 gen(20261216);
+  std::uniform_real_distribution<space_t> side(0.2, 3.);
+  std::uniform_real_distribution<space_t> angle(-360., 360.);
+  const std::array<std::pair<TILE_SHAPE, std::size_t>, 3> shapes{
+      {{TILE_SHAPE::BOX, 3},
+       {TILE_SHAPE::TRIANGULAR_PRISM, 3},
+       {TILE_SHAPE::HEXAGONAL_PRISM, 2}}};
+  long grids = 0;
+  for (const auto &[shape, max_sides] : shapes)
+    for (tileidx_t nx = 1; nx <= 7; ++nx)
+      for (tileidx_t ny = 1; ny <= 7; ++ny)
+        for (tileidx_t nz = 1; nz <= 7; ++nz) {
+          const bool single_face = nx == 1 && ny == 1;
+          if (!single_face &&
+              ((shape == TILE_SHAPE::TRIANGULAR_PRISM && nx % 2) ||
+               (shape == TILE_SHAPE::HEXAGONAL_PRISM && ny % 2)))
+            continue;
+          GridParameters parameters;
+          parameters.grid_dimensions_ = {nx, ny, nz};
+          parameters.tile_type_ = name(shape);
+          const std::size_t count = 1 + gen() % max_sides;
+          for (std::size_t k = 0; k < count; ++k)
+            parameters.tile_side_lengths_.push_back(side(gen));
+          parameters.tile_angular_offsets_ = {angle(gen), angle(gen),
+                                              angle(gen)};
+          const auto origin = centered_grid_origin<Coord3D>(parameters);
+          const auto gfc = construct_gf_collection<Coord3D>(
+              origin, parameters.grid_dimensions_, parameters.tile_type_,
+              parameters.tile_side_lengths_, parameters.tile_angular_offsets_,
+              reg.gscr, reg.socr, reg.ctcr);
+
+          V3 sum{0, 0, 0};
+          real extent = 0;
+          for (tileidx_t i = 0; i < nx; ++i)
+            for (tileidx_t j = 0; j < ny; ++j)
+              for (tileidx_t k = 0; k < nz; ++k) {
+                const GridPosition<Coord3D> position{i, j, k};
+                const GridPositionParity<Coord3D> parity{evenTix(i), evenTix(j),
+                                                         evenTix(k)};
+                const auto tile =
+                    gfc.create_tile(gfc.shift_origin(position, parity), parity);
+                V3 centroid{0, 0, 0};
+                for (const auto &vertex : tile.vertices_) {
+                  centroid = centroid + geometry3d_test::from(vertex);
+                  extent = std::max(extent, geometry3d_test::norm(
+                                                geometry3d_test::from(vertex)));
+                }
+                sum = sum + centroid * (real(1) / tile.vertices_.size());
+              }
+          const real mean_norm =
+              geometry3d_test::norm(sum) / real(nx * ny * nz);
+          char text[160];
+          std::snprintf(text, sizeof text,
+                        "centered %s grid %ldx%ldx%ld: centroid mean %Lg "
+                        "from 0, extent %Lg",
+                        name(shape).c_str(), long(nx), long(ny), long(nz),
+                        mean_norm, extent);
+          require(mean_norm <= 1e-14L * (1 + extent), text);
+          ++grids;
+        }
+  require(grids > 500, "too few centered grids checked");
+}
+
 } // namespace
 
 int main() {
@@ -464,6 +573,7 @@ int main() {
   initialize_ctc_registry(reg.ctcr);
 
   test_dimensions(reg);
+  test_centered(reg);
   for (const auto &c : CASES) {
     const Built still = build(gc_array, reg, c, {});
     for (const auto &angles : ANGLES) {
@@ -473,6 +583,7 @@ int main() {
       test_wrap(b, c, angles);
       test_rigid(b, still, c, angles);
       test_bounding(b, c, angles);
+      test_odd_prisms(b, c, angles);
     }
   }
   std::printf("tile3d_grid_gen_test passed\n");

@@ -809,13 +809,17 @@ template <typename QueueT> bool discard_pending_entry(QueueT &queue) {
  * Timed as `mask_param_time`. The blueprint, source and target masks are
  * created by name from the registry of the shapes (`create_mask_collection`,
  * which throws for an unknown name or invalid parameters, before the clone's
- * OpenMP region), and one copy of the collection per thread is stored in
- * `mc_array_`. The caller releases `mc_array_` when the call is done.
+ * OpenMP region). A blueprint is then scaled to the positions it is applied
+ * to (`scale_mask_to_positions`), and one copy of the collection per thread
+ * is stored in `mc_array_`. The caller releases `mc_array_` when the call is
+ * done.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param manager the dimension-independent state of the manager
  * @param[in,out] state the state of the dimension; `mc_array_` is set
  * @param mask_parameters blueprint, source and target masks
+ * @param blueprint_position_scale the blueprint's position scale (see
+ *        `Mask::position_scale_`); unused without a blueprint
  * @throws std::invalid_argument as `create_mask_collection`.
  *
  * @ingroup manager
@@ -823,10 +827,11 @@ template <typename QueueT> bool discard_pending_entry(QueueT &queue) {
 template <Coordinate CoordT>
 void initialize_mask_parameters(SpatialManagerState &manager,
                                 DimensionState<CoordT> &state,
-                                const MaskParameters &mask_parameters) {
+                                const MaskParameters &mask_parameters,
+                                const space_t blueprint_position_scale) {
   ScopedTimer mpt(manager.rank_timer_registry_, "mask_param_time");
 
-  const auto mask_collection = create_mask_collection<CoordT>(
+  auto mask_collection = create_mask_collection<CoordT>(
       mask_parameters.mask_blueprint_name_,
       mask_parameters.mask_blueprint_params_,
       mask_parameters.mask_blueprint_offset_, mask_parameters.source_mask_name_,
@@ -834,6 +839,9 @@ void initialize_mask_parameters(SpatialManagerState &manager,
       mask_parameters.source_mask_offset_, mask_parameters.target_mask_name_,
       mask_parameters.target_mask_origin_, mask_parameters.target_mask_params_,
       mask_parameters.target_mask_offset_, state.mk_registry_);
+  if (mask_collection.has_blueprint())
+    scale_mask_to_positions(mask_collection.blueprint_,
+                            blueprint_position_scale);
 
   state.mc_array_.clone(mask_collection);
 }
@@ -981,7 +989,15 @@ compute_spatial_connections(SpatialManagerState &manager,
   const auto &dist_tns_target =
       manager.cached_distributed_tiled_node_sequences_.at(target_index);
 
-  initialize_mask_parameters(manager, state, mask_parameters);
+  // A blueprint's node test subtracts two positions of the grid and, with
+  // edge wrap, the displacement of an image
+  const space_t position_scale =
+      2 * state.tile_grid_.bounding_box_.max_coord_norm() +
+      (connection_parameters.edge_wrap_
+           ? state.wrap_geometry_.max_image_displacement()
+           : 0.);
+
+  initialize_mask_parameters(manager, state, mask_parameters, position_scale);
   initialize_connection_parameters(manager, state, connection_parameters);
 
   // A blueprint whose closest image of some pair could be two periods away
@@ -1058,7 +1074,7 @@ CoordinatesVector get_nodes(SpatialManagerState &manager,
           ? &manager.cached_distributed_tiled_node_sequences_.at(index.value())
           : nullptr;
 
-  initialize_mask_parameters(manager, state, mask_parameters);
+  initialize_mask_parameters(manager, state, mask_parameters, 0.);
 
   ScopedTimer sst(manager.rank_timer_registry_, "spatial_slicing_time");
 
