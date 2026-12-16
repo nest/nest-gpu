@@ -91,7 +91,7 @@ void test_cells_2D(std::mt19937_64 &rng) {
         const auto edges = cell_edges_2D(scale, thin);
         const CellEdges<Coord2D> cell(edges);
         const space_t det = cell_determinant<Coord2D>(cell);
-        const space_t tol = cell_tolerance<Coord2D>(cell, corner);
+        const space_t tol = cell_tolerance<Coord2D>(cell, vector_norm2(corner));
         const double outside = OUTSIDE * (scale + offset);
 
         for (int i = 0; i < SAMPLES; ++i) {
@@ -146,7 +146,7 @@ void test_cells_3D(std::mt19937_64 &rng) {
             construct_coord_3D(0.1 * scale, -0.2 * scale, 0.8 * scale)};
         const CellEdges<Coord3D> cell(edges);
         const space_t det = cell_determinant<Coord3D>(cell);
-        const space_t tol = cell_tolerance<Coord3D>(cell, corner);
+        const space_t tol = cell_tolerance<Coord3D>(cell, vector_norm2(corner));
         const double outside = OUTSIDE * (scale + offset);
         const Coord3D normal0 =
             vector_cross(edges[1], edges[2]) *
@@ -238,13 +238,15 @@ void test_hexagon_corner(std::mt19937_64 &rng) {
             hexagon.helper_vectors_[2 * cell + 1]};
         // The cells' edges agree only up to rounding: a relative slack far
         // below the factor (up to about 2) by which one corner can miss
-        require(cell_tolerance<Coord2D>(edges, hexagon.vertices_[cell]) <=
+        require(cell_tolerance<Coord2D>(
+                    edges, vector_norm2(hexagon.vertices_[cell])) <=
                     hexagon.helper_scalars_[1] * (1 + 1e-9),
                 at("hexagon tolerance misses a cell corner", scale, 0));
         const std::array<Coord3D, 3> edges3{prism.helper_vectors_[2 * cell],
                                             prism.helper_vectors_[2 * cell + 1],
                                             prism.helper_vectors_[6]};
-        require(cell_tolerance<Coord3D>(edges3, prism.vertices_[cell]) <=
+        require(cell_tolerance<Coord3D>(edges3,
+                                        vector_norm2(prism.vertices_[cell])) <=
                     prism.helper_scalars_[1] * (1 + 1e-9),
                 at("hexagonal prism tolerance misses a cell corner", scale, 0));
       }

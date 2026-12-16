@@ -102,7 +102,8 @@ void initialize_ellipsoidal_mask_helpers(
  *   tolerance of the cell test (`cell_determinant`, `cell_tolerance` with
  *   `anchor_` as the corner; the cell's own corner
  *   `anchor_ - helper_vectors_[0]` is at a distance from the origin within
- *   `|anchor_|` plus the sum of the half-edge lengths);
+ *   `|anchor_|` plus the sum of the half-edge lengths; a blueprint's
+ *   tolerance is rescaled by `scale_mask_to_positions`);
  * - `bounding_disk_`: the bounding sphere, centered on the anchor, through the
  *   farthest corner, with the squared radius scaled by
  *   `1 + 2 * EXACT_FILTER_REL_TOL`, like the parallelogram's disk.
@@ -132,7 +133,8 @@ void initialize_parallelepiped_mask_helpers(
  * - `helper_vectors_`: `{a0, a1, a2}`;
  * - `helper_scalars_`: the determinant of the three edges and the closing
  *   tolerance of the cell test (`cell_determinant`, `cell_tolerance` with
- *   `anchor_` as the corner);
+ *   `anchor_` as the corner; a blueprint's tolerance is rescaled by
+ *   `scale_mask_to_positions`);
  * - `bounding_disk_`: the smallest ball holding `{0, a0, a1, a2}`
  *   (`smallest_enclosing_ball`), centered on the tetrahedron and not on the
  *   anchor, with the squared radius scaled by `1 + 2 * EXACT_FILTER_REL_TOL`

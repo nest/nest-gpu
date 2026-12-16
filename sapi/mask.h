@@ -210,6 +210,21 @@ template <Coordinate CoordT> struct Mask {
   MaskHelperScalars<CoordT> helper_scalars_;
 
   /**
+   * Bound on the distance from the origin of the positions a blueprint is
+   * applied to (see `scale_mask_to_positions`): twice the norm of the grid's
+   * bounding-box corner farthest from the origin, which bounds every node
+   * position, plus, with edge wrap, the farthest image displacement.
+   *
+   * The node test of a blueprint subtracts the driver's position from the
+   * candidate's, so its rounding grows with their distance from the origin,
+   * not only with the offset. 0 for source and target masks (their node test
+   * rounds in the mask's own absolute frame) and for a blueprint not yet
+   * scaled. It enters the cell tolerance of parallelotope and simplex
+   * blueprints and the margin of every filter (`exact_filter_margin`).
+   */
+  space_t position_scale_ = 0;
+
+  /**
    * @brief Node test of a source or target mask: whether `coord` is in the
    * mask.
    *
@@ -466,7 +481,8 @@ inline bool Mask<CoordT>::tiles_within_mask_range(const Tile<CoordT> &a,
   if (!a.c_radius_
            .coord_in_radius(b.c_radius_.origin_ - bounding_disk_.origin_,
                             b.c_radius_.radius_ + bounding_disk_.radius_ +
-                                exact_filter_margin(bounding_disk_, a.c_radius_,
+                                exact_filter_margin(position_scale_,
+                                                    bounding_disk_, a.c_radius_,
                                                     b.c_radius_))
            .first)
     return false;
@@ -488,9 +504,10 @@ template <Coordinate CoordT>
 OVERLAP_LEVEL Mask<CoordT>::tile_overlap(const Tile<CoordT> &tile) const {
 
   if (!bounding_disk_
-           .overlapping_radi(
-               tile.c_radius_,
-               exact_filter_margin(bounding_disk_, tile.c_radius_))
+           .overlapping_radi(tile.c_radius_,
+                             exact_filter_margin(position_scale_,
+                                                 bounding_disk_,
+                                                 tile.c_radius_))
            .first)
     return OVERLAP_LEVEL::NONE;
 

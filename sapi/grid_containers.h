@@ -54,9 +54,11 @@
 
 #include <array>
 #include <cassert>
+#include <cmath>
 #include <cstddef>
 #include <vector>
 
+#include "coordinates.h"
 #include "sapi_config.h"
 #include "sapi_forward_declarations.h"
 
@@ -207,6 +209,21 @@ template <Coordinate CoordT> struct WrapGeometry {
    * lattice, so edge wrap cannot be used on them.
    */
   bool wraps_ = true;
+
+  /**
+   * @brief Largest displacement of an edge-wrap image.
+   *
+   * An image is shifted by -1, 0 or +1 period along each axis, so its
+   * displacement is at most the sum of the period lengths.
+   *
+   * @return the sum of the lengths of the period vectors
+   */
+  space_t max_image_displacement() const {
+    space_t length = 0;
+    for (const CoordT &period : periods_)
+      length += std::sqrt(vector_norm2(period));
+    return length;
+  }
 };
 
 /**

@@ -54,7 +54,8 @@
  *   `anchor_ - helper_vectors_[0]` from which the full edges
  *   `helper_vectors_[1]` to `[D]` span the cell; `helper_scalars_` holds the
  *   determinant and the closing tolerance of that cell
- *   (`cell_determinant`, `cell_tolerance`).
+ *   (`cell_determinant`, `cell_tolerance`; a blueprint's tolerance is rescaled
+ *   to the positions it is applied to by `scale_mask_to_positions`).
  * - A simplex (triangle, tetrahedron) is defined from its anchor vertex by the
  *   edge vectors `helper_vectors_[0]` to `[D - 1]`, with the determinant and
  *   tolerance of that cell in `helper_scalars_`. Its bounding disk is the
@@ -779,7 +780,8 @@ inline bool ball_mask_meets_tile(const Mask<CoordT> &mask,
   return mask.bounding_disk_
       .coord_in_radius(
           tile.project_point_to_surface(mask.bounding_disk_.origin_),
-          exact_filter_margin(mask.bounding_disk_, tile.c_radius_))
+          exact_filter_margin(mask.position_scale_, mask.bounding_disk_,
+                              tile.c_radius_))
       .first;
 }
 
@@ -811,7 +813,8 @@ inline bool mask_support_meets_tile(const Mask<CoordT> &mask,
       [&mask](const CoordT &u) { return mask_support(mask, u); },
       [&tile](const CoordT &u) { return tile.support(u); },
       mask.bounding_disk_.origin_ - tile.c_radius_.origin_,
-      exact_filter_margin(mask.bounding_disk_, tile.c_radius_));
+      exact_filter_margin(mask.position_scale_, mask.bounding_disk_,
+                          tile.c_radius_));
 }
 
 /**
@@ -842,7 +845,7 @@ inline bool coord_tile_in_ball_blueprint(const Mask<CoordT> &mask,
   const space_t reach =
       mask.bounding_disk_.radius_ +
       exact_filter_margin(
-          mask.bounding_disk_,
+          mask.position_scale_, mask.bounding_disk_,
           CircumscribedRadius<CoordT>{.radius2_ = 0., .origin_ = coord},
           tile.c_radius_);
   return leq_test(distance2(center, tile.project_point_to_surface(center)),
@@ -874,7 +877,8 @@ inline bool tile_pair_in_ball_blueprint(const Mask<CoordT> &mask,
                                         const Tile<CoordT> &b) {
   const space_t reach =
       mask.bounding_disk_.radius_ +
-      exact_filter_margin(mask.bounding_disk_, a.c_radius_, b.c_radius_);
+      exact_filter_margin(mask.position_scale_, mask.bounding_disk_,
+                          a.c_radius_, b.c_radius_);
   return tiles_within_range(a, b, mask.bounding_disk_.origin_, reach * reach);
 }
 
@@ -910,7 +914,7 @@ inline bool coord_tile_in_blueprint_support(const Mask<CoordT> &mask,
       .radius_ = mask.bounding_disk_.radius_,
       .origin_ = coord + mask.bounding_disk_.origin_};
   const space_t margin = exact_filter_margin(
-      mask.bounding_disk_,
+      mask.position_scale_, mask.bounding_disk_,
       CircumscribedRadius<CoordT>{.radius2_ = 0., .origin_ = coord},
       tile.c_radius_);
   if (!disk.overlapping_radi(tile.c_radius_, margin).first)
@@ -952,7 +956,8 @@ inline bool tile_pair_in_blueprint_support(const Mask<CoordT> &mask,
         return b.support(u) - a.support(u.negative());
       },
       mask.bounding_disk_.origin_ - (b.c_radius_.origin_ - a.c_radius_.origin_),
-      exact_filter_margin(mask.bounding_disk_, a.c_radius_, b.c_radius_));
+      exact_filter_margin(mask.position_scale_, mask.bounding_disk_,
+                          a.c_radius_, b.c_radius_));
 }
 
 /**
@@ -1057,8 +1062,9 @@ overlap_with_all_vertices_in_shell_mask(const Mask<CoordT> &mask,
     return OVERLAP_LEVEL::PARTIAL;
 
   const space_t reach =
-      mask.helper_scalars_[1] +
-      exact_filter_margin(mask.bounding_disk_, tile.c_radius_);
+      mask.helper_scalars_[1] + exact_filter_margin(mask.position_scale_,
+                                                    mask.bounding_disk_,
+                                                    tile.c_radius_);
   return leq_test(reach * reach, distance2(mask.bounding_disk_.origin_,
                                            tile.project_point_to_surface(
                                                mask.bounding_disk_.origin_)))
@@ -1097,7 +1103,8 @@ inline bool shell_mask_meets_tile(const Mask<CoordT> &mask,
           [&] {
             return max_distance2(tile.vertices_, mask.bounding_disk_.origin_);
           },
-          exact_filter_margin(mask.bounding_disk_, tile.c_radius_)))
+          exact_filter_margin(mask.position_scale_, mask.bounding_disk_,
+                              tile.c_radius_)))
     return false;
 
   return ball_mask_meets_tile(mask, tile);
@@ -1129,7 +1136,7 @@ inline bool coord_tile_in_shell_blueprint(const Mask<CoordT> &mask,
           farthest_bound(tile, center),
           [&] { return max_distance2(tile.vertices_, center); },
           exact_filter_margin(
-              mask.bounding_disk_,
+              mask.position_scale_, mask.bounding_disk_,
               CircumscribedRadius<CoordT>{.radius2_ = 0., .origin_ = coord},
               tile.c_radius_)))
     return false;
@@ -1173,7 +1180,8 @@ inline bool tile_pair_in_shell_blueprint(const Mask<CoordT> &mask,
             return max_difference_norm2(a.vertices_, b.vertices_,
                                         mask.bounding_disk_.origin_);
           },
-          exact_filter_margin(mask.bounding_disk_, a.c_radius_, b.c_radius_)))
+          exact_filter_margin(mask.position_scale_, mask.bounding_disk_,
+                              a.c_radius_, b.c_radius_)))
     return false;
 
   return tile_pair_in_ball_blueprint(mask, a, b);

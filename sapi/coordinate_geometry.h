@@ -654,18 +654,19 @@ inline bool flat_cell(const space_t det, const CellEdges<CoordT> edges) {
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param edges the `D` edge vectors from the corner
- * @param corner the corner the edges start from
+ * @param corner_norm2 squared distance from the origin of the corner the edges
+ *        start from, or a bound on it covering several cells or positions
  * @return the tolerance, `edge_product_tolerance` of the longest edge and the
  *         corner in 2D, multiplied by the longest edge length in 3D
  * @see edge_product_tolerance (rounding of such products)
  */
 template <Coordinate CoordT>
-space_t cell_tolerance(const CellEdges<CoordT> edges, const CoordT &corner) {
+space_t cell_tolerance(const CellEdges<CoordT> edges,
+                       const space_t corner_norm2) {
   space_t max_length2 = 0;
   for (const auto &edge : edges)
     max_length2 = fmax_inline(max_length2, vector_norm2(edge));
-  const space_t tolerance =
-      edge_product_tolerance(max_length2, vector_norm2(corner));
+  const space_t tolerance = edge_product_tolerance(max_length2, corner_norm2);
   if constexpr (CoordT::D == 2)
     return tolerance;
   else

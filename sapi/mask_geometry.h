@@ -166,6 +166,59 @@ inline void initialize_mask_helpers(Mask<CoordT> &mask,
 }
 
 /**
+ * @brief Sizes a blueprint's rounding allowances for the positions it is
+ * applied to.
+ *
+ * The node test of a blueprint tests the difference of two node positions
+ * minus the anchor, so its rounding grows with the positions' distance from
+ * the origin: a cell tolerance sized from the anchor alone drops nodes on the
+ * boundary of a small blueprint applied far from the origin. The scale is
+ * stored in `position_scale_`, which every filter margin includes
+ * (`exact_filter_margin`); parallelotope and simplex blueprints also widen
+ * their cell tolerance to the corner norm `position_scale + |anchor|`. The
+ * curved shapes keep their tolerances: the scale only widens their margins.
+ * Call it once on the blueprint, before the per-pair tests; the scale holds
+ * for the edge-wrap copies (`shift_blueprints`), whose anchor moves by the
+ * image displacement that the scale includes.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param[in,out] mask the blueprint, with its helpers initialized
+ * @param position_scale bound on the norms the node test subtracts: twice the
+ *        norm of the grid's bounding-box corner farthest from the origin
+ *        (`BoundingBox::max_coord_norm`) plus, with edge wrap, the farthest
+ *        image displacement (`WrapGeometry::max_image_displacement`)
+ *
+ * @ingroup masks
+ */
+template <Coordinate CoordT>
+inline void scale_mask_to_positions(Mask<CoordT> &mask,
+                                    const space_t position_scale) {
+  mask.position_scale_ = position_scale;
+
+  std::size_t first_edge = 0;
+  switch (mask.shape_) {
+  case MASK_SHAPE::PARALLELOGRAM:
+  case MASK_SHAPE::PARALLELEPIPED:
+    first_edge = 1;
+    break;
+
+  case MASK_SHAPE::TRIANGULAR:
+  case MASK_SHAPE::TETRAHEDRAL:
+    break;
+
+  default:
+    return;
+  }
+
+  const space_t corner_norm =
+      position_scale + std::sqrt(vector_norm2(mask.anchor_));
+  const CellEdges<CoordT> edges(mask.helper_vectors_.data() + first_edge,
+                                CoordT::D);
+  mask.helper_scalars_[1] =
+      cell_tolerance<CoordT>(edges, corner_norm * corner_norm);
+}
+
+/**
  * @brief Node test of the non-convex shapes (the shells) for a source or
  * target mask.
  *
@@ -387,17 +440,26 @@ inline OptDisp<CoordT> coord_in_mask(const CoordT &a, const CoordT &b,
  * the scale), which the node test then rejects, so connection results do not
  * change.
  *
+ * A blueprint's node test also rounds in the positions it subtracts, which
+ * can lie far from the tiles and disks of the filter; the mask's
+ * `position_scale_` covers them, so the margin keeps up with the wider band of
+ * a scaled blueprint (`scale_mask_to_positions`).
+ *
  * @tparam Disks types with `radius2_` and `origin_` members, such as
  *         `CircumscribedRadius`
+ * @param position_scale the mask's `position_scale_` (0 for source and target
+ *        masks)
  * @param disks the disks involved in the filter
  * @return the absolute margin
  *
  * @ingroup masks
  */
 template <typename... Disks>
-inline space_t exact_filter_margin(const Disks &...disks) {
+inline space_t exact_filter_margin(const space_t position_scale,
+                                   const Disks &...disks) {
   return EXACT_FILTER_REL_TOL *
-         std::sqrt(((disks.radius2_ + vector_norm2(disks.origin_)) + ...));
+         std::sqrt(position_scale * position_scale +
+                   ((disks.radius2_ + vector_norm2(disks.origin_)) + ...));
 }
 
 /**

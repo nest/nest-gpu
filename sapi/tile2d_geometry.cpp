@@ -172,7 +172,7 @@ void initialize_helpers_2D(TileHelperVectors<Coord2D> &helper_vectors,
 
   const CellEdges<Coord2D> edges(helper_vectors.data(), 2);
   helper_scalars = {cell_determinant<Coord2D>(edges),
-                    cell_tolerance<Coord2D>(edges, vertices[1])};
+                    cell_tolerance<Coord2D>(edges, vector_norm2(vertices[1]))};
 
   assert(helper_scalars[0] != 0);
 }
@@ -197,7 +197,7 @@ void initialize_hexagon_helpers(TileHelperVectors<Coord2D> &helper_vectors,
       vertices[max_norm2(std::span<const Coord2D, 3>(vertices.data(), 3))];
   const CellEdges<Coord2D> edges(helper_vectors.data(), 2);
   helper_scalars = {cell_determinant<Coord2D>(edges),
-                    cell_tolerance<Coord2D>(edges, corner)};
+                    cell_tolerance<Coord2D>(edges, vector_norm2(corner))};
 
   assert(helper_scalars[0] != 0);
 }

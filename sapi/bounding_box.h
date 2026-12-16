@@ -146,6 +146,16 @@ template <Coordinate CoordT> struct BoundingBox {
    * bounds of the corresponding axis
    */
   bool coord_in_box(const CoordT &coord) const;
+
+  /**
+   * @brief Largest distance from the origin of a point of the box.
+   *
+   * The farthest point is a corner: along each axis the bound of larger
+   * magnitude.
+   *
+   * @return the norm of the box's corner farthest from the origin
+   */
+  space_t max_coord_norm() const;
 };
 
 template <Coordinate CoordT>
@@ -187,6 +197,17 @@ inline bool BoundingBox<CoordT>::coord_in_box(const CoordT &coord) const {
       return false;
 
   return true;
+}
+
+template <Coordinate CoordT>
+inline space_t BoundingBox<CoordT>::max_coord_norm() const {
+  space_t norm2 = 0;
+  for (dim_t axis = 0; axis < CoordT::D; ++axis) {
+    const space_t lower = minmax_bounds_.first.component(axis);
+    const space_t upper = minmax_bounds_.second.component(axis);
+    norm2 += fmax_inline(lower * lower, upper * upper);
+  }
+  return std::sqrt(norm2);
 }
 
 /**

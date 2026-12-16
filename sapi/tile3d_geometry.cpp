@@ -409,8 +409,9 @@ void initialize_tile_helpers_3D(TileHelperVectors<Coord3D> &helper_vectors,
     helper_vectors = {vertices[0] - vertices[1], vertices[2] - vertices[1],
                       vertices[face_count + 1] - vertices[1]};
     const CellEdges<Coord3D> edges(helper_vectors.data(), 3);
-    helper_scalars = {cell_determinant<Coord3D>(edges),
-                      cell_tolerance<Coord3D>(edges, vertices[1])};
+    helper_scalars = {
+        cell_determinant<Coord3D>(edges),
+        cell_tolerance<Coord3D>(edges, vector_norm2(vertices[1]))};
     break;
   }
 
@@ -430,7 +431,7 @@ void initialize_tile_helpers_3D(TileHelperVectors<Coord3D> &helper_vectors,
         vertices[max_norm2(std::span<const Coord3D, 3>(vertices.data(), 3))];
     const CellEdges<Coord3D> edges(first_cell.data(), 3);
     helper_scalars = {cell_determinant<Coord3D>(edges),
-                      cell_tolerance<Coord3D>(edges, corner)};
+                      cell_tolerance<Coord3D>(edges, vector_norm2(corner))};
     break;
   }
 

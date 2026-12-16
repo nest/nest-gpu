@@ -107,7 +107,8 @@ void initialize_elliptical_mask_helpers(
  *   tolerance of the cell test (`cell_determinant`, `cell_tolerance` with
  *   `anchor_` as the corner; the cell's own corner
  *   `anchor_ - helper_vectors_[0]` is at a distance from the origin within
- *   `|anchor_|` plus an edge length);
+ *   `|anchor_|` plus an edge length; a blueprint's tolerance is rescaled by
+ *   `scale_mask_to_positions`);
  * - `bounding_disk_`: centered on the anchor, through the farthest corner,
  *   with the squared radius scaled by `1 + 2 * EXACT_FILTER_REL_TOL`. The
  *   farthest corners lie on the disk, so the widening keeps the prefilter of
@@ -137,7 +138,8 @@ void initialize_parallelogram_mask_helpers(
  * Sets:
  * - `helper_vectors_`: `{a0, a1}`;
  * - `helper_scalars_`: the determinant of the two edges and the closing
- *   tolerance of the cell test (`cell_determinant`, `cell_tolerance`);
+ *   tolerance of the cell test (`cell_determinant`, `cell_tolerance`;
+ *   a blueprint's tolerance is rescaled by `scale_mask_to_positions`);
  * - `bounding_disk_`: the smallest enclosing disk of the triangle, which is
  *   not centered on the anchor, with the squared radius scaled by
  *   `1 + 2 * EXACT_FILTER_REL_TOL`.

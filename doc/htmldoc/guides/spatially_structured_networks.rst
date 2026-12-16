@@ -969,11 +969,13 @@ neurons on or very close to a border:
   beyond about 100 to 300 radii from the origin for circles and balls (in a
   test, 90 % of the neurons exactly on a circle's border were kept at 300
   radii, and 60 % at 1000). Polygonal and polyhedral masks of a mask
-  blueprint (the mask placed at each source neuron) lose neurons exactly on the
-  border, not just count them on either side, from about 10 to 30 mask sizes
-  from the origin: the tolerance follows the size of the mask's offset rather
-  than that of the positions that are subtracted. In the same test, between
-  15 % and 70 % of such neurons were kept at 100 to 1000 mask sizes.
+  blueprint (the mask placed at each source neuron) allow for the rounding of
+  every position in the grid instead: neurons exactly on the border are kept
+  up to about a million mask sizes from the origin (tested from 50 to 10000
+  mask sizes, with and without ``edge_wrap``). In exchange, with ``G`` the
+  largest distance of a neuron from the origin, neurons within about
+  ``1e-14 * G`` of a long side of such a mask count as inside; near a short
+  side the band grows with the mask's aspect ratio.
 * **Edge wrapping far from the origin.** With ``edge_wrap``, the test that
   checks whether a mask fits the period allows for the rounding of coordinates
   only while the grid lies within about ``2**22`` (about four million) periods
