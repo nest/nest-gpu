@@ -278,10 +278,10 @@ inline constexpr space_t SP_RELATIVE_TOLERANCE = SP_EPSILON * 256;
  * above the rounding slack of the node-level tests and far below any real gap,
  * so a filter does not reject what the node test accepts, as long as the band
  * beyond the mask boundary in which the node test still accepts a point (its
- * closing tolerance) stays below the margin. The band grows with the
- * thinness of polygonal and polyhedral masks (linearly with the aspect ratio
- * in 2D, faster in 3D) and exceeds this margin for thin or skewed 3D masks
- * (needles, slivers, thin tetrahedra), so these masks add their band
+ * closing tolerance) stays below the margin. The band does not depend on a
+ * mask's aspect ratio, but it grows as the angle between its edges shrinks
+ * and can exceed this margin for skewed masks (slivers, spike-like
+ * tetrahedra), so polygonal and polyhedral masks add their band
  * (`Mask::node_band_`) to the margin.
  *
  * @ingroup configuration
@@ -307,9 +307,28 @@ constexpr static const space_t EDGE_PRODUCT_REL_TOL =
  *
  * A numerator of the cell test (`coordinate_geometry.h`) is a product of the
  * displacement and `D - 1` edges; `cell_tolerances` multiplies this factor by
- * `(L + |corner|)` and those edges' lengths. The 2D numerator, a cross
- * product of rounded differences, rounds within 16 epsilons of that scale;
- * the 3D triple product has more terms and roundings and gets 64.
+ * `(L + |corner|)` and those edges' lengths. In units of `u = 2^-53` (half an
+ * epsilon) the factor is 32 u in 2D and 128 u in 3D. Rounding the
+ * displacement and the products moves numerator `i` by at most `3 u |d| P_i`
+ * for the 2D cross product and `6 sqrt(2) u |d| P_i` for the 3D triple
+ * product, `P_i` the product of the other edges' lengths: the triple
+ * product's error is a few `u` times its permanent (the sum of the absolute
+ * values of its terms, `(7 u + 56 u^2)` times it for the orientation
+ * determinant in J. R. Shewchuk, Adaptive precision floating-point arithmetic
+ * and fast robust geometric predicates, Discrete & Computational Geometry
+ * 18(3), 305-363, 1997, table 3, https://doi.org/10.1007/PL00009321,
+ * readable, not openly licensed), and the
+ * permanent of three vectors is at most `sqrt(2)` times the product of their
+ * lengths. With the rounding of the stored cell itself, a point of the closed
+ * cell is accepted if the factor is at least about 10 u (2D) or 36 u (3D) for
+ * masks, whose edges are stored exactly. Tiles also round their stored
+ * vertices, by up to `3.6 u (|corner| + L)` in a sampling of 200,000 boxes (a
+ * measured value, not a derived one), which raises the need to about 13 u for
+ * triangle cells, 21 u for rectangle cells, 61 u for 3D cells and, for the
+ * hexagon's cells, about 21 u by a direct estimate (36 u by a coarser bound
+ * that adds the vertex errors of the cell's corner and edges separately).
+ * The numerator errors measured by `cell_tolerance_test` over thin and fair
+ * cells are about 0.05 of the tolerance; the test requires less than 0.25.
  *
  * @tparam D number of dimensions, 2 or 3
  * @ingroup configuration

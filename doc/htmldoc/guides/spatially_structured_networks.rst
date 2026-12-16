@@ -940,21 +940,21 @@ neurons on or very close to a border:
 * **Thin masks.** Parallelogram, triangle, parallelepiped and tetrahedron masks
   whose edge vectors are parallel (or coplanar) up to rounding, that is with
   the sine of their angle below about ``3.5e-15``, are rejected as flat.
-  Thinner masks above that limit are valid, but in 2D the rounding band around
-  their sides is about ``3.5e-15`` times the sum of their longest edge and
-  their distance from the origin: a mask not much thicker than that band can
-  count neurons next to a long side as inside. In 3D the tolerance grows with
-  the square of the longest edge, and the band beyond a face is that tolerance
-  divided by the face's area: for a needle it grows with the square of the
-  aspect ratio (longest edge over thickness) at the small end faces, and in
-  proportion to it at the long side faces. Slivers, whose edges meet at a
-  small angle, and thin tetrahedra, at the face opposite the corner, have wide
-  bands too. The faster tests that run first, which skip whole tiles or leaves
-  (groups of neurons) at once, widen their reach by each mask's widest band,
-  so they keep every neuron the deciding test accepts (tested for needles up
-  to an aspect ratio of ``1e6`` and slivers down to a sine of ``1e-8``). For
-  such masks they then skip fewer tiles, which costs time but does not change
-  the connections.
+  Thinner masks above that limit are valid. The rounding band around each side
+  or face is at most about ``7e-15`` (2D) or ``3e-14`` (3D) times the sum of
+  the mask's longest edge and its distance from the origin, whatever the
+  mask's aspect ratio, and a few times that at the corners of triangles and
+  tetrahedra: a mask not much thicker than that band can count neurons next to
+  a long side as inside. Where edges meet at a small angle (slivers), the
+  band beyond the faces they span grows with one over the sine of that angle,
+  and a spike-like tetrahedron, whose three edges leave the anchor corner in
+  nearly the same direction, has a wide band beyond its far face. The faster
+  tests that run first, which skip whole tiles or leaves (groups of neurons)
+  at once, widen their reach by each mask's widest band, so they keep every
+  neuron the deciding test accepts (tested for needles up to an aspect ratio
+  of ``1e6`` and slivers down to a sine of ``1e-8``). For slivers and spikes
+  they then skip fewer tiles, which costs time but does not change the
+  connections.
 * **Small masks in big tiles.** A mask can be much smaller than the tiles: the
   inside tests are relative to the mask's size. Far from the origin, however,
   the rounding of positions eventually exceeds that relative accuracy. Neurons
@@ -967,8 +967,8 @@ neurons on or very close to a border:
   up to about a million mask sizes from the origin (tested from 50 to 10000
   mask sizes, with and without ``edge_wrap``). In exchange, with ``G`` the
   largest distance of a neuron from the origin, neurons within about
-  ``1e-14 * G`` of a long side of such a mask count as inside; near a short
-  side the band grows with the mask's aspect ratio.
+  ``1.4e-14 * G`` (2D) or ``6e-14 * G`` (3D) of a side or face of such a mask
+  count as inside.
 * **Edge wrapping far from the origin.** With ``edge_wrap``, the test that
   checks whether a mask fits the period allows for the rounding of coordinates
   only while the grid lies within about ``2**22`` (about four million) periods
