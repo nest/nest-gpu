@@ -99,9 +99,10 @@
  *   parallelotope or simplex blueprint, share one scale, `position_scale_`,
  *   which bounds the positions its node test subtracts anywhere in the grid.
  *   In 2D the margin exceeds the node test's measured overshoot beyond the
- *   mask boundary by a factor of at least 12 at the worst placement; a change
- *   to the margin (`EXACT_FILTER_REL_TOL`, `node_band_`) or to the cell
- *   tolerances must keep it above that overshoot. This includes the rejects on
+ *   mask boundary by a factor of at least 12 at the worst placement
+ *   (`blueprint_headroom_test` fails below 10); a change to the margin
+ *   (`EXACT_FILTER_REL_TOL`, `node_band_`) or to the cell tolerances must
+ *   keep it above that overshoot. This includes the rejects on
  *   the bounding disks: far from the origin the node test and the tile tests
  *   round coordinates differently, so a node on the mask boundary can sit in a
  *   tile whose disk misses the mask disk by a few ulps. The tile filters run

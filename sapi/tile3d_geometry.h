@@ -270,9 +270,9 @@ void initialize_tile_helpers_3D(TileHelperVectors<Coord3D> &helper_vectors,
  * `sub_tiles`, and the digit it adds to the leaf index (`prefix * 8 + p`).
  * Sub-prisms are built from midpoints of the 3D vertices, so the split does
  * not depend on the rotation of the tile. The face points of a level are
- * computed once, so the faces that two sibling sub-prisms share, and those
- * shared with the neighboring tile (whose shared vertices are the same),
- * coincide bit for bit.
+ * computed once, so the faces that two sibling sub-prisms share coincide bit
+ * for bit. A face shared with a neighboring tile agrees only to rounding:
+ * each tile's vertices come from its own origin.
  * The sphere of a sub-box is centered on the midpoint of a diagonal, and its
  * squared radius is the largest squared distance to the stored vertices. The
  * recursion runs as OpenMP tasks.
@@ -304,10 +304,10 @@ void split_box(std::vector<Tile<Coord3D>> &sub_tiles,
  * The face is cut as the 2D triangle is (`sort_triangular_vertices`: the first
  * two sorted vertices are the split edge, cut at its midpoint, and the halves
  * keep the orientation), the top face follows the bottom vertices it lies
- * over, and the height is halved; the numbering, the bitwise-coincident shared
- * faces and the sphere (centered midway between the smallest enclosing disks
- * of the two faces) are as in split_box. This is also the split of the
- * sub-prisms of a hexagonal prism.
+ * over, and the height is halved; the numbering, the bitwise-coincident faces
+ * of sibling sub-prisms and the sphere (centered midway between the smallest
+ * enclosing disks of the two faces) are as in split_box. This is also the split
+ * of the sub-prisms of a hexagonal prism.
  *
  * @param[out] sub_tiles receives the sub-tiles; must be empty
  * @param[in,out] leaf_tiles as in split_box

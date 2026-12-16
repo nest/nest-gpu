@@ -222,9 +222,11 @@ shared scale for blueprints. In 2D the margin exceeds the node test's
 measured overshoot beyond the mask boundary by a factor of at least 12 at the
 worst placement; a change to the margin (`EXACT_FILTER_REL_TOL`,
 `Mask::node_band_`) or to the cell tolerances must keep it above that
-overshoot. The margin admits only false positives, in a band of about one
-part in 10^9 of the scale plus the node band, which the node test rejects, so
-the connections do not change. The node test is not widened: that would
+overshoot (`blueprint_headroom_test` fails below a factor of 10, and
+`thin_tiles3d_test` checks the filters on very thin 3D tiles). The margin
+admits only false positives, in a band of about one part in 10^9 of the
+scale plus the node band, which the node test rejects, so the connections do
+not change. The node test is not widened: that would
 change the connectivity itself, would not remove the mismatch between filter
 and node rounding, and the per-pair loops inline the node tests only through
 raised compiler limits, so extra work there is costly. Its verdict, rounding
