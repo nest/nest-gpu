@@ -23,9 +23,13 @@
 // Tile::project_point_to_surface returns the perimeter point closest to a
 // point outside the tile, for every 2D tile shape and their sub-tiles.
 
+#include <algorithm>
+#include <cmath>
 #include <random>
+#include <vector>
 
 #include "coordinate_geometry.h"
+#include "geometry_oracle.h"
 #include "geometry_test_helpers.h"
 #include "test_helpers.h"
 #include "tile.h"
@@ -111,10 +115,32 @@ void test_regressions() {
                {0.2, 0.2}));
 }
 
+// A point just outside an edge and near a vertex projects onto the edge at
+// every scale: the projection is exact up to rounding, never moved to the
+// vertex
+void test_near_vertex() {
+  const double outside = 1e-10;
+  const double from_vertex = 1e-8;
+  for (const double side : {1e-6, 1e-3, 1., 1e3}) {
+    const std::vector<Coord2D> square{
+        construct_coord_2D(0., 0.), construct_coord_2D(side, 0.),
+        construct_coord_2D(side, side), construct_coord_2D(0., side)};
+    const Coord2D point = construct_coord_2D(side + outside, from_vertex);
+    const Coord2D projected = project_point_to_polygon_perimeter(point, square);
+    // A few ulps of the coordinates, well below the 1e-10 being checked
+    const double tolerance = 4 * SP_EPSILON * std::max(1., side);
+    require(std::fabs(std::sqrt(distance2(point, projected)) - outside) <=
+                    tolerance &&
+                std::fabs(projected.y_ - from_vertex) <= tolerance,
+            "point near a vertex projects onto the edge, side " + label(side));
+  }
+}
+
 } // namespace
 
 int main() {
   test_catalog();
   test_regressions();
+  test_near_vertex();
   return 0;
 }

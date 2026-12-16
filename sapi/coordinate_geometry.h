@@ -1088,8 +1088,9 @@ CircumscribedRadius<CoordT> smallest_enclosing_ball(const PointRange &points) {
  * The vertices are in perimeter order. Every edge is projected (clamped, see
  * `projection_coord`) and the closest result is kept, which is exact for a
  * convex polygon. Each edge is projected from its nearer endpoint (the lower
- * index on ties); a vertex within `almost_zero` of the point is returned as
- * is.
+ * index on ties). The clamped projection returns a vertex exactly when the
+ * point projects beyond an edge's end, so a point near a vertex gets that
+ * vertex or a closer point of an edge, exact up to rounding.
  *
  * The projection is only meaningful for points outside the polygon. Adjacent
  * grid tiles share at most a perimeter, so a tile center is never inside
@@ -1107,10 +1108,6 @@ template <typename PointRange>
 Coord2D project_point_to_polygon_perimeter(const Coord2D &coord,
                                            const PointRange &vertices) {
   assert(2 < vertices.size());
-  for (const auto &vertex : vertices)
-    if (almost_zero(distance2(coord, vertex)))
-      return vertex;
-
   Coord2D closest = vertices[0];
   space_t closest_d2 = std::numeric_limits<space_t>::max();
   space_t first_d2 = distance2(coord, vertices[0]);

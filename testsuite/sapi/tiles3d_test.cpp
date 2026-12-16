@@ -36,6 +36,8 @@
 //                            draws give the same points in the tile frame at
 //                            every rotation
 //   test_projection          closest surface point against the exact distance
+//   test_projection_near_edge  a point near a box edge and corner: exact
+//                            distance, not moved to the vertex
 //   test_support             the support point is the farthest vertex
 //   test_split               leaf counts and indices, partition order,
 //                            orientation, spheres, leaves inside the parent,
@@ -70,6 +72,7 @@ using geometry3d_test::make_prism;
 using geometry3d_test::Prism;
 using geometry3d_test::real;
 using geometry3d_test::V3;
+using geometry_test::label;
 using geometry_test::require;
 
 namespace {
@@ -437,6 +440,35 @@ void test_projection(const std::vector<TileCase> &cases, std::mt19937 &gen) {
   }
 }
 
+// The center of a ball of radius 1e-4 that reaches up to `depth` past the top
+// edge of a box of side 1e-3, 2.1e-8 from the box's corner: the squared
+// distance from that center to the box surface is exact up to rounding (the
+// projection is not moved to the vertex), which the ball tile filters rely on
+void test_projection_near_edge() {
+  const double side = 1e-3;
+  const double radius = side / 10;
+  const double outside = 1e-10;      // beyond the face x = side
+  const double from_vertex = 2.1e-8; // along y from the corner (side, side)
+  TileVertices<Coord3D> vertices;
+  const double xs[4] = {0, side, side, 0};
+  const double ys[4] = {0, 0, side, side};
+  for (int level = 0; level < 2; ++level)
+    for (int i = 0; i < 4; ++i)
+      vertices.push_back(construct_coord_3D(xs[i], ys[i], level * side));
+
+  for (const double depth : {1e-8, 1e-10, 1e-12, 0.}) {
+    // Distance `radius - depth` from the edge x = z = side
+    const double distance = radius - depth;
+    const double height = std::sqrt(distance * distance - outside * outside);
+    const Coord3D point =
+        construct_coord_3D(side + outside, side - from_vertex, side + height);
+    const Coord3D projected = project_point_to_prism_surface(point, vertices);
+    require(std::fabs(distance2(point, projected) - distance * distance) <=
+                64 * SP_EPSILON * side * side,
+            "projection near a box edge is exact, depth " + label(depth));
+  }
+}
+
 void test_support(const std::vector<TileCase> &cases, std::mt19937 &gen) {
   std::normal_distribution<real> normal(0, 1);
   for (const auto &c : cases) {
@@ -628,6 +660,7 @@ int main() {
   test_sampling(gen);
   test_sampling_rotation();
   test_projection(cases, gen);
+  test_projection_near_edge();
   test_support(cases, gen);
   test_split(cases, gen);
   test_leaves();
