@@ -243,7 +243,8 @@ void initialize_tile_vertices_3D(TileVertices<Coord3D> &vertices,
  *   vertices 0, 1 and 2, each with two face edges (the face edges of the 2D
  *   hexagon cells) and sharing the height edge, which is the last of the
  *   seven helper vectors. The cells are congruent, so they share the
- *   determinant and the tolerance of the first, which are the two scalars.
+ *   determinant; the tolerance is taken from the bottom corner farthest from
+ *   the origin, which covers all three cells. These are the two scalars.
  *
  * @param[out] helper_vectors receives the helper vectors; must be empty
  * @param[out] helper_scalars receives the helper scalars; must be empty

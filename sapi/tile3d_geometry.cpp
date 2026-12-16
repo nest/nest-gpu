@@ -424,9 +424,13 @@ void initialize_tile_helpers_3D(TileHelperVectors<Coord3D> &helper_vectors,
     helper_vectors.push_back(vertices[6] - vertices[0]);
     const std::array<Coord3D, 3> first_cell{
         helper_vectors[0], helper_vectors[1], helper_vectors[6]};
+    // One tolerance for the three cells, from the bottom corner farthest from
+    // the origin (see initialize_hexagon_helpers)
+    const Coord3D &corner =
+        vertices[max_norm2(std::span<const Coord3D, 3>(vertices.data(), 3))];
     const CellEdges<Coord3D> edges(first_cell.data(), 3);
     helper_scalars = {cell_determinant<Coord3D>(edges),
-                      cell_tolerance<Coord3D>(edges, vertices[0])};
+                      cell_tolerance<Coord3D>(edges, corner)};
     break;
   }
 

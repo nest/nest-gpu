@@ -944,6 +944,34 @@ inline space_t max_distance2(const PointRange &points, const CoordT &point) {
 }
 
 /**
+ * Index of the vector with the largest squared norm.
+ *
+ * Ties keep the lower index; a NaN norm is never larger, so it is kept only
+ * at index 0.
+ *
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @tparam N number of vectors, fixed at compile time, at least 1 and an index
+ *         of `vertidx_t`
+ * @param vectors the vectors
+ * @return the index in `vectors` of the vector with the largest squared norm
+ */
+template <Coordinate CoordT, std::size_t N>
+inline vertidx_t max_norm2(const std::span<const CoordT, N> vectors) {
+  static_assert(N != std::dynamic_extent && 0 < N &&
+                N <= std::numeric_limits<vertidx_t>::max());
+  vertidx_t max_index = 0;
+  space_t max_n2 = vector_norm2(vectors[0]);
+  for (vertidx_t index = 1; index < N; ++index) {
+    const space_t n2 = vector_norm2(vectors[index]);
+    if (std::isgreater(n2, max_n2)) {
+      max_n2 = n2;
+      max_index = index;
+    }
+  }
+  return max_index;
+}
+
+/**
  * Largest squared norm of the differences `b - a - offset`.
  *
  * Over the vertices of two convex polytopes A and B, it is the largest squared

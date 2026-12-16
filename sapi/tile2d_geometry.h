@@ -189,10 +189,11 @@ void initialize_helpers_2D(TileHelperVectors<Coord2D> &helper_vectors,
  * The hexagon is tested as three cells, each the rectangle spanned by two
  * opposite edges of the hexagon (for vertex `vix` in 0, 1 and 2: the edge to
  * vertex `vix + 1` and the vector to vertex `vix + 4`), so the helper vectors
- * are six: the two sides of each cell in order. The cells share their
- * determinant and, up to the offset of their corner (covered by the edge
- * length), their tolerance, so the helper scalars are two, taken from the first
- * cell.
+ * are six: the two sides of each cell in order. The cells are congruent, so
+ * they share their determinant and their edge lengths; the tolerance also
+ * grows with the corner's distance from the origin, which differs per cell,
+ * so it is taken from the corner farthest from the origin and covers all
+ * three. The helper scalars are these two.
  *
  * Hexagon tiles are regular (built from one side length): the tile radius is
  * the side and the sector disks of `split_hexagon` have a squared radius of

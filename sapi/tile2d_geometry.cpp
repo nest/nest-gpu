@@ -191,9 +191,13 @@ void initialize_hexagon_helpers(TileHelperVectors<Coord2D> &helper_vectors,
         vertices[static_cast<std::size_t>((vix + 4) % 6)] - vertices[vix]);
   }
 
+  // The three cells share one tolerance, sized from the corner farthest from
+  // the origin so that it covers the rounding of every cell's displacements
+  const Coord2D &corner =
+      vertices[max_norm2(std::span<const Coord2D, 3>(vertices.data(), 3))];
   const CellEdges<Coord2D> edges(helper_vectors.data(), 2);
   helper_scalars = {cell_determinant<Coord2D>(edges),
-                    cell_tolerance<Coord2D>(edges, vertices[0])};
+                    cell_tolerance<Coord2D>(edges, corner)};
 
   assert(helper_scalars[0] != 0);
 }

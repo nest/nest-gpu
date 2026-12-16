@@ -25,7 +25,8 @@
 // points on the faces of parallelograms, triangles, parallelepipeds and
 // tetrahedra are in, points clearly outside are out; points on the edges of
 // rectangle, triangle and hexagon tiles are in their tile (closed tiles, so a
-// node on a shared edge is never rejected by both); a parallelogram or
+// node on a shared edge is never rejected by both); the shared tolerance of
+// the hexagon cells covers every cell's corner; a parallelogram or
 // triangular mask holding every vertex of a tile holds the tile's points.
 
 #include <array>
@@ -209,6 +210,63 @@ void test_closed_tiles(std::mt19937_64 &rng) {
       }
 }
 
+// The three cells of a hexagon (and of a hexagonal prism) share one
+// tolerance, which must cover each cell's own corner: with a vertex at the
+// origin the cells have corners at different distances from it. Points on
+// the segments between any two vertices (edges, diagonals, cell seams) are in
+// the tile.
+void test_hexagon_corner(std::mt19937_64 &rng) {
+  for (const double scale : SCALES)
+    for (std::size_t pivot = 0; pivot < 6; ++pivot) {
+      const space_t angle = 360 * unit_draw(rng);
+      const Tile<Coord2D> placed(TILE_SHAPE::HEXAGON, construct_coord_2D(0, 0),
+                                 {scale}, {angle});
+      const Tile<Coord2D> hexagon(
+          TILE_SHAPE::HEXAGON,
+          construct_coord_2D(0, 0) - placed.vertices_[pivot], {scale}, {angle});
+      const Tile<Coord3D> placed3(TILE_SHAPE::HEXAGONAL_PRISM,
+                                  construct_coord_3D(0, 0, 0), {scale, scale},
+                                  {angle, 0, 0});
+      const Tile<Coord3D> prism(TILE_SHAPE::HEXAGONAL_PRISM,
+                                construct_coord_3D(0, 0, 0) -
+                                    placed3.vertices_[pivot],
+                                {scale, scale}, {angle, 0, 0});
+
+      for (std::size_t cell = 0; cell < 3; ++cell) {
+        const std::array<Coord2D, 2> edges{
+            hexagon.helper_vectors_[2 * cell],
+            hexagon.helper_vectors_[2 * cell + 1]};
+        // The cells' edges agree only up to rounding: a relative slack far
+        // below the factor (up to about 2) by which one corner can miss
+        require(cell_tolerance<Coord2D>(edges, hexagon.vertices_[cell]) <=
+                    hexagon.helper_scalars_[1] * (1 + 1e-9),
+                at("hexagon tolerance misses a cell corner", scale, 0));
+        const std::array<Coord3D, 3> edges3{prism.helper_vectors_[2 * cell],
+                                            prism.helper_vectors_[2 * cell + 1],
+                                            prism.helper_vectors_[6]};
+        require(cell_tolerance<Coord3D>(edges3, prism.vertices_[cell]) <=
+                    prism.helper_scalars_[1] * (1 + 1e-9),
+                at("hexagonal prism tolerance misses a cell corner", scale, 0));
+      }
+
+      for (std::size_t i = 0; i < 6; ++i)
+        for (std::size_t j = i + 1; j < 6; ++j)
+          for (int k = 0; k < SAMPLES / 20; ++k) {
+            const double t = unit_draw(rng);
+            require(hexagon.coord_in_tile(
+                        hexagon.vertices_[i] +
+                        (hexagon.vertices_[j] - hexagon.vertices_[i]) * t),
+                    at("point between hexagon vertices rejected", scale, 0));
+            require(
+                prism.coord_in_tile(
+                    prism.vertices_[i] +
+                    (prism.vertices_[j] - prism.vertices_[i]) * t +
+                    (prism.vertices_[6] - prism.vertices_[0]) * unit_draw(rng)),
+                at("point between prism vertices rejected", scale, 0));
+          }
+    }
+}
+
 // Masks holding every vertex of a small tile (FULL by vertices) hold the
 // points of the tile, also when the tile grazes the mask boundary
 void test_full_by_vertices(std::mt19937_64 &rng) {
@@ -267,6 +325,7 @@ int main() {
   test_cells_2D(rng);
   test_cells_3D(rng);
   test_closed_tiles(rng);
+  test_hexagon_corner(rng);
   test_full_by_vertices(rng);
   return 0;
 }
