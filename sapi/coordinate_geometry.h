@@ -1128,7 +1128,7 @@ inline space_t max_difference_norm2(const PointRange &a, const PointRange &b,
  * sphere in d dimensions is determined by d + 1 points, and lemma 1 (i) of
  * section 2, carried over to balls there: the smallest enclosing ball is
  * unique, so a covering ball that is the smallest one of a subset is the
- * answer (author copy:
+ * answer (readable, not openly licensed, author copy:
  * https://people.inf.ethz.ch/emo/PublFiles/SmallEnclDisk_LNCS555_91.pdf)
  */
 template <Coordinate CoordT, typename PointRange>
@@ -1281,7 +1281,8 @@ Coord2D project_point_to_polygon_perimeter(const Coord2D &coord,
  * interior of a polygon" (1987), solution 3 (2D): a point is inside a convex
  * polygon if it is on the same side of every edge; "Calculating the area and
  * centroid of a polygon" (1988): the sign of the area gives the vertex order.
- * https://paulbourke.net/geometry/polygonmesh/
+ * https://paulbourke.net/geometry/polygonmesh/ (readable, not openly
+ * licensed)
  */
 template <typename PointRange>
 bool point_in_convex_polygon(const Coord2D &point, const PointRange &vertices) {
@@ -1411,11 +1412,9 @@ inline CoordT closest_point_on_segment_to_origin(Simplex<CoordT> &simplex) {
  * @param[in,out] simplex the triangle, three vertices (`size_` 3)
  * @return the closest point of the triangle to the origin
  * @par References
- * The Voronoi-region classification follows Ericson, Real-Time Collision
- * Detection (2005), section 5.1.5. The closest point of a triangle to a point
- * is also derived in D. Eberly, Distance Between Point and Triangle in 3D,
- * Geometric Tools, 2020, by a region analysis of the triangle's parameter
- * plane (CC BY 4.0):
+ * The closest point of a triangle to a point is derived in D. Eberly,
+ * Distance Between Point and Triangle in 3D, Geometric Tools, 2020, by a
+ * region analysis of the triangle's parameter plane (CC BY 4.0):
  * https://www.geometrictools.com/Documentation/DistancePoint3Triangle3.pdf
  * @see convex_sets_intersect
  */
@@ -1503,9 +1502,7 @@ CoordT closest_point_on_triangle_to_origin(Simplex<CoordT> &simplex) {
  *
  * @param[in,out] simplex the tetrahedron, four vertices (`size_` 4)
  * @return the closest point of the tetrahedron to the origin
- * @par References
- * The reduction to the faces follows Ericson, Real-Time Collision Detection
- * (2005), section 5.1.6 (see `closest_point_on_triangle_to_origin`).
+ * @see closest_point_on_triangle_to_origin
  * @see convex_sets_intersect
  */
 Coord3D closest_point_on_tetrahedron_to_origin(Simplex<Coord3D> &simplex);

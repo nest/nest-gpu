@@ -155,8 +155,8 @@ inline nodeidx_t get_num_chunks() {
  * passes the smaller of the thread count and the job count.
  *
  * @par References
- * The rule is Graham's longest processing time (LPT) heuristic (SIAM Journal
- * on Applied Mathematics, 1969), with its makespan within `4/3 - 1/(3 m)` of
+ * The rule is Graham's longest processing time (LPT) heuristic, with its
+ * makespan within `4/3 - 1/(3 m)` of
  * the optimum on `m` bins, as stated in A. Benoit, L.-C. Canon, R. Elghazi,
  * P.-C. Heam, An update on the asymptotic optimality of the longest processing
  * time heuristic, Journal of Scheduling 29(2):125-141, 2026,

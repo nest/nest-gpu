@@ -204,13 +204,16 @@ inline AnyRNG &rank_rng(const RandomManager &rng_manager) {
  * distribution are copies, so a task's firstprivate values are never modified
  * and every call draws with its own distribution object. With `balanced` the
  * bins are distinct: they are the first `batches` steps of a Fisher-Yates
- * shuffle of all bins (Durstenfeld's in-place form, Communications of the
- * ACM, 1964). The steps draw one of the equiprobable ordered samples, so the
- * bins are a uniform subset (Y. Zhang, Exact Online Rank Recycling in Floyd's
+ * shuffle of all bins (R. Durstenfeld, Algorithm 235: Random permutation,
+ * Communications of the ACM 7(7):420, 1964,
+ * https://doi.org/10.1145/364520.364540, readable, not openly licensed: each
+ * step swaps an element drawn uniformly from the first i into position i, in
+ * place). The steps draw one of the equiprobable ordered samples, so the bins
+ * are a uniform subset (Y. Zhang, Exact Online Rank Recycling in Floyd's
  * Uniform Subset Sampler, arXiv:2607.14302, 2026,
- * https://arxiv.org/abs/2607.14302, CC BY 4.0). The distribution is over
- * tile indexes of type `tileidx_t`, which `std::uniform_int_distribution`
- * accepts directly.
+ * https://arxiv.org/abs/2607.14302, CC BY 4.0). The distribution is over tile
+ * indexes of type `tileidx_t`, which `std::uniform_int_distribution` accepts
+ * directly.
  *
  * @tparam balanced `true` to draw distinct bins (the remainder of a balanced
  * distribution), `false` to draw with repetition

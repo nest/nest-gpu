@@ -149,11 +149,16 @@ inline CoordT difference_support(const SupportA &support_a,
  * @pre `0 <= margin` (asserted, after the zero-direction check)
  *
  * @par References
- * GJK is due to Gilbert, Johnson and Keerthi (IEEE Journal on Robotics and
- * Automation, 1988). The support point of the Minkowski difference and the
- * boolean collision query are described in L. Montaut, Q. Le Lidec, V. Petrik,
- * J. Sivic, J. Carpentier, GJK++: Leveraging Acceleration Methods for Faster
- * Collision Detection, IEEE Transactions on Robotics 40:2564-2581, 2024,
+ * GJK is due to E. G. Gilbert, D. W. Johnson, S. S. Keerthi, A fast procedure
+ * for computing the distance between complex objects in three-dimensional
+ * space, IEEE Journal on Robotics and Automation 4(2):193-203, 1988,
+ * https://doi.org/10.1109/56.2083 (readable, not openly licensed, university
+ * copy: https://web.eecs.umich.edu/~grizzle/GilbertFest/Gilbert%2858%29.pdf),
+ * which works with the support function of the set difference of the two sets.
+ * The support point of the Minkowski difference and the boolean collision query
+ * are described in L. Montaut, Q. Le Lidec, V. Petrik, J. Sivic, J. Carpentier,
+ * GJK++: Leveraging Acceleration Methods for Faster Collision Detection, IEEE
+ * Transactions on Robotics 40:2564-2581, 2024,
  * https://doi.org/10.1109/TRO.2024.3386370 (CC BY-ND 4.0 copy:
  * https://hal.science/hal-04070039); its algorithm 2 stops with "separated"
  * once the lower bound of the distance at a separating direction exceeds a
@@ -162,7 +167,7 @@ inline CoordT difference_support(const SupportA &support_a,
  * M. Montanari, N. Petrinic, E. Barbieri, Improving the GJK Algorithm for
  * Faster and More Reliable Distance Queries Between Convex Objects, ACM
  * Transactions on Graphics 36(3), 2017, https://doi.org/10.1145/3083724,
- * section 3.3 (repository copy:
+ * section 3.3 (readable, not openly licensed, repository copy:
  * https://ora.ox.ac.uk/objects/uuid:69c743d9-73de-4aff-8e6f-b4dd7c010907);
  * the query therefore treats a flat simplex conservatively, as holding the
  * origin.

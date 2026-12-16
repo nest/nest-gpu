@@ -743,8 +743,8 @@ static_assert(Coordinate<Coord2D> && Coordinate<Coord3D>);
  * points). A k-simplex is the convex hull of k + 1 affinely independent
  * points (S. Boyd, L. Vandenberghe, Convex Optimization, Cambridge University
  * Press, 2004, section 2.2.4, "Simplexes", eq. (2.7),
- * https://doi.org/10.1017/CBO9780511804441; free copy at
- * https://web.stanford.edu/~boyd/cvxbook/).
+ * https://doi.org/10.1017/CBO9780511804441; readable, not openly licensed,
+ * free copy from the authors: https://web.stanford.edu/~boyd/cvxbook/).
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @see convex_sets_intersect

@@ -358,28 +358,31 @@ warn. A test source is built only when it is listed in
 
 ## References
 
-The external sources cited in SAPI, by topic. Each one is cited in full
-(DOI or URL, section, license) once, in the documentation of the code it
-supports; this list names it and points there.
+The external sources cited in SAPI, by topic. Each one is cited in full (DOI
+or URL, section, and its license or that it is readable but not openly
+licensed) once, in the documentation of the code it supports; this list names
+it and points there.
 
 | Topic | Source | Cited at |
 |---|---|---|
 | Simplex definition | Boyd and Vandenberghe, *Convex Optimization*, 2004 | `Simplex` (`coordinates.h`) |
+| GJK, support function of the set difference | Gilbert, Johnson and Keerthi, *A fast procedure for computing the distance between complex objects in three-dimensional space*, 1988 | `convex_sets_intersect` (`convex_intersection.h`) |
 | GJK on the Minkowski difference, boolean query | Montaut et al., *GJK++*, 2024 | `convex_sets_intersect` (`convex_intersection.h`) |
 | Johnson sub-algorithm inaccurate on degenerate simplices | Montanari, Petrinic and Barbieri, *Improving the GJK Algorithm for Faster and More Reliable Distance Queries Between Convex Objects*, 2017 | `convex_sets_intersect` (`convex_intersection.h`) |
 | Minkowski sum of convex polygons by merging edges | Das and Sarvottamananda, *Computing the Minkowski Sum of Convex Polytopes in R^d*, 2018 (arXiv preprint) | `minkowski_difference_2D` (`tile2d_geometry.cpp`) |
 | Rounding of products of coordinate differences | Bartels, Fisikopoulos and Weiser, *Fast floating-point filters for robust predicates*, 2023 | `edge_product_tolerance` (`numerics.h`) |
+| Error bound of the 3D orientation determinant | Shewchuk, *Adaptive Precision Floating-Point Arithmetic and Fast Robust Geometric Predicates*, 1997 | `CELL_TOLERANCE_REL_TOL` (`sapi_config.h`) |
 | Smallest enclosing ball of at most d + 1 points, its uniqueness | Welzl, *Smallest enclosing disks (balls and ellipsoids)*, 1991 | `smallest_enclosing_ball` (`coordinate_geometry.h`) |
 | Point in a convex polygon, vertex order | Bourke, *Polygons and meshes* | `point_in_convex_polygon` (`coordinate_geometry.h`) |
-| Closest point of a triangle to a point | Ericson, *Real-Time Collision Detection*, 2005 (named only); Eberly, *Distance Between Point and Triangle in 3D*, 2020 | `closest_point_on_triangle_to_origin` (`coordinate_geometry.h`) |
+| Closest point of a triangle to a point | Eberly, *Distance Between Point and Triangle in 3D*, 2020 | `closest_point_on_triangle_to_origin` (`coordinate_geometry.h`) |
 | Hausdorff distance | Wikipedia, *Hausdorff distance* | `cross_2D` (`coordinate_geometry.h`) |
 | Weighted sampling keys and exponential jumps | Wikipedia, *Reservoir sampling* | `compute_fixed_connections` (`connection_rules.h`) |
 | One-dimensional partitioning, the probe | Konrad, *Streaming Partitioning of Sequences and Trees*, 2016 | `chunk_bounds` (`task_helpers.h`) |
 | Longest processing time rule | Benoit et al., *An update on the asymptotic optimality of the longest processing time heuristic*, 2026 | `balance_into_bins` (`task_helpers.h`) |
 | Privatized per-thread histograms | Ashkiani et al., *GPU Multisplit*, 2017 | `thread_histograms` (`node_distribution.h`) |
+| Fisher-Yates shuffle in place | Durstenfeld, *Algorithm 235: Random permutation*, 1964 | `batched_draw` (`node_distribution.h`) |
 | Partial Fisher-Yates shuffle as a uniform subset | Zhang, *Exact Online Rank Recycling in Floyd's Uniform Subset Sampler*, 2026 | `batched_draw` (`node_distribution.h`) |
 
-The original works of some methods are not openly readable and are named in
-the text only: Gilbert, Johnson and Keerthi (GJK, 1988), Ericson (closest
-points, 2005), Efraimidis and Spirakis (A-ExpJ, 2006), Graham (LPT, 1969) and
-Durstenfeld (in-place shuffle, 1964).
+The original works of some methods could not be read and are not cited;
+the cited sources that describe the methods name their authors: Efraimidis and
+Spirakis (A-ExpJ, through Wikipedia) and Graham (LPT, through Benoit et al.).

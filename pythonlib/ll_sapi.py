@@ -1737,6 +1737,8 @@ def balanced_factorization(
 #   MPI Forum, MPI: A Message-Passing Interface Standard, Version 4.1, 2023,
 #   section 9.5.2 "Cartesian Convenience Function: MPI_DIMS_CREATE".
 #   https://www.mpi-forum.org/docs/mpi-4.1/mpi41-report/node225.htm
+#   (readable, not openly licensed: copying is permitted with the University
+#   of Tennessee's copyright notice)
 def balanced_factors(n: int, m: int) -> typing.List[int]:
     """The m factors of n, descending, as equal as possible: the smallest
     possible largest factor, then the smallest second, and so on (60 in 3:
@@ -1767,7 +1769,8 @@ def max_ratio(ratio: fractions.Fraction) -> fractions.Fraction:
 # a column (sections "Coordinate Systems: Offset coordinates" and, for the
 # spacings, "Geometry: Spacing"):
 #   A. Patel, Hexagonal Grids, Red Blob Games, 2013 (updated 2026).
-#   https://www.redblobgames.com/grids/hexagons/
+#   https://www.redblobgames.com/grids/hexagons/ (readable, not openly
+#   licensed)
 def hexagon_period_aspect2(nx: int, ny: int) -> fractions.Fraction:
     """The squared longer over shorter side of the edge-wrap period of nx by
     ny hexagons, exact: the columns are sqrt(3) edge_length apart and the
@@ -1797,7 +1800,8 @@ def hexagon_face(num_tiles: int) -> typing.Tuple[int, int]:
 # (equation 8), width across flats twice the inradius sqrt(3) / 2
 # edge_length (equation 2):
 #   E. W. Weisstein, "Regular Hexagon", MathWorld--A Wolfram Resource.
-#   https://mathworld.wolfram.com/RegularHexagon.html
+#   https://mathworld.wolfram.com/RegularHexagon.html (readable, not openly
+#   licensed)
 def hexagon_edge_length(face_area: float, face_tiles: int) -> float:
     """The edge length of face_tiles regular hexagons covering face_area: a
     hexagon covers 3 sqrt(3) / 2 edge_length^2"""
