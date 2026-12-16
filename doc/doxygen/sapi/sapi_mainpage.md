@@ -227,10 +227,15 @@ around: such leaves would then have to be shrunk by the margin (see
 **Tile disks come from the rounded vertices.** The circumscribed disk or ball
 of a tile is `max_distance2` over the tile's rounded vertices, never derived
 from a parent, a side length or one vertex: a rounded vertex would then fail
-the radius test of `coord_in_tile`, and root tiles have no fallback. Nonzero
+the radius test of `coord_in_tile`, and root tiles have no fallback. The tile
+constructors then widen it once by `TILE_DISK_REL_TOL` times the tile's
+distance from the origin and size (`widen_over_vertex_rounding`): a node on an
+exact vertex of a far tile is off the stored vertices by their rounding, and
+on the outer boundary of a grid no neighbor would take it. Nonzero
 `CircumscribedRadius` values go through `set_radius2` or
 `construct_circumscribed_radius`, which keep `radius_` consistent;
-`tile_disk_cover_test` and `stored_radius_test` guard both.
+`tile_disk_cover_test` and `stored_radius_test` guard both, and
+`node_test_scale_test` the far vertices.
 
 **Rotations turn clockwise everywhere.** `rotate_displacement` places a body
 (2D: R(-alpha), computed from the cosine and sine of +alpha; 3D: `Rotation3D`

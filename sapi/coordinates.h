@@ -864,6 +864,15 @@ template <Coordinate CoordT> struct CircumscribedRadius {
   void set_radius2(const space_t radius2);
 
   /**
+   * @brief Widens the radius over the rounding of a tile's stored vertices.
+   *
+   * Adds `TILE_DISK_REL_TOL * (|origin_| + 3 radius_)` to the radius, so a
+   * node on an exact vertex of a tile far from the origin passes the disk
+   * test of `coord_in_tile`. Called once by the tile constructors.
+   */
+  void widen_over_vertex_rounding();
+
+  /**
    * @brief Whether a displacement from the origin lies within the radius.
    *
    * The comparison is the tolerant `leq_test` of the squared distance against
@@ -997,6 +1006,14 @@ template <Coordinate CoordT>
 inline void CircumscribedRadius<CoordT>::set_radius2(const space_t radius2) {
   radius2_ = radius2;
   radius_ = std::sqrt(radius2);
+}
+
+template <Coordinate CoordT>
+inline void CircumscribedRadius<CoordT>::widen_over_vertex_rounding() {
+  const space_t radius =
+      radius_ +
+      TILE_DISK_REL_TOL * (std::sqrt(vector_norm2(origin_)) + 3 * radius_);
+  set_radius2(radius * radius);
 }
 
 template <Coordinate CoordT>

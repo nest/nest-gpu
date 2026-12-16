@@ -280,6 +280,72 @@ void check_far_blueprints() {
                                    wrapped);
     }
 }
+
+// Nodes on the exact vertices of the leaves of a tile far from the origin, each
+// vertex rounded once: every leaf accepts the nodes on its own vertices. The
+// exact vertices are the origin B (a double) plus the vertices of the same
+// tile built at the coordinate origin, summed in long double; the stored
+// vertices of the far tile are rounded with |B|, so its disk must cover them.
+template <Coordinate CoordT>
+void check_far_tile_vertices(const TILE_SHAPE shape,
+                             const std::vector<space_t> &angles,
+                             const char *name) {
+  constexpr dim_t D = CoordT::D;
+  const std::vector<space_t> zero(D, 0.);
+  Tile<CoordT> reference(shape, CoordT::copy_from_vec(zero.begin()), {1.},
+                         angles);
+  reference.split(2, true);
+  char text[160];
+  for (const long double distance : {1e2L, 2e2L, 5e2L, 1e3L, 1e4L, 1e5L})
+    for (const long double jitter : {1.0L, 1.3L, 1.77L})
+      for (const long double sign : {1.0L, -1.0L}) {
+        // Offsets keep the mantissas generic; the sign mixes the quadrants
+        std::vector<space_t> origin(D);
+        for (dim_t axis = 0; axis < D; ++axis)
+          origin[axis] = static_cast<space_t>(distance * jitter *
+                                                  (axis % 2 ? sign : 1.0L) +
+                                              0.123456789L * (axis + 1));
+        Tile<CoordT> far(shape, CoordT::copy_from_vec(origin.begin()), {1.},
+                         angles);
+        far.split(2, true);
+        require(far.leaf_tiles_.size() == reference.leaf_tiles_.size(),
+                "far tile splits differently from its reference");
+        for (std::size_t leaf = 0; leaf < far.leaf_tiles_.size(); ++leaf)
+          for (const CoordT &vertex : reference.leaf_tiles_[leaf]->vertices_) {
+            std::vector<space_t> node(D);
+            for (dim_t axis = 0; axis < D; ++axis)
+              node[axis] = static_cast<space_t>(
+                  static_cast<long double>(origin[axis]) +
+                  static_cast<long double>(vertex.component(axis)));
+            std::snprintf(text, sizeof text,
+                          "%s leaf rejects a node on its exact vertex at "
+                          "%Lg tile sizes",
+                          name, distance * jitter);
+            require(far.leaf_tiles_[leaf]->coord_in_tile(
+                        CoordT::copy_from_vec(node.begin())),
+                    text);
+          }
+      }
+}
+
+void check_far_tiles() {
+  for (const space_t angle : {0., 17.}) {
+    check_far_tile_vertices<Coord2D>(TILE_SHAPE::RECTANGLE, {angle},
+                                     "rectangle");
+    check_far_tile_vertices<Coord2D>(TILE_SHAPE::TRIANGLE, {angle}, "triangle");
+    check_far_tile_vertices<Coord2D>(TILE_SHAPE::HEXAGON, {angle}, "hexagon");
+  }
+  for (const std::vector<space_t> &angles :
+       {std::vector<space_t>{0., 0., 0.},
+        std::vector<space_t>{17., 29., 41.}}) {
+    check_far_tile_vertices<Coord3D>(TILE_SHAPE::BOX, angles, "box");
+    check_far_tile_vertices<Coord3D>(TILE_SHAPE::TRIANGULAR_PRISM, angles,
+                                     "triangular prism");
+    check_far_tile_vertices<Coord3D>(TILE_SHAPE::HEXAGONAL_PRISM, angles,
+                                     "hexagonal prism");
+  }
+}
+
 } // namespace
 
 int main() {
@@ -289,5 +355,6 @@ int main() {
     check_far_corners(s);
   }
   check_far_blueprints();
+  check_far_tiles();
   return 0;
 }

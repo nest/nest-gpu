@@ -51,6 +51,8 @@
  *   one product of edge vectors, applied as an absolute tolerance;
  * - `CELL_TOLERANCE_REL_TOL` (the same in 2D, four times it in 3D) times the
  *   scale of one numerator of the cell test (`cell_tolerances`);
+ * - `TILE_DISK_REL_TOL` times a tile's distance from the origin and size: the
+ *   widening of tile disks over the rounding of their stored vertices;
  * - `SP_RELATIVE_TOLERANCE` times the operands `|a| + |b|` of `almost_equal`:
  *   closes comparisons between values computed along different paths, with the
  *   absolute floor `SP_EPSILON` near zero;
@@ -336,6 +338,26 @@ constexpr static const space_t EDGE_PRODUCT_REL_TOL =
 template <dim_t D>
 inline constexpr space_t CELL_TOLERANCE_REL_TOL =
     D == 2 ? EDGE_PRODUCT_REL_TOL : 4 * EDGE_PRODUCT_REL_TOL;
+
+/**
+ * @brief Relative widening of tile disks: 16 machine epsilons.
+ *
+ * A tile's disk or ball is the largest distance to its stored vertices, which
+ * are rounded with the tile's distance from the origin `|B|` and its size `L`
+ * (measured: up to `1.9 u (|B| + L)` beyond the stored radius for a node on
+ * an exact vertex, `u = 2^-53`). The disk test that starts `coord_in_tile`
+ * compares squared distances with a relative tolerance, which does not cover
+ * that rounding far from the origin: a node on an exact vertex would fail it,
+ * and on the outer boundary of a grid no neighbor takes the node. Tile disks
+ * are therefore widened once, at construction, by this factor times
+ * `|origin| + 3 r` (`r` the radius; `3 r` bounds `L` plus the vertex's
+ * distance from the origin beyond `|origin|`), so the cell test behind the
+ * disk decides.
+ *
+ * @ingroup configuration
+ */
+constexpr static const space_t TILE_DISK_REL_TOL =
+    16 * std::numeric_limits<space_t>::epsilon();
 
 /**
  * @brief Iteration cap of the GJK intersection query.
