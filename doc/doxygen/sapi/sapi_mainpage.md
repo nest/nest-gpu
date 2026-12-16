@@ -210,10 +210,11 @@ and the nodes of both are node-tested. Every filter widens its reach by
 radii and squared origin norms of the disks involved: far above the filter
 rounding and far below real gaps. A filter rejects nothing that the node test
 accepts only while the node test's band beyond the mask boundary stays below
-this margin; where it does not (thin or skewed 3D masks) is stated at
-`EXACT_FILTER_REL_TOL` (`sapi_config.h`), and the pairs lost are connections
-missing at the mask boundary. The margin admits only false positives, in a
-band of about one part in 10^9 of the scale, which the node test rejects, so
+this margin. The band of thin or skewed polygonal and polyhedral masks
+(needles, slivers, thin tetrahedra) can exceed it, so the band bound of each
+such mask (`Mask::node_band_`, from `cell_acceptance_band`) is added to the
+margin. The margin admits only false positives, in a band of about one part in
+10^9 of the scale plus the node band, which the node test rejects, so
 the connections do not change. The node test is not widened: that would
 change the connectivity itself, would not remove the mismatch between filter
 and node rounding, and the per-pair loops inline the node tests only through

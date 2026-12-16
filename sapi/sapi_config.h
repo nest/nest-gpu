@@ -276,10 +276,11 @@ inline constexpr space_t SP_RELATIVE_TOLERANCE = SP_EPSILON * 256;
  * above the rounding slack of the node-level tests and far below any real gap,
  * so a filter does not reject what the node test accepts, as long as the band
  * beyond the mask boundary in which the node test still accepts a point (its
- * closing tolerance) stays below the margin. In 3D the band beyond a face
- * grows with the mask's thinness, so the rule can fail for thin or skewed 3D
- * masks (needles, slivers, thin tetrahedra). A pair lost that way is a
- * connection missing at the mask boundary, never a spurious one.
+ * closing tolerance) stays below the margin. The band grows with the
+ * thinness of polygonal and polyhedral masks (linearly with the aspect ratio
+ * in 2D, faster in 3D) and exceeds this margin for thin or skewed 3D masks
+ * (needles, slivers, thin tetrahedra), so these masks add their band
+ * (`Mask::node_band_`) to the margin.
  *
  * @ingroup configuration
  */

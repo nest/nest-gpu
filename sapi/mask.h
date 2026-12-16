@@ -225,6 +225,19 @@ template <Coordinate CoordT> struct Mask {
   space_t position_scale_ = 0;
 
   /**
+   * Largest distance from the mask at which its node test can still accept
+   * a node (`cell_acceptance_band`), an absolute length.
+   *
+   * Set for parallelotope and simplex masks at setup and again when a
+   * blueprint is scaled (`scale_mask_to_positions`); 0 for the other shapes,
+   * whose bands the relative margin covers. Every filter margin adds it
+   * (`exact_filter_margin`), so the filters keep the nodes of needle masks,
+   * masks whose edges meet at a small angle and thin simplices, whose band
+   * exceeds the relative margin.
+   */
+  space_t node_band_ = 0;
+
+  /**
    * @brief Node test of a source or target mask: whether `coord` is in the
    * mask.
    *
@@ -481,7 +494,7 @@ inline bool Mask<CoordT>::tiles_within_mask_range(const Tile<CoordT> &a,
   if (!a.c_radius_
            .coord_in_radius(b.c_radius_.origin_ - bounding_disk_.origin_,
                             b.c_radius_.radius_ + bounding_disk_.radius_ +
-                                exact_filter_margin(position_scale_,
+                                exact_filter_margin(position_scale_, node_band_,
                                                     bounding_disk_, a.c_radius_,
                                                     b.c_radius_))
            .first)
@@ -505,7 +518,7 @@ OVERLAP_LEVEL Mask<CoordT>::tile_overlap(const Tile<CoordT> &tile) const {
 
   if (!bounding_disk_
            .overlapping_radi(tile.c_radius_,
-                             exact_filter_margin(position_scale_,
+                             exact_filter_margin(position_scale_, node_band_,
                                                  bounding_disk_,
                                                  tile.c_radius_))
            .first)

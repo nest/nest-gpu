@@ -674,6 +674,46 @@ space_t cell_tolerance(const CellEdges<CoordT> edges,
 }
 
 /**
+ * Largest distance from a cell at which the cell test can still accept a
+ * point.
+ *
+ * `algebraic_projection_comparison` accepts a point `B + sum_j w_j e_j` when
+ * its weights `w_j` (numerator over determinant) lie within `tolerance /
+ * |det|` beyond their bounds, and the rounding of the numerators stays within
+ * the tolerance too, so every accepted weight lies within `eps = 2 tolerance
+ * / |det|` beyond 0 and 1 (a simplex: beyond 0, and the sum beyond 1).
+ * Clamping the weights moves the point by at most `eps sum_j |e_j|`; for a
+ * simplex, scaling the clamped weights back to a sum of 1 moves it by at most
+ * `(D + 1) eps max_j |e_j|` more. The bound holds at faces, edges and corners
+ * alike, whatever their angles, and is largest for needles, cells whose edges
+ * meet at small angles and thin simplices. The conservative filters keep the
+ * nodes the cell test accepts only while their margin covers this band, so
+ * masks add it to their margin (`Mask::node_band_`).
+ *
+ * @tparam simplex `true` for a triangle or tetrahedron, `false` for a
+ *         parallelogram or parallelepiped
+ * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
+ * @param edges the `D` edge vectors from the corner
+ * @param tolerance the cell test's tolerance (see `cell_tolerance`)
+ * @return the band, an absolute length
+ * @pre The cell is not flat (`flat_cell`), so its determinant is nonzero.
+ */
+template <bool simplex, Coordinate CoordT>
+inline space_t cell_acceptance_band(const CellEdges<CoordT> edges,
+                                    const space_t tolerance) {
+  space_t length_sum = 0;
+  space_t max_length = 0;
+  for (const auto &edge : edges) {
+    const space_t length = std::sqrt(vector_norm2(edge));
+    length_sum += length;
+    max_length = fmax_inline(max_length, length);
+  }
+  if constexpr (simplex)
+    length_sum += (CoordT::D + 1) * max_length;
+  return 2 * tolerance / std::fabs(cell_determinant(edges)) * length_sum;
+}
+
+/**
  * Barycentric weights of a uniform point in a triangle from two uniform
  * draws.
  *

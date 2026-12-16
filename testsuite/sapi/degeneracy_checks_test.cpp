@@ -62,7 +62,8 @@ std::string at(const double scale, const double offset) {
 void check_disk_holds_triangle(const std::vector<Coord2D> &triangle,
                                const std::string &where) {
   const auto disk = smallest_enclosing_ball<Coord2D>(triangle);
-  const double reach = std::sqrt(disk.radius2_) + exact_filter_margin(0., disk);
+  const double reach =
+      std::sqrt(disk.radius2_) + exact_filter_margin(0., 0., disk);
   for (const auto &vertex : triangle)
     require(distance2(vertex, disk.origin_) <= reach * reach,
             "vertex outside the circumscribed disk: " + where);

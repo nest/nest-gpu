@@ -947,21 +947,14 @@ neurons on or very close to a border:
   the square of the longest edge, and the band beyond a face is that tolerance
   divided by the face's area: for a needle it grows with the square of the
   aspect ratio (longest edge over thickness) at the small end faces, and in
-  proportion to it at the long side faces. The faster tests that run first,
-  which skip whole tiles or leaves (groups of neurons) at once, allow for only
-  a much narrower band. They can then skip a tile or leaf holding a neuron
-  that the deciding mask test would accept within the wider band, and that
-  neuron is missing from the connections. This happens for needle-shaped masks
-  from an aspect ratio of about ``1e3`` to ``1e4``, at the end faces. From
-  an aspect ratio of about ``1e5`` needles lose no neuron there: the deciding
-  test also requires a
-  neuron to lie in the mask's bounding sphere, which then hugs the end faces
-  and cuts the band back below what the faster tests allow. At the long side
-  faces, which the sphere does not reach, the loss starts from an aspect ratio
-  of about ``3e5``. Slivers, whose edges meet at an angle with a sine below
-  about ``3e-6``, and thin tetrahedra, at the face opposite the corner, lose
-  neurons the same way. Keep such masks out of
-  connection rules, or make them thicker.
+  proportion to it at the long side faces. Slivers, whose edges meet at a
+  small angle, and thin tetrahedra, at the face opposite the corner, have wide
+  bands too. The faster tests that run first, which skip whole tiles or leaves
+  (groups of neurons) at once, widen their reach by each mask's widest band,
+  so they keep every neuron the deciding test accepts (tested for needles up
+  to an aspect ratio of ``1e6`` and slivers down to a sine of ``1e-8``). For
+  such masks they then skip fewer tiles, which costs time but does not change
+  the connections.
 * **Small masks in big tiles.** A mask can be much smaller than the tiles: the
   inside tests are relative to the mask's size. Far from the origin, however,
   the rounding of positions eventually exceeds that relative accuracy. Neurons
