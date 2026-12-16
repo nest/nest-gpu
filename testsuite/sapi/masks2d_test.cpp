@@ -23,10 +23,14 @@
 // 2D masks: the leaf sub-tiles that circular, parallelogram, elliptical masks
 // overlap in split square, triangle and hexagon tiles, offsets, the
 // triangular mask, the annular mask (membership, blueprint queries, invalid
-// radii) and annulus-tile overlap levels.
+// radii), annulus-tile overlap levels and nodes at the anchor of an ellipse.
 
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "coordinate_geometry.h"
 #include "mask2d_geometry.h"
@@ -307,6 +311,43 @@ void test_annular_tiles() {
   assert(amask.tile_overlap(outside) == OVERLAP_LEVEL::NONE);
 }
 
+void require(const bool condition, const std::string &what) {
+  if (!condition) {
+    std::fprintf(stderr, "masks2d_test: %s\n", what.c_str());
+    std::abort();
+  }
+}
+
+// A node at the anchor of an ellipse (zero displacement in its frame, both
+// coordinates almost zero) is in the mask, as a mask with an origin and as a
+// blueprint; so is a node one ulp of the anchor away in each coordinate
+void test_ellipse_anchor() {
+  const std::vector<std::vector<space_t>> params{
+      {2, 1}, {2, 1, 30}, {1e-3, 5e-4, 77}, {5, 5}};
+  const std::vector<std::vector<space_t>> offsets{{}, {0.3, -1.7}};
+  for (const auto &p : params)
+    for (const auto &offset : offsets) {
+      const auto at = "ellipse (" + std::to_string(p[0]) + ", " +
+                      std::to_string(p[1]) + ")" +
+                      (offset.empty() ? "" : " with an offset");
+      const auto mask = construct_mask<Coord2D>(MASK_SHAPE::ELLIPTICAL,
+                                                {4.5, -2.25}, p, offset);
+      require(mask.coord_in_mask(mask.anchor_).first,
+              "node at the anchor rejected: " + at);
+      const Coord2D near =
+          construct_coord_2D(std::nextafter(mask.anchor_.x_, HUGE_VAL),
+                             std::nextafter(mask.anchor_.y_, -HUGE_VAL));
+      require(mask.coord_in_mask(near).first,
+              "node next to the anchor rejected: " + at);
+
+      const auto blueprint =
+          construct_mask<Coord2D>(MASK_SHAPE::ELLIPTICAL, {}, p, offset);
+      const Coord2D source = construct_coord_2D(-3.5, 8.25);
+      require(blueprint.coord_in_mask(source, source + blueprint.anchor_).first,
+              "pair at the anchor rejected: " + at);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -318,5 +359,6 @@ int main() {
   test_triangular_mask();
   test_annular_mask();
   test_annular_tiles();
+  test_ellipse_anchor();
   return 0;
 }

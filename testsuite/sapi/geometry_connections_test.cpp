@@ -27,7 +27,12 @@
 // connections with a brute force over the nodes of all ranks. With edge wrap,
 // blueprints that could need images two periods away are expected to be
 // rejected (Mask::within_wrap, with periods and tiles measured here).
+// Grids far from the origin (2e3 and 2e4 tile sizes) with nodes inserted on a
+// lattice of step 1/10: every node on a face of a parallelogram or triangular
+// blueprint is connected, through the manager's scaling of the blueprint's
+// tolerance to the grid's positions (with and without edge wrap).
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cmath>
@@ -66,6 +71,7 @@ struct GridDef {
   std::vector<tileidx_t> dims;
   std::vector<space_t> sides;
   split_t splits;
+  std::vector<space_t> origin{0., 0.};
 };
 
 struct BlueprintDef {
@@ -236,6 +242,45 @@ int blueprint_verdict(const Mask<Coord2D> &blueprint, const Coord2D &source,
   return inside;
 }
 
+// Incoming connections of a call (source rank, source index, local target
+// index); clears them
+std::set<std::tuple<vp_t, nodeidx_t, nodeidx_t>>
+incoming_connections(const std::size_t conn_index) {
+  std::set<std::tuple<vp_t, nodeidx_t, nodeidx_t>> connections;
+  const auto &incoming = capi.view_spatial_connections(conn_index)->first_;
+  for (std::size_t r = 0; r < incoming.size_; ++r) {
+    const auto &view = incoming.array_[r].second_;
+    for (std::size_t p = 0; p < view.num_partitions_; ++p)
+      for (std::size_t c = 0; c < view.partition_sizes_[p]; ++c)
+        if (!connections
+                 .emplace(incoming.array_[r].first_,
+                          static_cast<nodeidx_t>(view.sources_[p][c]),
+                          static_cast<nodeidx_t>(view.targets_[p][c]))
+                 .second) {
+          std::fprintf(stderr,
+                       "geometry_connections_test: duplicate connection\n");
+          std::abort();
+        }
+  }
+  capi.clear_spatial_connections(conn_index);
+  capi.free_view_gc();
+  return connections;
+}
+
+CPStruct probability_one(const bool edge_wrap, const bool self_connections) {
+  CPStruct cps;
+  cps.edge_wrap_ = edge_wrap;
+  cps.allow_self_connections_ = self_connections;
+  fill(cps.rule_, "pairwise_bernoulli");
+  fill(cps.prob_df_name_, "constant");
+  fill(cps.prob_df_params_, {1.});
+  fill(cps.weight_df_name_, "constant");
+  fill(cps.weight_df_params_, {1.});
+  fill(cps.delay_df_name_, "constant");
+  fill(cps.delay_df_params_, {1.});
+  return cps;
+}
+
 void test_blueprint(const GridDef &g, const std::vector<Node> &sources,
                     const std::size_t source_pop,
                     const std::vector<Node> &local_targets,
@@ -247,16 +292,7 @@ void test_blueprint(const GridDef &g, const std::vector<Node> &sources,
   fill(mps.mask_blueprint_params_, def.params);
   fill(mps.mask_blueprint_offset_, def.offset);
 
-  CPStruct cps;
-  cps.edge_wrap_ = edge_wrap;
-  cps.allow_self_connections_ = self_connections;
-  fill(cps.rule_, "pairwise_bernoulli");
-  fill(cps.prob_df_name_, "constant");
-  fill(cps.prob_df_params_, {1.});
-  fill(cps.weight_df_name_, "constant");
-  fill(cps.weight_df_params_, {1.});
-  fill(cps.delay_df_name_, "constant");
-  fill(cps.delay_df_params_, {1.});
+  const CPStruct cps = probability_one(edge_wrap, self_connections);
 
   const auto blueprint =
       construct_mask<Coord2D>(def.shape, {}, def.params, def.offset);
@@ -286,21 +322,7 @@ void test_blueprint(const GridDef &g, const std::vector<Node> &sources,
       capi.compute_spatial_connections(source_pop, target_pop, mps, cps);
   (void)dci;
 
-  // Incoming connections: source rank, source index, local target index
-  std::set<std::tuple<vp_t, nodeidx_t, nodeidx_t>> connections;
-  const auto &incoming = capi.view_spatial_connections(conn_index)->first_;
-  for (std::size_t r = 0; r < incoming.size_; ++r) {
-    const auto &view = incoming.array_[r].second_;
-    for (std::size_t p = 0; p < view.num_partitions_; ++p)
-      for (std::size_t c = 0; c < view.partition_sizes_[p]; ++c)
-        assert(connections
-                   .emplace(incoming.array_[r].first_,
-                            static_cast<nodeidx_t>(view.sources_[p][c]),
-                            static_cast<nodeidx_t>(view.targets_[p][c]))
-                   .second);
-  }
-  capi.clear_spatial_connections(conn_index);
-  capi.free_view_gc();
+  const auto connections = incoming_connections(conn_index);
 
   const auto shifts = image_shifts(g, edge_wrap);
 
@@ -341,8 +363,7 @@ void generate_grid(const GridDef &g) {
     ownership[t % capi.get_num_processes()].insert(t);
 
   GPStruct gps;
-  copy_to_array_from_collection(gps.grid_origin_, std::vector<space_t>{0, 0},
-                                gc);
+  copy_to_array_from_collection(gps.grid_origin_, g.origin, gc);
   copy_to_array_from_collection(gps.grid_dimensions_, g.dims, gc);
   copy_to_charray_from_string(gps.tile_type_, g.shape, gc);
   copy_to_array_from_collection(gps.tile_side_lengths_, g.sides, gc);
@@ -350,6 +371,105 @@ void generate_grid(const GridDef &g) {
   gps.num_splits_ = g.splits;
   capi.generate_tile_grid(*nested_collection_to_nested_array(ownership, gc),
                           gps);
+}
+
+// Lattice of step 1/10 for the far grids: blueprint faces 2 steps from the
+// anchor, so a node's offset from the driver in steps decides its verdict
+constexpr long FACE_STEPS = 2;
+constexpr long PERIOD_STEPS = 20;
+
+long steps(const space_t length) { return std::lround(length * 10); }
+
+void test_far_blueprints() {
+  const space_t face = FACE_STEPS / 10.;
+  const std::vector<BlueprintDef> blueprints{
+      {"parallelogram", MASK_SHAPE::PARALLELOGRAM, {face, 0, 0, face}, {}},
+      {"triangular", MASK_SHAPE::TRIANGULAR, {face, 0, 0, face}, {}}};
+  for (const long base : {20000L, 200000L}) {
+    // Two by two tiles of side 1 spanning lattice steps base..base + 20 in x
+    // and base / 2..base / 2 + 20 in y; tile 0 is centered half a side in
+    const GridDef g{
+        "rectangle", {2, 2}, {1.}, 1, {base / 10. + 0.5, base / 20. + 0.5}};
+    generate_grid(g);
+
+    // Interior lattice points, rounded once; every rank inserts the same
+    std::vector<space_t> xy;
+    std::vector<space_t> ys;
+    for (long i = 1; i < PERIOD_STEPS; ++i)
+      for (long j = 1; j < PERIOD_STEPS; ++j) {
+        xy.push_back(static_cast<double>(base + i) / 10.);
+        ys.push_back(static_cast<double>(base / 2 + j) / 10.);
+      }
+    xy.insert(xy.end(), ys.begin(), ys.end());
+    CoordinatesViewStruct positions;
+    positions.dimensions_ = 2;
+    positions.count_ = ys.size();
+    positions.coordinates_ = xy.data();
+    const auto [counts, left] = capi.insert_positions_in_grid(positions);
+    if (left->count_ != 0) {
+      std::fprintf(stderr,
+                   "geometry_connections_test: %zu lattice nodes left over\n",
+                   left->count_);
+      std::abort();
+    }
+    RankNodeSequenceMap sequences;
+    for (vp_t rank = 0; rank < capi.get_num_processes(); ++rank)
+      if (0 < counts[rank])
+        sequences.emplace(rank, NodeSequence(0, counts[rank]));
+    const auto population = capi.insert_positions_in_tiles(sequences);
+    const auto targets = local_nodes(population);
+    const auto sources = all_nodes(targets);
+
+    for (const bool edge_wrap : {false, true})
+      for (const auto &def : blueprints) {
+        MPStruct mps;
+        fill(mps.mask_blueprint_name_, def.name);
+        fill(mps.mask_blueprint_params_, def.params);
+        const auto [conn_index, dci] = capi.compute_spatial_connections(
+            population, population, mps, probability_one(edge_wrap, false));
+        (void)dci;
+        const auto connections = incoming_connections(conn_index);
+
+        std::size_t expected = 0;
+        for (const auto &t : targets)
+          for (const auto &s : sources) {
+            if (s.rank == t.rank && s.index == t.index)
+              continue;
+            long dx = steps(t.coord.x_) - steps(s.coord.x_);
+            long dy = steps(t.coord.y_) - steps(s.coord.y_);
+            if (edge_wrap) {
+              // Closest image: offsets in [-10, 10)
+              dx = (dx % PERIOD_STEPS + 3 * PERIOD_STEPS / 2) % PERIOD_STEPS -
+                   PERIOD_STEPS / 2;
+              dy = (dy % PERIOD_STEPS + 3 * PERIOD_STEPS / 2) % PERIOD_STEPS -
+                   PERIOD_STEPS / 2;
+            }
+            const bool in =
+                def.shape == MASK_SHAPE::PARALLELOGRAM
+                    ? std::max(std::labs(dx), std::labs(dy)) <= FACE_STEPS
+                    : 0 <= dx && 0 <= dy && dx + dy <= FACE_STEPS;
+            const bool connected =
+                connections.contains({s.rank, s.index, t.index});
+            if (in != connected) {
+              std::fprintf(stderr,
+                           "geometry_connections_test: %s blueprint %ld "
+                           "steps from the origin%s: offset (%ld, %ld) %s\n",
+                           def.name.c_str(), base,
+                           edge_wrap ? ", edge wrap" : "", dx, dy,
+                           in ? "not connected" : "connected");
+              std::abort();
+            }
+            expected += in;
+          }
+        if (connections.size() != expected) {
+          std::fprintf(stderr,
+                       "geometry_connections_test: %s blueprint %ld steps "
+                       "from the origin: %zu connections, %zu expected\n",
+                       def.name.c_str(), base, connections.size(), expected);
+          std::abort();
+        }
+      }
+  }
 }
 
 } // namespace
@@ -425,6 +545,8 @@ int main(int argc, char **argv) {
   for (const auto &[def, accepted] : limits)
     test_blueprint(hexagons, sources, source_pop, targets, target_pop, def,
                    true, false, accepted);
+
+  test_far_blueprints();
 
   capi.reset();
   gc.free_gc();

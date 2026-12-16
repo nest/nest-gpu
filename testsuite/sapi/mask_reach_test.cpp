@@ -28,7 +28,8 @@
 // on every rank before any parallel region; without edge wrap everything is
 // accepted, and the api stays usable after a rejection. The limits are lowered
 // by EXACT_FILTER_REL_TOL times the period. Single-tile triangle and hexagon
-// grids reject edge wrap outright.
+// grids reject edge wrap outright. The bounding-disk rule is also checked
+// directly (bounding_disk_within_wrap) at its margin, in 2D and 3D.
 
 #include <cmath>
 #include <limits>
@@ -42,6 +43,7 @@
 #include "gf2d_geometry.h"
 #include "gf_collection.h"
 #include "gf_creators.h"
+#include "mask.h"
 
 using namespace sapi;
 using sapi::test::ApiTest;
@@ -357,6 +359,82 @@ void single_tile_test(ApiTest &t) {
   });
 }
 
+// The bounding-disk rule alone: the projection of the disk center on the
+// period plus the radius must stay below the period less the stagger, lowered
+// by EXACT_FILTER_REL_TOL times the period; only the projection counts
+void bounding_disk_test(ApiTest &t) {
+  constexpr space_t PERIOD = 4., STAGGER = 0.5;
+  const space_t limit = PERIOD - STAGGER;
+  const space_t margin = EXACT_FILTER_REL_TOL * PERIOD;
+  // Directions of the period: along x, and along (3, 4) / 5
+  for (const auto &direction :
+       {construct_coord_2D(1., 0.), construct_coord_2D(0.6, 0.8)}) {
+    const Coord2D period = direction * PERIOD;
+    const Coord2D normal = construct_coord_2D(-direction.y_, direction.x_);
+    for (const space_t side : {1., -1.}) {
+      const auto circle = [&](const space_t reach, const space_t across) {
+        const space_t radius = 1.;
+        const Coord2D center =
+            direction * (side * (reach - radius)) + normal * across;
+        return construct_mask<Coord2D>(MASK_SHAPE::CIRCULAR, {}, {radius},
+                                       {center.x_, center.y_});
+      };
+      const std::string at =
+          std::string("circle, period (") + std::to_string(period.x_) + ", " +
+          std::to_string(period.y_) + "), side " + std::to_string(side);
+      t.expect(bounding_disk_within_wrap(circle(limit - 2 * margin, 0.), period,
+                                         STAGGER),
+               ("reach inside the margin accepted: " + at).c_str());
+      t.expect(!bounding_disk_within_wrap(circle(limit - margin / 2, 0.),
+                                          period, STAGGER),
+               ("reach within the margin rejected: " + at).c_str());
+      t.expect(
+          !bounding_disk_within_wrap(circle(limit + 0.1, 0.), period, STAGGER),
+          ("reach beyond the limit rejected: " + at).c_str());
+      t.expect(
+          bounding_disk_within_wrap(circle(limit - 0.1, 50.), period, STAGGER),
+          ("offset across the period ignored: " + at).c_str());
+      t.expect(!bounding_disk_within_wrap(circle(limit - 0.1, 0.), period,
+                                          STAGGER + 0.2),
+               ("larger stagger rejects: " + at).c_str());
+    }
+  }
+
+  // Ellipses are judged by their bounding disk (the major semi-axis)
+  const Coord2D period = construct_coord_2D(PERIOD, 0.);
+  t.expect(
+      bounding_disk_within_wrap(
+          construct_mask<Coord2D>(MASK_SHAPE::ELLIPTICAL, {}, {3.4, 0.1}, {}),
+          period, STAGGER),
+      "ellipse with a major semi-axis below the limit accepted");
+  t.expect(bounding_disk_within_wrap(
+               construct_mask<Coord2D>(MASK_SHAPE::ELLIPTICAL, {},
+                                       {3.4, 0.1, 90.}, {}),
+               period, STAGGER),
+           "turned ellipse with a major semi-axis below the limit accepted");
+  t.expect(!bounding_disk_within_wrap(
+               construct_mask<Coord2D>(MASK_SHAPE::ELLIPTICAL, {},
+                                       {3.6, 0.1, 90.}, {}),
+               period, STAGGER),
+           "ellipse with a major semi-axis beyond the limit rejected, "
+           "however it is turned");
+
+  // 3D: a sphere along a tilted period
+  const Coord3D direction3 = construct_coord_3D(2. / 3, -2. / 3, 1. / 3);
+  const Coord3D period3 = direction3 * PERIOD;
+  const auto sphere = [&](const space_t reach) {
+    const Coord3D center = direction3 * (reach - 1.);
+    return construct_mask<Coord3D>(MASK_SHAPE::SPHERICAL, {}, {1.},
+                                   {center.x_, center.y_, center.z_});
+  };
+  t.expect(
+      bounding_disk_within_wrap(sphere(limit - 2 * margin), period3, STAGGER),
+      "sphere reach inside the margin accepted");
+  t.expect(
+      !bounding_disk_within_wrap(sphere(limit - margin / 2), period3, STAGGER),
+      "sphere reach within the margin rejected");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -365,6 +443,7 @@ int main(int argc, char **argv) {
   {
     ApiTest t;
     wrap_geometry_test(t);
+    bounding_disk_test(t);
     single_tile_test(t);
     rectangle_grid_test(t);
     triangle_grid_test(t);
