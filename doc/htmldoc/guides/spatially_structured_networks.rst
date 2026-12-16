@@ -929,14 +929,14 @@ neurons on or very close to a border:
   distance from the origin, a position on a tile's edge or corner is decided by
   rounding. Inside the grid the position is still placed in exactly one of
   the neighboring tiles, but which one can depend on rounding. A position
-  exactly on a vertex of the grid's outer boundary has no neighbor to fall to:
-  from about 500 tile sizes from the origin for hexagons, 1000 for boxes and
-  ``1e4`` for the other shapes, it can be left unplaced, and very thin tiles
-  (aspect ratio ``1e4``) can lose a few positions on shared vertices. Tile
-  sides below about ``2e-8`` (about ``3e-8`` for a rectangle or triangle given
-  by a single length) are rejected as zero with ``ValueError``, as are masks
-  smaller than about ``2e-8``, and tiles just above that size are handled only
-  coarsely.
+  exactly on a vertex of the grid's outer boundary, which has no neighbor to
+  fall to, is placed too: each tile allows for the rounding of its own
+  corners, which grows with its distance from the origin (tested up to
+  ``1e5`` tile sizes from the origin and for tiles with an aspect ratio up to
+  ``1e4``). Tile sides below about ``2e-8`` (about ``3e-8`` for a rectangle or
+  triangle given by a single length) are rejected as zero with ``ValueError``,
+  as are masks smaller than about ``2e-8``, and tiles just above that size are
+  handled only coarsely.
 * **Thin masks.** Parallelogram, triangle, parallelepiped and tetrahedron masks
   whose edge vectors are parallel (or coplanar) up to rounding, that is with
   the sine of their angle below about ``3.5e-15``, are rejected as flat.

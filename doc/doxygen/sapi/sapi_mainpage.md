@@ -213,8 +213,17 @@ accepts only while the node test's band beyond the mask boundary stays below
 this margin. The band of thin or skewed polygonal and polyhedral masks
 (needles, slivers, thin tetrahedra) can exceed it, so the band bound of each
 such mask (`Mask::node_band_`, from `cell_acceptance_band`) is added to the
-margin. The margin admits only false positives, in a band of about one part in
-10^9 of the scale plus the node band, which the node test rejects, so
+margin. A blueprint's node test also rounds in the positions it subtracts,
+anywhere in the grid, so its margin, and the cell tolerances of a
+parallelotope or simplex blueprint, share one scale (`Mask::position_scale_`,
+set by `scale_mask_to_positions`). The rule thus holds under three
+conditions: band below margin, the node band added for skewed cells, and the
+shared scale for blueprints. In 2D the margin exceeds the node test's
+measured overshoot beyond the mask boundary by a factor of at least 12 at the
+worst placement; a change to the margin (`EXACT_FILTER_REL_TOL`,
+`Mask::node_band_`) or to the cell tolerances must keep it above that
+overshoot. The margin admits only false positives, in a band of about one
+part in 10^9 of the scale plus the node band, which the node test rejects, so
 the connections do not change. The node test is not widened: that would
 change the connectivity itself, would not remove the mismatch between filter
 and node rounding, and the per-pair loops inline the node tests only through

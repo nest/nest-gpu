@@ -284,7 +284,14 @@ inline constexpr space_t SP_RELATIVE_TOLERANCE = SP_EPSILON * 256;
  * mask's aspect ratio, but it grows as the angle between its edges shrinks
  * and can exceed this margin for skewed masks (slivers, spike-like
  * tetrahedra), so polygonal and polyhedral masks add their band
- * (`Mask::node_band_`) to the margin.
+ * (`Mask::node_band_`) to the margin. A blueprint's node test also rounds in
+ * the positions it subtracts, anywhere in the grid: its margin, and the cell
+ * tolerances of a parallelotope or simplex blueprint, are sized from the same
+ * scale (`Mask::position_scale_`, set by `scale_mask_to_positions`), so the
+ * band and the margin grow together. In 2D the margin exceeds the node test's
+ * measured overshoot beyond the mask boundary by a factor of at least 12 at
+ * the worst placement; a change to this margin or to the cell tolerances
+ * must keep it above that overshoot.
  *
  * @ingroup configuration
  */
