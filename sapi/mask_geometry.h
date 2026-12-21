@@ -465,10 +465,11 @@ inline OptDisp<CoordT> coord_in_mask(const CoordT &a, const CoordT &b,
  *
  * The mask's `node_band_` is added as it is: around needle masks, masks
  * whose edges meet at a small angle and thin simplices, the node test accepts
- * nodes farther out than the relative margin reaches. In 2D the margin exceeds
- * the node test's measured overshoot beyond the mask boundary by a factor of
- * at least 12 at the worst placement; a change to the margin or to the cell
- * tolerances must keep it above that overshoot.
+ * nodes farther out than the relative margin reaches. The margin exceeds the
+ * node test's measured overshoot beyond the mask boundary by a factor of
+ * about 7 in 2D and 6 in 3D in the worst case, the sum face of thin
+ * simplices; a change to the margin or to the cell tolerances must keep it
+ * above that overshoot.
  *
  * @tparam Disks types with `radius2_` and `origin_` members, such as
  *         `CircumscribedRadius`

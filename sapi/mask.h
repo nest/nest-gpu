@@ -98,24 +98,24 @@
  *   the margin; and the margin of a blueprint, and the cell tolerances of a
  *   parallelotope or simplex blueprint, share one scale, `position_scale_`,
  *   which bounds the positions its node test subtracts anywhere in the grid.
- *   In 2D the margin exceeds the node test's measured overshoot beyond the
- *   mask boundary by a factor of at least 12 at the worst placement
- *   (`blueprint_headroom_test` fails below 10); a change to the margin
- *   (`EXACT_FILTER_REL_TOL`, `node_band_`) or to the cell tolerances must
- *   keep it above that overshoot. This includes the rejects on
+ *   The margin exceeds the node test's measured overshoot beyond the mask
+ *   boundary by a factor of about 7 in 2D and 6 in 3D in the worst case, the
+ *   sum face of thin simplices (`blueprint_headroom_test` fails below 5); a
+ *   change to the margin (`EXACT_FILTER_REL_TOL`, `node_band_`) or to the cell
+ *   tolerances must keep it above that overshoot. This includes the rejects on
  *   the bounding disks: far from the origin the node test and the tile tests
  *   round coordinates differently, so a node on the mask boundary can sit in a
  *   tile whose disk misses the mask disk by a few ulps. The tile filters run
- *   generic fast accepts and rejects first and then defer to the dimension-
- *   and shape-aware tests of `mask_geometry.h`. `OVERLAP_LEVEL::FULL` and
- *   `PARTIAL` only differ in how the leaf list of a tile is collected: the
- *   nodes of a `FULL` tile are node-tested as well. A tile (pair) that is
- *   accepted only costs node tests of its leaves, so the cost grows with the
- *   number of partially covered tiles. Masks are assumed not to be orders of
- *   magnitude larger than a tile: very large thin masks, whose tiles are mostly
- *   accepted without holding a node of the mask, can raise the runtime
- *   considerably. For distant connections, source and target masks limit which
- *   tiles enter these tests.
+ *   generic fast accepts and rejects first and then defer to the dimension- and
+ *   shape-aware tests of `mask_geometry.h`. `OVERLAP_LEVEL::FULL` and `PARTIAL`
+ *   only differ in how the leaf list of a tile is collected: the nodes of a
+ *   `FULL` tile are node-tested as well. A tile (pair) that is accepted only
+ *   costs node tests of its leaves, so the cost grows with the number of
+ *   partially covered tiles. Masks are assumed not to be orders of magnitude
+ *   larger than a tile: very large thin masks, whose tiles are mostly accepted
+ *   without holding a node of the mask, can raise the runtime considerably. For
+ *   distant connections, source and target masks limit which tiles enter these
+ *   tests.
  *
  * Mask parameters: `construct_mask` takes the shape's parameters as a flat
  * vector of `space_t` values, which the shape initializers check

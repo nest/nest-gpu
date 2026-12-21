@@ -288,10 +288,11 @@ inline constexpr space_t SP_RELATIVE_TOLERANCE = SP_EPSILON * 256;
  * the positions it subtracts, anywhere in the grid: its margin, and the cell
  * tolerances of a parallelotope or simplex blueprint, are sized from the same
  * scale (`Mask::position_scale_`, set by `scale_mask_to_positions`), so the
- * band and the margin grow together. In 2D the margin exceeds the node test's
- * measured overshoot beyond the mask boundary by a factor of at least 12 at
- * the worst placement; a change to this margin or to the cell tolerances
- * must keep it above that overshoot.
+ * band and the margin grow together. The margin exceeds the node test's
+ * measured overshoot beyond the mask boundary by a factor of about 7 in 2D
+ * and 6 in 3D in the worst case, the sum face of thin simplices at the
+ * placement that minimizes the margin (other faces by far more); a change to
+ * this margin or to the cell tolerances must keep it above that overshoot.
  *
  * @ingroup configuration
  */
