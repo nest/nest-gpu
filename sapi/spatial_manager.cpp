@@ -809,9 +809,10 @@ template <typename QueueT> bool discard_pending_entry(QueueT &queue) {
  * Timed as `mask_param_time`. The blueprint, source and target masks are
  * created by name from the registry of the shapes (`create_mask_collection`,
  * which throws for an unknown name or invalid parameters, before the clone's
- * OpenMP region). A blueprint is then scaled to the positions it is applied
- * to (`scale_mask_to_positions`), and one copy of the collection per thread
- * is stored in `mc_array_`. The caller releases `mc_array_` when the call is
+ * OpenMP region). Each mask is then scaled to the positions it is applied to
+ * (`scale_mask_to_positions`): a blueprint with its position scale, a source
+ * or target mask with a scale of 0. One copy of the collection per thread is
+ * stored in `mc_array_`. The caller releases `mc_array_` when the call is
  * done.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
@@ -842,6 +843,10 @@ void initialize_mask_parameters(SpatialManagerState &manager,
   if (mask_collection.has_blueprint())
     scale_mask_to_positions(mask_collection.blueprint_,
                             blueprint_position_scale);
+  if (mask_collection.has_source_mask())
+    scale_mask_to_positions(mask_collection.source_mask_, 0.);
+  if (mask_collection.has_target_mask())
+    scale_mask_to_positions(mask_collection.target_mask_, 0.);
 
   state.mc_array_.clone(mask_collection);
 }

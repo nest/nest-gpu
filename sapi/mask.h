@@ -228,10 +228,11 @@ template <Coordinate CoordT> struct Mask {
    * The node test of a blueprint subtracts the driver's position from the
    * candidate's, so its rounding grows with their distance from the origin,
    * not only with the offset. 0 for source and target masks (their node test
-   * rounds in the mask's own absolute frame) and for a blueprint not yet
-   * scaled. It enters the cell tolerances of parallelotope and simplex
-   * blueprints, the stored sizes of curved blueprints and the margin of every
-   * filter (`exact_filter_margin`).
+   * rounds in the mask's own absolute frame, which the norm of the anchor
+   * covers) and for a blueprint not yet scaled. It enters the cell tolerances
+   * of parallelotope and simplex blueprints, the stored sizes of curved
+   * blueprints (curved source and target masks grow with the norm of their
+   * anchor alone) and the margin of every filter (`exact_filter_margin`).
    */
   space_t position_scale_ = 0;
 
@@ -239,12 +240,12 @@ template <Coordinate CoordT> struct Mask {
    * Largest distance from the mask at which its node test can still accept
    * a node (`cell_acceptance_band`), an absolute length.
    *
-   * Set for parallelotope and simplex masks at setup and again when a
-   * blueprint is scaled (`scale_mask_to_positions`); 0 for the other shapes,
-   * whose bands the relative margin covers. Every filter margin adds it
-   * (`exact_filter_margin`), so the filters keep the nodes of needle masks,
-   * masks whose edges meet at a small angle and thin simplices, whose band
-   * exceeds the relative margin.
+   * Set for parallelotope and simplex masks at setup and again when the mask
+   * is scaled before the per-pair tests (`scale_mask_to_positions`); 0 for
+   * the other shapes, whose bands the relative margin covers. Every filter
+   * margin adds it (`exact_filter_margin`), so the filters keep the nodes of
+   * needle masks, masks whose edges meet at a small angle and thin simplices,
+   * whose band exceeds the relative margin.
    */
   space_t node_band_ = 0;
 

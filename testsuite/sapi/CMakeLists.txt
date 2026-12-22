@@ -128,6 +128,14 @@ if ( NOT SAPI_TEST_MEMORY_CAP_KB MATCHES "^[0-9]+$" )
   message( FATAL_ERROR "SAPI_TEST_MEMORY_CAP_KB='${SAPI_TEST_MEMORY_CAP_KB}' is not a number of KiB." )
 endif ()
 
+# Tests built a second time at -O0, as <test>_O0 (np 1): their boundary checks
+# run in node tests compiled in the test unit (inline templates), which must
+# not pass only by how an optimized build rounds (contraction, evaluation
+# order). The library they link keeps its own flags.
+set( unoptimized_tests
+    curved_mask_scale_test
+)
+
 # A test source that is not listed is never built; a misspelled name in the
 # lists above would silently drop its MPI runs or memory limit.
 file( GLOB on_disk RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS *_test.cpp )
@@ -136,74 +144,84 @@ foreach ( source IN LISTS on_disk )
     message( WARNING "testsuite/sapi/${source} is not in sapi_tests_sources: it is not built." )
   endif ()
 endforeach ()
-foreach ( name IN LISTS multi_processing_tests memory_capped_tests )
+foreach ( name IN LISTS multi_processing_tests memory_capped_tests unoptimized_tests )
   if ( NOT "${name}.cpp" IN_LIST sapi_tests_sources )
-    message( FATAL_ERROR "${name} (multi_processing_tests or memory_capped_tests) is not in sapi_tests_sources." )
+    message( FATAL_ERROR "${name} (multi_processing_tests, memory_capped_tests or unoptimized_tests) is not in sapi_tests_sources." )
   endif ()
 endforeach ()
 
-# One executable per source; CTest cases sapi.<test>.np<N>, labeled sapi, and
-# mpi (N > 1) or memcap (memory_capped_tests). Every run through mpiexec runs
-# alone (RUN_SERIAL), also under ctest -j: mpiexec binds each rank to a core
+# One executable per source, and a second one at -O0 for unoptimized_tests
+# (<test>_O0); CTest cases sapi.<test>.np<N>, labeled sapi, and mpi (N > 1)
+# or memcap (memory_capped_tests). Every run through mpiexec runs alone
+# (RUN_SERIAL), also under ctest -j: mpiexec binds each rank to a core
 # counting from the first core for every launch, so concurrent launches would
 # share the same cores (and each process starts one OpenMP thread per
 # hardware thread). Memory-capped tests run alone too.
 set( sapi_tests )
 foreach( source IN LISTS sapi_tests_sources )
-    get_filename_component(target "${source}" NAME_WE)
-
-    add_executable(
-        "${target}"
-        "${source}"
-        ${sapi_tests_helper_headers}
-    )
-
-    set_target_properties( "${target}" PROPERTIES POSITION_INDEPENDENT_CODE ON )
-
-    # MPI, OpenMP and libm come with sapi_kernel.
-    target_link_libraries( "${target}" PRIVATE sapi_kernel )
-
-    # -Wextra and -pedantic as for the library (its warning options are
-    # PRIVATE), and -Werror with with-sapi-werror.
-    if ( with-cxx-warning )
-        target_compile_options( "${target}" PRIVATE
-            "$<$<CXX_COMPILER_ID:GNU,Clang>:-Wextra;-pedantic>" )
+    get_filename_component(name "${source}" NAME_WE)
+    set( variants "${name}" )
+    if ( name IN_LIST unoptimized_tests )
+        list( APPEND variants "${name}_O0" )
     endif ()
-    if ( with-sapi-werror )
-        target_compile_options( "${target}" PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Werror> )
-    endif ()
+    foreach( target IN LISTS variants )
+        add_executable(
+            "${target}"
+            "${source}"
+            ${sapi_tests_helper_headers}
+        )
 
-    set( process_counts 1 )
-    if ( HAVE_MPI AND target IN_LIST multi_processing_tests AND max_processes GREATER_EQUAL 2 )
-        foreach ( np RANGE 2 ${max_processes} )
-            list( APPEND process_counts ${np} )
+        set_target_properties( "${target}" PROPERTIES POSITION_INDEPENDENT_CODE ON )
+
+        # MPI, OpenMP and libm come with sapi_kernel.
+        target_link_libraries( "${target}" PRIVATE sapi_kernel )
+
+        if ( NOT target STREQUAL name )
+            target_compile_options( "${target}" PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-O0> )
+        endif ()
+
+        # -Wextra and -pedantic as for the library (its warning options are
+        # PRIVATE), and -Werror with with-sapi-werror.
+        if ( with-cxx-warning )
+            target_compile_options( "${target}" PRIVATE
+                "$<$<CXX_COMPILER_ID:GNU,Clang>:-Wextra;-pedantic>" )
+        endif ()
+        if ( with-sapi-werror )
+            target_compile_options( "${target}" PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Werror> )
+        endif ()
+
+        set( process_counts 1 )
+        if ( HAVE_MPI AND target IN_LIST multi_processing_tests AND max_processes GREATER_EQUAL 2 )
+            foreach ( np RANGE 2 ${max_processes} )
+                list( APPEND process_counts ${np} )
+            endforeach ()
+        endif ()
+        foreach ( np IN LISTS process_counts )
+            if ( HAVE_MPI )
+                set( command "${MPIEXEC_EXECUTABLE}" ${MPIEXEC_NUMPROC_FLAG} ${np}
+                    ${MPIEXEC_PREFLAGS} $<TARGET_FILE:${target}> ${MPIEXEC_POSTFLAGS} )
+            else ()
+                set( command $<TARGET_FILE:${target}> )
+            endif ()
+            set( labels sapi )
+            if ( np GREATER 1 )
+                list( APPEND labels mpi )
+            endif ()
+            set( serial ${HAVE_MPI} )
+            if ( name IN_LIST memory_capped_tests )
+                # The limit is inherited by mpiexec and every process it starts.
+                set( command /bin/sh -c "ulimit -v ${SAPI_TEST_MEMORY_CAP_KB} && exec \"$@\"" sh ${command} )
+                list( APPEND labels memcap )
+                set( serial ON )
+            endif ()
+            add_test( NAME sapi.${target}.np${np} COMMAND ${command}
+                WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}" )
+            set_tests_properties( sapi.${target}.np${np} PROPERTIES
+                LABELS "${labels}" RUN_SERIAL ${serial} )
         endforeach ()
-    endif ()
-    foreach ( np IN LISTS process_counts )
-        if ( HAVE_MPI )
-            set( command "${MPIEXEC_EXECUTABLE}" ${MPIEXEC_NUMPROC_FLAG} ${np}
-                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:${target}> ${MPIEXEC_POSTFLAGS} )
-        else ()
-            set( command $<TARGET_FILE:${target}> )
-        endif ()
-        set( labels sapi )
-        if ( np GREATER 1 )
-            list( APPEND labels mpi )
-        endif ()
-        set( serial ${HAVE_MPI} )
-        if ( target IN_LIST memory_capped_tests )
-            # The limit is inherited by mpiexec and every process it starts.
-            set( command /bin/sh -c "ulimit -v ${SAPI_TEST_MEMORY_CAP_KB} && exec \"$@\"" sh ${command} )
-            list( APPEND labels memcap )
-            set( serial ON )
-        endif ()
-        add_test( NAME sapi.${target}.np${np} COMMAND ${command}
-            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}" )
-        set_tests_properties( sapi.${target}.np${np} PROPERTIES
-            LABELS "${labels}" RUN_SERIAL ${serial} )
-    endforeach ()
 
-    list( APPEND sapi_tests "${target}" )
+        list( APPEND sapi_tests "${target}" )
+    endforeach()
 endforeach()
 
 # The only test that includes a third-party header (randutils.hpp); the

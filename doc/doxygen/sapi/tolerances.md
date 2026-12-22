@@ -152,9 +152,11 @@ The node tests run on the per-pair path (see @ref masks).
 | shell (annulus, spherical shell) | outer `leq_test<0.>(d², r_out²)`; inner `!(d² < r_in²)`, exact |
 
 The one-node forms (source and target masks) forward to the pair forms with a
-zero driver, so both share one tolerance per shape. A curved blueprint (ball,
+zero driver, so both share one tolerance per shape. A curved mask (ball,
 shell, ellipse, ellipsoid) also tests stored sizes that
-`scale_mask_to_positions` grew once for the positions it subtracts:
+`scale_mask_to_positions` grew once, before the per-pair tests, for the
+positions it subtracts, with S the corner norm (a blueprint's
+`position_scale` plus |anchor|, a source or target mask's |anchor|):
 
 - r², and a shell's r_out², by `edge_product_tolerance` of r and S, about
   32 u (r + S) r;
@@ -163,8 +165,12 @@ shell, ellipse, ellipsoid) also tests stored sizes that
   the relative `EDGE_PRODUCT_REL_TOL` (a_max + S) / a_min.
 
 Its filters read the same stored sizes, so its `node_band_` stays 0. Source
-and target masks keep their sizes: the difference of a node and the anchor
-near it is exact by Sterbenz's lemma where the coordinates are large.
+and target masks need the growth too, although their difference b - anchor
+rounds only with the mask's size: a shell's inner test has no tolerance, so
+the rounding of d² alone would decide nodes on the inner sphere, and the
+rotation into a turned ellipse's axes moves its quadratic form by about the
+axis ratio times the rounding, beyond the relative tolerance from ratios of a
+few thousand.
 
 A prefilter inside a node test must be at least as loose as the exact test
 after it. This is why the disks of parallelograms, triangles and their 3D
@@ -290,13 +296,11 @@ farthest image displacement under edge wrap (set once by
 The difference lies in what the node test subtracts. A source or target mask
 stores its anchor as an absolute position and tests the node's position b
 against it, b - anchor, two stored doubles. Only a node near the mask can be
-inside it, and for such a node each coordinate of the difference is either
-exact, by Sterbenz's lemma, where the coordinates are large against the mask,
-or rounded by a few ulps of the mask's size where they are not. The rounding
-thus follows the mask's size wherever the mask is placed, and the corner norm
-already in its cell tolerances, and the origin norms already in its margin,
-cover the rest. A blueprint tests b - (a + anchor) for a driver a anywhere in
-the grid: the sum a + anchor rounds by about u ‖a‖, which no size of the
+inside it, and for such a node each coordinate of the difference rounds by at
+most about u (|anchor| + size), wherever the mask is placed: the corner norm
+in its cell tolerances and curved sizes, and the origin norms in its margin,
+cover it. A blueprint tests b - (a + anchor) for a driver a anywhere in the
+grid: the sum a + anchor rounds by about u ‖a‖, which no size of the
 blueprint bounds, so the blueprint carries the scale of the positions.
 
 The margin grows with the sizes, because the rounding of distances and GJK
@@ -342,8 +346,9 @@ Where a tolerance would hurt determinism, or where safety comes from
 elsewhere, the code compares exactly. It uses the NaN-safe `std::isless` and
 `std::islessequal`, so that NaN falls on the safe side.
 
-- The inner edge of a shell in the node test: the filters carry the margin
-  instead.
+- The inner edge of a shell in the node test: the stored r_in² is narrowed by
+  the rounding allowance instead (`scale_mask_to_positions`), and the filters
+  carry the margin.
 - `r_in < r_out` in shell validation.
 - Nearest-candidate picks, with strict `isless` so that the first or lowest
   index wins ties deterministically:
@@ -368,11 +373,13 @@ are the exact inputs of the test.
 
 ## Known limits
 
-- **Curved blueprints.** They are closed at any distance because their stored
-  sizes grow with the grid's extent. In exchange, nodes up to about 16 u
-  (r + S), about 4e-15 G, beyond the border of a ball or shell count as
-  inside. Approximately proportional to the axis ratio for an ellipse or
-  ellipsoid.
+- **Curved masks.** They are closed at any distance because their stored
+  sizes grow with the positions they subtract: a blueprint's with the grid's
+  extent, a source or target mask's with the norm of its anchor. In exchange,
+  nodes up to about 16 u (r + S) beyond the border of a ball or shell count
+  as inside, about 4e-15 G for a blueprint and 2e-15 times the distance of
+  the anchor from the origin for a source or target mask. Approximately
+  proportional to the axis ratio for an ellipse or ellipsoid.
 - **Polygonal and polyhedral blueprints.** They are closed at any distance
   because their T_i follow the grid's extent. In exchange, the band beyond each
   face grows with the largest position norm G: about 1.4e-14 G in 2D and
@@ -505,7 +512,7 @@ them when a test is added, a constant changes or a new shape arrives.
 | `exact_geometry_test`, `exact_geometry3d_test` | the mask and tile filters never reject what an independent oracle accepts; 3D thin masks (needles, slivers, plates, thin tetrahedra) |
 | `blueprint_headroom_test` | 2D and 3D blueprint and source-mask filters keep the farthest accepted node, with a margin at least 5 times the overshoot |
 | `hexagonal_prism_cells_test` | tall hexagonal prisms far from the origin accept their exact boundary points (each cell its own determinant) |
-| `curved_mask_scale_test` | curved source masks, blueprints and wrapped copies far from the origin accept nodes exactly on their border, and their filters keep them |
+| `curved_mask_scale_test` | curved source masks, blueprints and wrapped copies, at the origin and far from it, accept nodes exactly on their border, and their filters keep them; thin turned source ellipses and ellipsoids up to an axis ratio of 10^5; also built at `-O0` (`curved_mask_scale_test_O0`), since its node tests are compiled in the test unit |
 | `thin_tiles3d_test` | thin 3D tiles: stored vertices against an oracle, nodes on exact vertices, edges and faces placed, and the filters keep the holding tile and leaf |
 | `cell_tolerance_test` | cell tests closed at every scale, offset and aspect ratio; shared edges in both tiles; numerator rounding below 0.25 T_i; needle end faces; hexagon corners |
 | `node_test_scale_test` | node tests independent of the length scale; far blueprints; nodes on exact vertices of far tiles |
@@ -523,8 +530,9 @@ them when a test is added, a constant changes or a new shape arrives.
    - products of edge vectors use a tolerance built like `cell_tolerances`:
      one per numerator, scaled by the lengths in its own product and by the
      corner norm;
-   - a curved blueprint grows its stored sizes for the positions it subtracts
-     (`scale_mask_to_positions`), so that its filters read the same sizes;
+   - a curved mask grows its stored sizes for the positions it subtracts
+     (`scale_mask_to_positions`, once per call for every mask), so that its
+     filters read the same sizes;
    - degeneracy checks are relative, as in `flat_cell`, above an `almost_zero`
      floor.
 3. In a filter:

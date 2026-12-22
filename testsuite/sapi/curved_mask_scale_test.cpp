@@ -21,15 +21,17 @@
  */
 
 // Curved masks (circle, sphere, annulus and spherical shell on both radii,
-// ellipse and ellipsoid, plain and turned) 10 to 10^5 sizes from the origin.
-// The points are exact boundary points moved by the mask's anchor (source
-// masks) or by a far driver and the blueprint's offset (blueprints, scaled to
-// the positions, also as an edge-wrap copy moved by a period), each rounded
-// once. A long-double verdict on the stored doubles decides which points are
-// in the closed mask: each of them must pass the node test, and its tile
-// (with the driver's tile, for blueprints) must pass the tile filters. A point
-// the node test accepts outside the mask must lie within a few rounding
-// units of the position scale from the boundary.
+// ellipse and ellipsoid, plain, turned and thin) at the origin and 10 to 10^5
+// sizes from it, and thin turned source ellipses and ellipsoids at axis ratios
+// from 10^2 to 10^5. The points are exact boundary points moved by the mask's
+// anchor (source masks, scaled as the manager scales them) or by a far driver
+// and the blueprint's offset (blueprints, scaled to the positions, also as an
+// edge-wrap copy moved by a period), each rounded once. A long-double verdict
+// on the stored doubles decides which points are in the closed mask: each of
+// them must pass the node test, and its tile (with the driver's tile, for
+// blueprints) must pass the tile filters. A point the node test accepts outside
+// the mask must lie within a few rounding units of the position scale from the
+// boundary.
 
 #include <algorithm>
 #include <array>
@@ -286,9 +288,11 @@ void check_source(const CurvedCase<CoordT::D> &c, const double distance,
   const LV<CoordT::D> origin_long = to_long(origin);
   const std::vector<space_t> origin_values(origin_long.begin(),
                                            origin_long.end());
-  const Mask<CoordT> mask =
+  Mask<CoordT> mask =
       construct_mask<CoordT>(c.shape, origin_values, c.params, {});
   check_rotation(c, mask);
+  // As initialize_mask_parameters scales a source or target mask
+  scale_mask_to_positions(mask, 0.);
   const LD scale = norm(to_long(mask.anchor_));
   const LV<CoordT::D> anchor = to_long(mask.anchor_);
   char where[160];
@@ -379,7 +383,7 @@ void check_blueprint(const CurvedCase<CoordT::D> &c, const double distance,
 
 template <Coordinate CoordT> void check_case(const CurvedCase<CoordT::D> &c) {
   Counts counts;
-  for (const double distance : {3., 30., 300., 3000., 30000.}) {
+  for (const double distance : {0., 3., 30., 300., 3000., 30000.}) {
     check_source<CoordT>(c, distance, counts);
     for (const bool wrapped : {false, true})
       check_blueprint<CoordT>(c, distance, wrapped, counts);
@@ -388,10 +392,50 @@ template <Coordinate CoordT> void check_case(const CurvedCase<CoordT::D> &c) {
               0 < counts.outside_rejected,
           std::string("a kind of node never judged: ") + c.name);
   std::fprintf(stderr,
-               "curved_mask_scale_test: %-22s %6ld inside, %6ld accepted "
+               "curved_mask_scale_test: %-25s %6ld inside, %6ld accepted "
                "just outside, %6ld rejected outside\n",
                c.name, counts.inside, counts.outside_accepted,
                counts.outside_rejected);
+}
+
+// Thin turned source ellipses (2D) and ellipsoids (3D): the rotation into the
+// axes' frame moves the quadratic form by about the axis ratio times the
+// rounding, beyond the relative tolerance of the node test without the growth
+// (measured: exact boundary points lost from ratios of about 3000 for
+// ellipsoids and 10^4 for ellipses). Ratios 10^2 to 10^5, 6 per decade, at the
+// origin and 3 and 300 from it.
+template <Coordinate CoordT> void check_thin_sources() {
+  constexpr dim_t D = CoordT::D;
+  Counts counts;
+  for (int step = 0; step <= 18; ++step) {
+    const LD ratio = powl(10.L, 2 + step / 6.L);
+    const double shortest = static_cast<double>(0.3L / ratio);
+    char name[64];
+    std::snprintf(name, sizeof name, "%s, axis ratio %.3Lg",
+                  D == 2 ? "elliptical" : "ellipsoidal", ratio);
+    CurvedCase<D> c;
+    c.name = name;
+    if constexpr (D == 2) {
+      c.shape = MASK_SHAPE::ELLIPTICAL;
+      c.params = {0.3, shortest, 37.};
+      c.semi_axes = {LD(0.3), LD(shortest)};
+      c.rows = rotation_rows(37.L);
+    } else {
+      c.shape = MASK_SHAPE::ELLIPSOIDAL;
+      c.params = {0.3, 0.2, shortest, 30., -50., 70.};
+      c.semi_axes = {LD(0.3), LD(0.2), LD(shortest)};
+      c.rows = rotation_rows(30.L, -50.L, 70.L);
+    }
+    for (const double distance : {0., 3., 300.})
+      check_source<CoordT>(c, distance, counts);
+  }
+  require(0 < counts.inside && 0 < counts.outside_rejected,
+          "a kind of thin-mask node never judged");
+  std::fprintf(stderr,
+               "curved_mask_scale_test: thin %-20s %6ld inside, %6ld accepted "
+               "just outside, %6ld rejected outside\n",
+               D == 2 ? "ellipses" : "ellipsoids", counts.inside,
+               counts.outside_accepted, counts.outside_rejected);
 }
 
 } // namespace
@@ -420,9 +464,16 @@ int main() {
                                            {0.3, 0.1, 37.},
                                            {LD(0.3), LD(0.1)},
                                            0,
+                                           rotation_rows(37.L)},
+                                          {"elliptical, thin turned",
+                                           MASK_SHAPE::ELLIPTICAL,
+                                           {0.3, 3e-5, 37.},
+                                           {LD(0.3), LD(3e-5)},
+                                           0,
                                            rotation_rows(37.L)}};
   for (const auto &c : cases2)
     check_case<Coord2D>(c);
+  check_thin_sources<Coord2D>();
 
   const std::vector<CurvedCase<3>> cases3{{"spherical",
                                            MASK_SHAPE::SPHERICAL,
@@ -447,8 +498,15 @@ int main() {
                                            {0.3, 0.2, 0.1, 30., -50., 70.},
                                            {LD(0.3), LD(0.2), LD(0.1)},
                                            0,
+                                           rotation_rows(30.L, -50.L, 70.L)},
+                                          {"ellipsoidal, thin turned",
+                                           MASK_SHAPE::ELLIPSOIDAL,
+                                           {0.3, 0.2, 3e-5, 30., -50., 70.},
+                                           {LD(0.3), LD(0.2), LD(3e-5)},
+                                           0,
                                            rotation_rows(30.L, -50.L, 70.L)}};
   for (const auto &c : cases3)
     check_case<Coord3D>(c);
+  check_thin_sources<Coord3D>();
   return 0;
 }
