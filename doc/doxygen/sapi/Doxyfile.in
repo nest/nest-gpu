@@ -31,7 +31,8 @@ OUTPUT_DIRECTORY       = "@CMAKE_CURRENT_BINARY_DIR@/sapi"
 STRIP_FROM_PATH        = "@nestgpu_source_dir@" \
                          "@CMAKE_CURRENT_SOURCE_DIR@/sapi"
 INPUT                  = "@nestgpu_source_dir@/sapi" \
-                         "@CMAKE_CURRENT_SOURCE_DIR@/sapi/sapi_mainpage.md"
+                         "@CMAKE_CURRENT_SOURCE_DIR@/sapi/sapi_mainpage.md" \
+                         "@CMAKE_CURRENT_SOURCE_DIR@/sapi/tolerances.md"
 USE_MDFILE_AS_MAINPAGE = "@CMAKE_CURRENT_SOURCE_DIR@/sapi/sapi_mainpage.md"
 FILE_PATTERNS          = *.h \
                          *.cpp \

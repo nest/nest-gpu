@@ -537,7 +537,11 @@ std::vector<split_t> get_possible_sub_tile_branches_2D(const split_t splits,
  * With the ratio `r = expected_total_nodes / (expected_nodes_per_leaf *
  * total_tiles)` the result is `floor(log_4(r))` for a rectangle,
  * `floor(log_2(r))` for a triangle and `floor(log_2(r / 6) + 1)` for a
- * hexagon, never below 0. An invalid shape asserts and returns 0.
+ * hexagon, never below 0. An invalid shape asserts and returns 0. The floor
+ * has no guard against rounding: where the ratio is an exact power, the
+ * logarithm can round below the integer and give one split fewer. That
+ * changes the number of leaves, and with it the split of the work and the
+ * order of the random draws, but not which node pairs the masks admit.
  *
  * @param expected_total_nodes expected number of nodes
  * @param total_tiles number of tiles of the grid

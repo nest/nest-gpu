@@ -253,6 +253,7 @@ inline constexpr space_t SP_PI_180 = std::numbers::pi_v<space_t> / space_t(180);
  * `numerics.h`, and the threshold within which squared mask sizes count as
  * zero.
  *
+ * @see @ref tolerances
  * @ingroup configuration
  */
 inline constexpr space_t SP_EPSILON =
@@ -266,6 +267,7 @@ inline constexpr space_t SP_EPSILON =
  * comparisons of `numerics.h`, with the floor `SP_EPSILON` near zero. It
  * closes comparisons between values computed along different paths.
  *
+ * @see @ref tolerances
  * @ingroup configuration
  */
 inline constexpr space_t SP_RELATIVE_TOLERANCE = SP_EPSILON * 256;
@@ -284,6 +286,7 @@ inline constexpr space_t SP_RELATIVE_TOLERANCE = SP_EPSILON * 256;
  * conditions under which the filters keep that rule and the measured lead of
  * the margin over the node test, which a change to this value must keep.
  *
+ * @see @ref tolerances
  * @ingroup configuration
  */
 constexpr static const space_t EXACT_FILTER_REL_TOL = 0x1p-30;
@@ -296,6 +299,7 @@ constexpr static const space_t EXACT_FILTER_REL_TOL = 0x1p-30;
  * `numerics.h` scales it into an absolute tolerance, and the thin-cell test of
  * `coordinate_geometry.h` uses it.
  *
+ * @see @ref tolerances
  * @ingroup configuration
  */
 constexpr static const space_t EDGE_PRODUCT_REL_TOL =
@@ -313,6 +317,7 @@ constexpr static const space_t EDGE_PRODUCT_REL_TOL =
  * vertices are rounded.
  *
  * @tparam D number of dimensions, 2 or 3
+ * @see @ref tolerances
  * @ingroup configuration
  */
 template <dim_t D>
@@ -327,6 +332,7 @@ inline constexpr space_t CELL_TOLERANCE_REL_TOL =
  * their stored vertices; `CircumscribedRadius::widen_over_vertex_rounding`
  * (`coordinates.h`) applies it and gives the reason.
  *
+ * @see @ref tolerances
  * @ingroup configuration
  */
 constexpr static const space_t TILE_DISK_REL_TOL =
@@ -339,6 +345,7 @@ constexpr static const space_t TILE_DISK_REL_TOL =
  * (`convex_intersection.h`), where a query that reaches the cap reports an
  * intersection, which is conservative.
  *
+ * @see @ref tolerances
  * @ingroup configuration
  */
 constexpr static const uint8_t GJK_MAX_ITERATIONS = 64;

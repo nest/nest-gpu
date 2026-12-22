@@ -476,7 +476,10 @@ std::vector<split_t> get_possible_sub_tile_branches_3D(const split_t splits,
  * of the branching factor (8 for the box, 4 for the triangular prism; for the
  * hexagonal prism the first level branches 12 times, so it is
  * `log_4(expected_total_nodes / (12 * expected_nodes_per_leaf * total_tiles))
- * + 1`).
+ * + 1`). The floor has no guard against rounding: where the ratio is an exact
+ * power, the logarithm can round below the integer and give one split fewer.
+ * That changes the number of leaves, and with it the split of the work and the
+ * order of the random draws, but not which node pairs the masks admit.
  *
  * @param expected_total_nodes expected number of nodes in all tiles
  * @param total_tiles number of root tiles

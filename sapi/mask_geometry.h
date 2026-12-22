@@ -172,34 +172,33 @@ inline void initialize_mask_helpers(Mask<CoordT> &mask,
  * @brief Sizes a blueprint's rounding allowances for the positions it is
  * applied to.
  *
- * The node test of a blueprint tests the difference of two node positions
- * minus the anchor, so its rounding grows with the positions' distance from
- * the origin: cell tolerances sized from the anchor alone drop nodes on the
+ * The node test of a blueprint tests the difference of two node positions minus
+ * the anchor, so its rounding grows with the positions' distance from the
+ * origin: cell tolerances sized from the anchor alone drop nodes on the
  * boundary of a small blueprint applied far from the origin. The scale is
  * stored in `position_scale_`, which every filter margin includes
  * (`exact_filter_margin`); parallelotope and simplex blueprints also widen
  * their cell tolerances to the corner norm `position_scale + |anchor|` and set
- * their `node_band_` from it (`cell_acceptance_band`). Curved blueprints
- * (a positive scale) grow by the rounding that the corner norm
- * `S = position_scale + |anchor|` brings:
- * a ball's squared radius, and a shell's outer one, by
- * `edge_product_tolerance` of the radius and `S`, about `32 u (r + S) r`
- * (`u = 2^-53`); a shell's squared inner radius shrinks by as much, to 0 when
- * the hole is smaller than its allowance, which turns the shell into a ball;
- * the squared semi-axes and the bounding disk of an ellipse or ellipsoid
- * stretch by the relative `EDGE_PRODUCT_REL_TOL (a_max + S) / a_min`, since
- * the quadratic form moves by up to `2 / a_min` times the rounding of the
+ * their `node_band_` from it (`cell_acceptance_band`). Curved blueprints (a
+ * positive scale) grow by the rounding that the corner norm
+ * `S = position_scale + |anchor|` brings: a ball's squared radius, and a
+ * shell's outer one, by `edge_product_tolerance` of the radius and `S`, about
+ * `32 u (r + S) r` (`u = 2^-53`); a shell's squared inner radius shrinks by as
+ * much, to 0 when the hole is smaller than its allowance, which turns the shell
+ * into a ball; the squared semi-axes and the bounding disk of an ellipse or
+ * ellipsoid stretch by the relative `EDGE_PRODUCT_REL_TOL (a_max + S) / a_min`,
+ * since the quadratic form moves by up to `2 / a_min` times the rounding of the
  * displacement. Their filters read the same stored sizes, so their node band
- * stays 0. With a scale of 0 the curved sizes stay as given: a source or
- * target mask subtracts its anchor from a node near it, which is exact by
- * Sterbenz's lemma where the coordinates are large and rounds by a few ulps of
- * the size where they are not, well within the relative tolerance of the node
- * test. Mask setup (`initialize_mask_helpers`) runs it with a scale of 0,
- * which sizes the cell tolerances for the anchor alone and sets the band of
- * every mask. Call it once more on the blueprint, before the per-pair tests,
- * and not again: the curved sizes grow from the stored ones. The scale holds
- * for the edge-wrap copies (`shift_blueprints`), whose anchor moves by the
- * image displacement that the scale includes.
+ * stays 0. With a scale of 0 the curved sizes stay as given: a source or target
+ * mask subtracts its anchor from a node near it, which is exact by Sterbenz's
+ * lemma where the coordinates are large and rounds by a few ulps of the size
+ * where they are not, well within the relative tolerance of the node test. Mask
+ * setup (`initialize_mask_helpers`) runs it with a scale of 0, which sizes the
+ * cell tolerances for the anchor alone and sets the band of every mask. Call it
+ * once more on the blueprint, before the per-pair tests, and not again: the
+ * curved sizes grow from the stored ones. The scale holds for the edge-wrap
+ * copies (`shift_blueprints`), whose anchor moves by the image displacement
+ * that the scale includes.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param[in,out] mask the blueprint, with its helpers initialized

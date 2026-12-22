@@ -201,39 +201,39 @@ on their anchor and start with the reject of their hole. `bounding_disk_` is
 centered on the shape, so for a triangle it is not centered on the anchor,
 which is a vertex (see @ref masks).
 
-**Tile filters are one-sided; the node test defines the connections.** The
-tile filters only preselect: a false positive costs node tests, a false
-negative would lose a connection. They return plain lists of leaves: leaves
-that lie fully inside the mask are listed like partially overlapping ones,
-and the nodes of both are node-tested. Every filter widens its reach by
-`exact_filter_margin`, `2^-30` times the square root of the summed squared
-radii and squared origin norms of the disks involved: far above the filter
-rounding and far below real gaps. A filter rejects nothing that the node test
-accepts only while the node test's band beyond the mask boundary stays below
-this margin. The band of thin or skewed polygonal and polyhedral masks
-(needles, slivers, thin tetrahedra) can exceed it, so the band bound of each
-such mask (`Mask::node_band_`, from `cell_acceptance_band`) is added to the
-margin. A blueprint's node test also rounds in the positions it subtracts,
-anywhere in the grid, so its margin, and the cell tolerances of a
-parallelotope or simplex blueprint or the sizes of a curved one, share one
-scale (`Mask::position_scale_`, set by `scale_mask_to_positions`). The rule
-thus holds under three conditions: band below margin, the node band added for
-skewed cells, and the shared scale for blueprints. The margin exceeds the node
-test's measured overshoot beyond the mask boundary by a factor of about 7 in 2D
-and 6 in 3D in the worst case, the sum face of thin simplices (other faces by
-far more); a change to the margin (`EXACT_FILTER_REL_TOL`, `Mask::node_band_`)
-or to the cell tolerances must keep it above that overshoot
-(`blueprint_headroom_test` fails below a factor of 5, and `thin_tiles3d_test`
-checks the filters on very thin 3D tiles). The margin admits only false
-positives, in a band of about one part in 10^9 of the scale plus the node band,
-which the node test rejects, so the connections do not change. The node test is
-not widened: that would change the connectivity itself, would not remove the
-mismatch between filter and node rounding, and the per-pair loops inline the
-node tests only through raised compiler limits, so extra work there is costly.
-Its verdict, rounding included, is the single definition of the mask boundary. A
-change that skipped the node test for fully covered leaves would turn the
-invariant around: such leaves would then have to be shrunk by the margin (see
-@ref masks).
+**Tile filters are one-sided; the node test defines the connections.** The tile
+filters only preselect: a false positive costs node tests, a false negative
+would lose a connection. They return plain lists of leaves: leaves that lie
+fully inside the mask are listed like partially overlapping ones, and the nodes
+of both are node-tested. Every filter widens its reach by `exact_filter_margin`,
+`2^-30` times the square root of the summed squared radii and squared origin
+norms of the disks involved: far above the filter rounding and far below real
+gaps. A filter rejects nothing that the node test accepts only while the node
+test's band beyond the mask boundary stays below this margin. The band of thin
+or skewed polygonal and polyhedral masks (needles, slivers, thin tetrahedra) can
+exceed it, so the band bound of each such mask (`Mask::node_band_`, from
+`cell_acceptance_band`) is added to the margin. A blueprint's node test also
+rounds in the positions it subtracts, anywhere in the grid, so its margin, and
+the cell tolerances of a parallelotope or simplex blueprint or the sizes of a
+curved one, share one scale (`Mask::position_scale_`, set by
+`scale_mask_to_positions`). The rule thus holds under three conditions: band
+below margin, the node band added for skewed cells, and the shared scale for
+blueprints. The margin exceeds the node test's measured overshoot beyond the
+mask boundary by a factor of about 7 in 2D and 6 in 3D in the worst case, the
+sum face of thin simplices (other faces by far more); a change to the margin
+(`EXACT_FILTER_REL_TOL`, `Mask::node_band_`) or to the cell tolerances must keep
+it above that overshoot (`blueprint_headroom_test` fails below a factor of 5,
+and `thin_tiles3d_test` checks the filters on very thin 3D tiles). The margin
+admits only false positives, in a band of about one part in 10^9 of the scale
+plus the node band, which the node test rejects, so the connections do not
+change. The node test is not widened: that would change the connectivity itself,
+would not remove the mismatch between filter and node rounding, and the per-pair
+loops inline the node tests only through raised compiler limits, so extra work
+there is costly. Its verdict, rounding included, is the single definition of the
+mask boundary. A change that skipped the node test for fully covered leaves
+would turn the invariant around: such leaves would then have to be shrunk by the
+margin (see @ref masks). Every tolerance and margin, how each is applied and how
+to measure one before changing it: @ref tolerances.
 
 **Tile disks come from the rounded vertices.** The circumscribed disk or ball
 of a tile is `max_distance2` over the tile's rounded vertices, never derived
