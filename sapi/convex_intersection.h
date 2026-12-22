@@ -144,6 +144,8 @@ inline CoordT difference_support(const SupportA &support_a,
  * point of S along `-direction`
  * @param margin distance within which the sets count as intersecting
  * @param max_iterations iteration limit, `GJK_MAX_ITERATIONS` by default
+ *        (polygons finish in a few iterations and curved shapes converge
+ *        geometrically)
  * @return false if the sets are certainly farther apart than `margin`, true
  * otherwise
  * @pre `0 <= margin` (asserted, after the zero-direction check)

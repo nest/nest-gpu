@@ -386,7 +386,7 @@ it and points there.
 | Johnson sub-algorithm inaccurate on degenerate simplices | Montanari, Petrinic and Barbieri, *Improving the GJK Algorithm for Faster and More Reliable Distance Queries Between Convex Objects*, 2017 | `convex_sets_intersect` (`convex_intersection.h`) |
 | Minkowski sum of convex polygons by merging edges | Das and Sarvottamananda, *Computing the Minkowski Sum of Convex Polytopes in R^d*, 2018 (arXiv preprint) | `minkowski_difference_2D` (`tile2d_geometry.cpp`) |
 | Rounding of products of coordinate differences | Bartels, Fisikopoulos and Weiser, *Fast floating-point filters for robust predicates*, 2023 | `edge_product_tolerance` (`numerics.h`) |
-| Error bound of the 3D orientation determinant | Shewchuk, *Adaptive Precision Floating-Point Arithmetic and Fast Robust Geometric Predicates*, 1997 | `CELL_TOLERANCE_REL_TOL` (`sapi_config.h`) |
+| Error bound of the 3D orientation determinant | Shewchuk, *Adaptive Precision Floating-Point Arithmetic and Fast Robust Geometric Predicates*, 1997 | `cell_tolerances` (`coordinate_geometry.h`) |
 | Smallest enclosing ball of at most d + 1 points, its uniqueness | Welzl, *Smallest enclosing disks (balls and ellipsoids)*, 1991 | `smallest_enclosing_ball` (`coordinate_geometry.h`) |
 | Point in a convex polygon, vertex order | Bourke, *Polygons and meshes* | `point_in_convex_polygon` (`coordinate_geometry.h`) |
 | Closest point of a triangle to a point | Eberly, *Distance Between Point and Triangle in 3D*, 2020 | `closest_point_on_triangle_to_origin` (`coordinate_geometry.h`) |

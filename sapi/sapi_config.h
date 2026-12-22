@@ -122,14 +122,13 @@ typedef int32_t tileidx_t;
  * @brief Index or count of the vertices of one tile, and the bound of loops
  * over a fixed vertex count.
  *
- * Unsigned 8-bit: it holds up to 255 vertices, while the implemented tiles
- * have at most 6 vertices in 2D and 12 in 3D (the hexagonal prism). Loops over
- * a fixed vertex count (the 3 or 4 vertices of a root tile or triangle) use it
- * for the index and the bound, and so do counters of vertices. Loops bounded
- * by the `size()` of a container use `std::size_t` instead, and a modular
- * neighbor index such as `(vix + 1) % 3` is converted with `static_cast`. The
- * explicit type says what a loop iterates over and the expected order of
- * magnitude of its iteration count.
+ * Unsigned 8-bit: it holds up to 255 vertices, far above the tile vertex
+ * capacities (`MAX_TILE_VERTICES`). Loops over a fixed vertex count (the 3 or 4
+ * vertices of a root tile or triangle) use it for the index and the bound, and
+ * so do counters of vertices. Loops bounded by the `size()` of a container use
+ * `std::size_t` instead, and a modular neighbor index such as `(vix + 1) % 3`
+ * is converted with `static_cast`. The explicit type says what a loop iterates
+ * over and the expected order of magnitude of its iteration count.
  *
  * @ingroup configuration
  */
@@ -276,23 +275,14 @@ inline constexpr space_t SP_RELATIVE_TOLERANCE = SP_EPSILON * 256;
  * machine epsilons.
  *
  * The conservative mask filters (bounding disks, exact tile tests) are widened
- * by this margin, and the edge-wrap reach limits are lowered by it. It is far
- * above the rounding slack of the node-level tests and far below any real gap,
- * so a filter does not reject what the node test accepts, as long as the band
- * beyond the mask boundary in which the node test still accepts a point (its
- * closing tolerance) stays below the margin. The band does not depend on a
- * mask's aspect ratio, but it grows as the angle between its edges shrinks
- * and can exceed this margin for skewed masks (slivers, spike-like
- * tetrahedra), so polygonal and polyhedral masks add their band
- * (`Mask::node_band_`) to the margin. A blueprint's node test also rounds in
- * the positions it subtracts, anywhere in the grid: its margin, and the cell
- * tolerances of a parallelotope or simplex blueprint, are sized from the same
- * scale (`Mask::position_scale_`, set by `scale_mask_to_positions`), so the
- * band and the margin grow together. The margin exceeds the node test's
- * measured overshoot beyond the mask boundary by a factor of about 7 in 2D
- * and 6 in 3D in the worst case, the sum face of thin simplices at the
- * placement that minimizes the margin (other faces by far more); a change to
- * this margin or to the cell tolerances must keep it above that overshoot.
+ * by this margin times the scale of the shapes involved, and the edge-wrap
+ * reach limits (`mask_query_geometry.h`) are lowered by it times the period.
+ * It is far above the rounding slack of the node-level tests and far below any
+ * real gap, so a filter does not reject what the node test accepts.
+ * `exact_filter_margin` (`mask_geometry.h`) turns it into the absolute margin
+ * of the tile filters; the class comment of `Mask` (`mask.h`) states the
+ * conditions under which the filters keep that rule and the measured lead of
+ * the margin over the node test, which a change to this value must keep.
  *
  * @ingroup configuration
  */
@@ -315,34 +305,12 @@ constexpr static const space_t EDGE_PRODUCT_REL_TOL =
  * @brief Relative tolerance of the numerators of the cell test in `D`
  * dimensions: 16 machine epsilons in 2D, 64 in 3D.
  *
- * A numerator of the cell test (`coordinate_geometry.h`) is a product of the
- * displacement and `D - 1` edges; `cell_tolerances` multiplies this factor by
- * `(L + |corner|)` and those edges' lengths. In units of `u = 2^-53` (half an
- * epsilon) the factor is 32 u in 2D and 128 u in 3D. Rounding the
- * displacement and the products moves numerator `i` by at most `3 u |d| P_i`
- * for the 2D cross product and `6 sqrt(2) u |d| P_i` for the 3D triple
- * product, `P_i` the product of the other edges' lengths: the triple
- * product's error is a few `u` times its permanent (the sum of the absolute
- * values of its terms, `(7 u + 56 u^2)` times it for the orientation
- * determinant in J. R. Shewchuk, Adaptive precision floating-point arithmetic
- * and fast robust geometric predicates, Discrete & Computational Geometry
- * 18(3), 305-363, 1997, table 3, https://doi.org/10.1007/PL00009321,
- * readable, not openly licensed), and the
- * permanent of three vectors is at most `sqrt(2)` times the product of their
- * lengths. With the rounding of the stored cell itself, a point of the closed
- * cell is accepted if the factor is at least about 10 u (2D) or 36 u (3D) for
- * masks, whose edges are stored exactly. Tiles also round their stored
- * vertices, by up to `3.6 u (|corner| + L)` in a sampling of 200,000 boxes (a
- * measured value, not a derived one), which raises the need to about 13 u for
- * triangle cells, 21 u for rectangle cells and 61 u for 3D cells. The three
- * cells of a hexagon share the determinant of the first: its rounding adds
- * to their own, and a coarse bound then needs about 64 u, while exact
- * boundary points of 500,000 hexagons (center up to 10^6, side down to 10^-6)
- * needed at most about 5 u. The cells of a hexagonal prism each use their own
- * determinant, since a shared one moves the top and bottom faces by about
- * height / side times the vertex rounding.
- * The numerator errors measured by `cell_tolerance_test` over thin and fair
- * cells are about 0.05 of the tolerance; the test requires less than 0.25.
+ * In units of `u = 2^-53` (half an epsilon) the factor is 32 u in 2D and
+ * 128 u in 3D. `cell_tolerances` (`coordinate_geometry.h`) scales it into the
+ * tolerance of each numerator of the cell test and derives the factor that
+ * cells with exactly stored edges (masks) need; `initialize_tile_helpers`
+ * (`tile_geometry.h`) gives the factor that tile cells need, whose stored
+ * vertices are rounded.
  *
  * @tparam D number of dimensions, 2 or 3
  * @ingroup configuration
@@ -354,17 +322,10 @@ inline constexpr space_t CELL_TOLERANCE_REL_TOL =
 /**
  * @brief Relative widening of tile disks: 16 machine epsilons.
  *
- * A tile's disk or ball is the largest distance to its stored vertices, which
- * are rounded with the tile's distance from the origin `|B|` and its size `L`
- * (measured: up to `1.9 u (|B| + L)` beyond the stored radius for a node on
- * an exact vertex, `u = 2^-53`). The disk test that starts `coord_in_tile`
- * compares squared distances with a relative tolerance, which does not cover
- * that rounding far from the origin: a node on an exact vertex would fail it,
- * and on the outer boundary of a grid no neighbor takes the node. Tile disks
- * are therefore widened once, at construction, by this factor times
- * `|origin| + 3 r` (`r` the radius; `3 r` bounds `L` plus the vertex's
- * distance from the origin beyond `|origin|`), so the cell test behind the
- * disk decides.
+ * Tile disks and balls are widened once, at construction, by this factor
+ * times the tile's distance from the origin and size, over the rounding of
+ * their stored vertices; `CircumscribedRadius::widen_over_vertex_rounding`
+ * (`coordinates.h`) applies it and gives the reason.
  *
  * @ingroup configuration
  */
@@ -374,9 +335,9 @@ constexpr static const space_t TILE_DISK_REL_TOL =
 /**
  * @brief Iteration cap of the GJK intersection query.
  *
- * Default of `max_iterations` in `convex_intersection.h`. Polygons finish in a
- * few iterations and curved shapes converge geometrically; a query that
- * reaches the cap reports an intersection, which is conservative.
+ * Default of `max_iterations` of `convex_sets_intersect`
+ * (`convex_intersection.h`), where a query that reaches the cap reports an
+ * intersection, which is conservative.
  *
  * @ingroup configuration
  */
@@ -385,9 +346,10 @@ constexpr static const uint8_t GJK_MAX_ITERATIONS = 64;
 /**
  * @brief Capacity of the inline vertex storage of a tile in `D` dimensions.
  *
- * The most vertices any tile shape of that dimension has. 2D: 6 (the
- * hexagon). 3D: 12 (the hexagonal prism; the 3D tiles are right prisms, the
- * 2D rectangle, triangle and hexagon extruded along a height edge).
+ * The most vertices any tile shape of that dimension has. The shapes are
+ * described in `tile2d_geometry.h` and `tile3d_geometry.h`, and
+ * `tile2d_geometry.cpp` and `tile3d_geometry.cpp` check the capacities of the
+ * tile storage against their largest shape.
  *
  * @tparam D number of dimensions, 2 or 3
  * @see TileVertices
@@ -400,9 +362,10 @@ inline constexpr std::size_t MAX_TILE_VERTICES = D == 2 ? 6 : 12;
  * @brief Capacity of the inline helper-vector storage of a tile in `D`
  * dimensions.
  *
- * The most helper vectors any tile shape of that dimension uses. 2D: 6 (the
- * hexagon has 3 cells of 2 edges). 3D: 7 (the hexagonal prism has 3 cells of 2
- * face edges and their shared height edge).
+ * The most helper vectors (cell edges) any tile shape of that dimension
+ * uses. The cells of each shape are described with its helper setup
+ * (`initialize_tile_helpers`, `tile_geometry.h`) and checked like
+ * `MAX_TILE_VERTICES`.
  *
  * @tparam D number of dimensions, 2 or 3
  * @see TileHelperVectors
@@ -415,8 +378,9 @@ inline constexpr std::size_t MAX_TILE_HELPER_VECTORS = D == 2 ? 6 : 7;
  * @brief Capacity of the inline helper-scalar storage of a tile in `D`
  * dimensions.
  *
- * Every tile shape has `D + 1` helper scalars: the cell determinant and the
- * tolerances of its `D` numerators.
+ * Room for a cell determinant and the tolerances of the `D` numerators of the
+ * cell test (the layout of `stored_cell_tolerances`, `coordinate_geometry.h`),
+ * which every tile shape stores.
  *
  * @tparam D number of dimensions, 2 or 3
  * @see TileHelperScalars
@@ -428,10 +392,9 @@ template <dim_t D> inline constexpr std::size_t MAX_TILE_HELPER_SCALARS = D + 1;
  * @brief Capacity of the inline helper-vector storage of a mask in `D`
  * dimensions.
  *
- * 2D: the parallelogram has 4 helper vectors (`e0 + e1`, `2 e0`, `2 e1`,
- * `e1 - e0` for its half-edges `e0`, `e1`). 3D: the parallelepiped has 4
- * (`e0 + e1 + e2`, `2 e0`, `2 e1`, `2 e2`) and the turned ellipsoid 4 (the
- * squared semi-axes and three rotation rows).
+ * The most helper vectors any mask shape of that dimension stores. The needs
+ * of each shape are listed in `mask2d_geometry.h` and `mask3d_geometry.h`, and
+ * `mask2d_geometry.cpp` and `mask3d_geometry.cpp` check the capacities.
  *
  * @tparam D number of dimensions, 2 or 3
  * @see MaskHelperVectors
@@ -443,9 +406,9 @@ template <dim_t D> inline constexpr std::size_t MAX_MASK_HELPER_VECTORS = 4;
  * @brief Capacity of the inline helper-scalar storage of a mask in `D`
  * dimensions.
  *
- * At most `D + 1` helper scalars. The parallelotope and simplex masks hold
- * the cell determinant and the tolerances of its `D` numerators; the annulus
- * and the spherical shell hold the squared inner radius and the inner radius.
+ * At most `D + 1` helper scalars, room for a cell determinant and the
+ * tolerances of its `D` numerators. The needs of each shape are listed and
+ * checked like `MAX_MASK_HELPER_VECTORS`.
  *
  * @tparam D number of dimensions, 2 or 3
  * @see MaskHelperScalars
@@ -480,7 +443,8 @@ constexpr static const uint8_t CHUNKS_PER_THREAD = 4;
  *
  * Tile indexes are drawn in batches only when more than one thread runs and
  * each thread would get at least this many full batches (the node count
- * divided by the thread count); otherwise all draws take the unbatched path.
+ * divided by the thread count); otherwise all draws take the unbatched path
+ * (`node_distribution.h`).
  *
  * @ingroup configuration
  */

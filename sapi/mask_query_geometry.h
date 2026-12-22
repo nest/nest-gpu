@@ -297,8 +297,8 @@ inline OptDisp<CoordT> coord_in_ball_mask(const CoordT &coord,
  * reach the inner test, which is exact: `!(distance2 < r_in^2)`, with no
  * tolerance, so points on either sphere are in the mask. With `r_in = 0` the
  * inner test always passes. The tile filters only reject with a margin, so
- * they do not reject a node that this test accepts, within the conditions of
- * `EXACT_FILTER_REL_TOL` (`sapi_config.h`).
+ * they do not reject a node that this test accepts, within the conditions
+ * stated in the class comment of `Mask` (`mask.h`).
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param distance2 squared distance of the node from the anchor

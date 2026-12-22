@@ -36,8 +36,12 @@
  * query are generic, in `mask_query_geometry.h`, so the dimension-aware layer
  * keeps only these initializers. A 3D mask stores at most 4 helper vectors and
  * 4 helper scalars inline (`MAX_MASK_HELPER_VECTORS`,
- * `MAX_MASK_HELPER_SCALARS` in `sapi_config.h`); the parallelepiped and the
- * turned ellipsoid need all 4 vectors. The shapes (`MASK_SHAPE`, in
+ * `MAX_MASK_HELPER_SCALARS` in `sapi_config.h`): the parallelepiped needs all
+ * 4 vectors (`e0 + e1 + e2`, `2 e0`, `2 e1`, `2 e2`) and so does the turned
+ * ellipsoid (the squared semi-axes and three rotation rows); the
+ * parallelepiped and the tetrahedron need all 4 scalars (the cell determinant
+ * and the tolerances of its 3 numerators), the spherical shell 2 (the squared
+ * inner radius and the inner radius). The shapes (`MASK_SHAPE`, in
  * `enum_store.h`) are registered only for their own dimension, so a mask name
  * of the other dimension fails the registry lookup with
  * `std::invalid_argument`. The 2D counterparts are in `mask2d_geometry.h`; the

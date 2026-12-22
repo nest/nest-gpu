@@ -453,7 +453,7 @@ inline OptDisp<CoordT> coord_in_mask(const CoordT &a, const CoordT &b,
  * filters grows with the sizes and the coordinates of all of them, so the
  * margin covers it and stays far below real gaps. No pair that the node test
  * accepts is rejected while the node test's band beyond the mask boundary
- * stays below the margin (see `EXACT_FILTER_REL_TOL`, at `sapi_config.h`). It
+ * stays below the margin (see the class comment of `Mask`, `mask.h`). It
  * admits only false positives (about one part in 10^9 of the scale, plus the
  * node band), which the node test then rejects, so connection results do not
  * change.

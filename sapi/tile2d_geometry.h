@@ -195,6 +195,11 @@ void initialize_helpers_2D(TileHelperVectors<Coord2D> &helper_vectors,
  * grow with the corner's distance from the origin, which differs per cell,
  * so they are taken from the corner farthest from the origin and cover all
  * three. The helper scalars are the determinant and the two tolerances.
+ * Sharing the first cell's determinant adds its rounding to that of each
+ * cell, so a coarse bound needs a factor of about 64 u (`u = 2^-53`), above
+ * the 32 u of `CELL_TOLERANCE_REL_TOL<2>`, while exact boundary points of
+ * 500,000 hexagons (center up to 10^6, side down to 10^-6) needed at most
+ * about 5 u.
  *
  * Hexagon tiles are regular (built from one side length): the tile radius is
  * the side and the sector disks of `split_hexagon` have a squared radius of
