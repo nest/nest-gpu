@@ -406,7 +406,14 @@ them when a test is added, a constant changes or a new shape arrives.
 
 1. **Use the project's flags.** Build against the library with its own flags
    (`-O3 -march=native`). Results change with FMA contraction and inlining, so
-   a probe built with other flags measures other code.
+   a probe built with other flags measures other code. A test that claims a
+   closed boundary must also pass with its test unit built at `-O0` (the
+   library keeps its flags, so this covers the node tests compiled in the
+   test unit, the inline templates): a check that passes only by how one build
+   rounds rests on no bound. Tests that failed this way get a second CTest
+   build at `-O0` (`unoptimized_tests` in `testsuite/sapi/CMakeLists.txt`);
+   Test the full suite with the library also at `-O0` with
+   `-Dwith-cxx-optimize=-O0`.
 2. **Use an independent oracle.**
    - Judge each verdict in extended precision (`long double` or `__float128`),
      with no SAPI geometry.
@@ -459,15 +466,17 @@ them when a test is added, a constant changes or a new shape arrives.
      margin, and re-run the node test at each placement.
    - Include the cases a regular grid hides: the outer corner of a grid (one
      owner tile), isolated tiles, and thin tiles with nodes on shared faces.
-8. **Emulate a proposed tolerance, then validate the emulation.** A change can
-   be measured before it is made by copying the numerator formulas into the
-   probe with the new tolerance. Run the emulation with the new tolerance
-   against the library at every scanned node, and count the disagreements:
-   expect 0, or a rare rounding-level flip from a different FMA contraction.
+8. **Validate an emulation, then measure a proposed tolerance with it.** A
+   change can be measured before it is made by copying the numerator formulas
+   into the probe with the tolerance as a parameter. First run the emulation
+   with the library's current tolerance against the library at every scanned
+   node and count the disagreements: expect 0, or a rare rounding-level flip
+   from a different FMA contraction. Only then run it with the new tolerance;
+   its disagreements with the library are the effect of the change.
    Re-validate after any change to the library, because a stale emulation
    gives wrong numbers silently. The same applies to local copies of the
-   filters with the margin as a parameter: check them against the library at
-   the current margin.
+   filters with the margin as a parameter: validate them against the library
+   at the current margin before running them with another.
 9. **Edge wrap.** Under edge wrap a pool node is tested at its images, its
    position moved by -P, 0 and +P along each wrapped axis of period P, and
    `find_minimal_displacement` (`connection_rules.h`) connects the pair
