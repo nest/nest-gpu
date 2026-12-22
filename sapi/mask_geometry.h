@@ -179,11 +179,25 @@ inline void initialize_mask_helpers(Mask<CoordT> &mask,
  * stored in `position_scale_`, which every filter margin includes
  * (`exact_filter_margin`); parallelotope and simplex blueprints also widen
  * their cell tolerances to the corner norm `position_scale + |anchor|` and set
- * their `node_band_` from it (`cell_acceptance_band`). The curved shapes keep
- * their tolerances: the scale only widens their margins. Mask setup
- * (`initialize_mask_helpers`) runs it with a scale of 0, which leaves the
- * tolerances as computed and sets the band of every mask. Call it once more on
- * the blueprint, before the per-pair tests; the scale holds
+ * their `node_band_` from it (`cell_acceptance_band`). Curved blueprints
+ * (a positive scale) grow by the rounding that the corner norm
+ * `S = position_scale + |anchor|` brings:
+ * a ball's squared radius, and a shell's outer one, by
+ * `edge_product_tolerance` of the radius and `S`, about `32 u (r + S) r`
+ * (`u = 2^-53`); a shell's squared inner radius shrinks by as much, to 0 when
+ * the hole is smaller than its allowance, which turns the shell into a ball;
+ * the squared semi-axes and the bounding disk of an ellipse or ellipsoid
+ * stretch by the relative `EDGE_PRODUCT_REL_TOL (a_max + S) / a_min`, since
+ * the quadratic form moves by up to `2 / a_min` times the rounding of the
+ * displacement. Their filters read the same stored sizes, so their node band
+ * stays 0. With a scale of 0 the curved sizes stay as given: a source or
+ * target mask subtracts its anchor from a node near it, which is exact by
+ * Sterbenz's lemma where the coordinates are large and rounds by a few ulps of
+ * the size where they are not, well within the relative tolerance of the node
+ * test. Mask setup (`initialize_mask_helpers`) runs it with a scale of 0,
+ * which sizes the cell tolerances for the anchor alone and sets the band of
+ * every mask. Call it once more on the blueprint, before the per-pair tests,
+ * and not again: the curved sizes grow from the stored ones. The scale holds
  * for the edge-wrap copies (`shift_blueprints`), whose anchor moves by the
  * image displacement that the scale includes.
  *
@@ -201,6 +215,12 @@ inline void scale_mask_to_positions(Mask<CoordT> &mask,
                                     const space_t position_scale) {
   mask.position_scale_ = position_scale;
 
+  // (position_scale + |anchor|)^2, exactly |anchor|^2 for a scale of 0
+  const space_t anchor_norm2 = vector_norm2(mask.anchor_);
+  const space_t corner_norm2 =
+      anchor_norm2 +
+      position_scale * (position_scale + 2 * std::sqrt(anchor_norm2));
+
   bool simplex = false;
   std::size_t first_edge = 0;
   switch (mask.shape_) {
@@ -214,15 +234,62 @@ inline void scale_mask_to_positions(Mask<CoordT> &mask,
     simplex = true;
     break;
 
+  case MASK_SHAPE::CIRCULAR:
+  case MASK_SHAPE::SPHERICAL:
+  case MASK_SHAPE::ANNULAR:
+  case MASK_SHAPE::SPHERICAL_SHELL: {
+    if (!(0 < position_scale))
+      return;
+    // The squared distance moves by about twice the radius times the
+    // rounding of the displacement, which grows with the corner norm: the
+    // outer sphere grows and the hole shrinks by that much
+    const space_t outer_radius2 = mask.bounding_disk_.radius2_;
+    mask.bounding_disk_.set_radius2(
+        outer_radius2 + edge_product_tolerance(outer_radius2, corner_norm2));
+    if (mask.shape_ == MASK_SHAPE::ANNULAR ||
+        mask.shape_ == MASK_SHAPE::SPHERICAL_SHELL) {
+      assert(1 < mask.helper_scalars_.size());
+      const space_t inner_radius2 = mask.helper_scalars_[0];
+      mask.helper_scalars_[0] =
+          fmax_inline(0., inner_radius2 - edge_product_tolerance(inner_radius2,
+                                                                 corner_norm2));
+      mask.helper_scalars_[1] = std::sqrt(mask.helper_scalars_[0]);
+    }
+    return;
+  }
+
+  case MASK_SHAPE::ELLIPTICAL:
+  case MASK_SHAPE::ELLIPSOIDAL: {
+    if (!(0 < position_scale))
+      return;
+    // The quadratic form moves by up to 2 / (shortest semi-axis) times the
+    // rounding of the displacement, which grows with the corner norm and the
+    // longest semi-axis (the rotation into the axes' frame): every squared
+    // semi-axis and the bounding disk stretch by that relative amount
+    assert(0 < mask.helper_vectors_.size());
+    CoordT &axes2 = mask.helper_vectors_[0];
+    space_t longest2 = 0;
+    space_t shortest2 = 0;
+    if constexpr (CoordT::D == 2) {
+      longest2 = fmax_inline(axes2.x_, axes2.y_);
+      shortest2 = fmin_inline(axes2.x_, axes2.y_);
+    } else {
+      longest2 = fmax_inline(axes2.x_, fmax_inline(axes2.y_, axes2.z_));
+      shortest2 = fmin_inline(axes2.x_, fmin_inline(axes2.y_, axes2.z_));
+    }
+    const space_t stretch =
+        1 + EDGE_PRODUCT_REL_TOL *
+                (std::sqrt(longest2) + std::sqrt(corner_norm2)) /
+                std::sqrt(shortest2);
+    axes2 = axes2 * stretch;
+    mask.bounding_disk_.set_radius2(mask.bounding_disk_.radius2_ * stretch);
+    return;
+  }
+
   default:
     return;
   }
 
-  // (position_scale + |anchor|)^2, exactly |anchor|^2 for a scale of 0
-  const space_t anchor_norm2 = vector_norm2(mask.anchor_);
-  const space_t corner_norm2 =
-      anchor_norm2 +
-      position_scale * (position_scale + 2 * std::sqrt(anchor_norm2));
   const CellEdges<CoordT> edges(mask.helper_vectors_.data() + first_edge,
                                 CoordT::D);
   assert(CoordT::D < mask.helper_scalars_.size());

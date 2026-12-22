@@ -957,18 +957,18 @@ neurons on or very close to a border:
   connections.
 * **Small masks in big tiles.** A mask can be much smaller than the tiles: the
   inside tests are relative to the mask's size. Far from the origin, however,
-  the rounding of positions eventually exceeds that relative accuracy. Neurons
-  within about ``2e-16 * R`` of the mask's border may be counted on either side
-  beyond about 100 to 300 radii from the origin for circles and balls (in a
-  test, 90 % of the neurons exactly on a circle's border were kept at 300
-  radii, and 60 % at 1000). Polygonal and polyhedral masks of a mask
-  blueprint (the mask placed at each source neuron) allow for the rounding of
-  every position in the grid instead: neurons exactly on the border are kept
-  up to about a million mask sizes from the origin (tested from 50 to 10000
-  mask sizes, with and without ``edge_wrap``). In exchange, with ``G`` the
-  largest distance of a neuron from the origin, neurons within about
-  ``1.4e-14 * G`` (2D) or ``6e-14 * G`` (3D) of a side or face of such a mask
-  count as inside.
+  the rounding of positions exceeds that relative accuracy, so the masks of a
+  mask blueprint (the mask placed at each source neuron) allow for the
+  rounding of every position in the grid: neurons exactly on the border are
+  kept far from the origin (tested from 50 to 10000 mask sizes for polygonal
+  and polyhedral masks and from 10 to 100000 for circles, annuli, ellipses
+  and their 3D counterparts, with and without ``edge_wrap``). In exchange,
+  with ``G`` the largest distance of a neuron from the origin, neurons within
+  about ``1.4e-14 * G`` (2D) or ``6e-14 * G`` (3D) of a side or face of a
+  polygonal or polyhedral mask count as inside, and within about
+  ``4e-15 * G`` of the border of a circle, sphere or shell; for an ellipse or
+  ellipsoid this is multiplied by the ratio of its longest to its shortest
+  semi-axis.
 * **Edge wrapping far from the origin.** With ``edge_wrap``, the test that
   checks whether a mask fits the period allows for the rounding of coordinates
   only while the grid lies within about ``2**22`` (about four million) periods

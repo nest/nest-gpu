@@ -95,11 +95,11 @@
  *   parallelotope and simplex masks, whose band grows as the angle between
  *   their edges shrinks (needles, slivers, spike-like tetrahedra), add their
  *   band bound (`node_band_`) to the margin; and the margin of a blueprint, and
- *   the cell tolerances of a parallelotope or simplex blueprint, share one
- *   scale, `position_scale_`, which bounds the positions its node test
- *   subtracts anywhere in the grid. The margin exceeds the node test's measured
- *   overshoot beyond the mask boundary by a factor of about 7 in 2D and 6 in 3D
- *   in the worst case, the sum face of thin simplices
+ *   the cell tolerances of a parallelotope or simplex blueprint or the sizes
+ *   of a curved one, share one scale, `position_scale_`, which bounds the
+ *   positions its node test subtracts anywhere in the grid. The margin exceeds
+ *   the node test's measured overshoot beyond the mask boundary by a factor of
+ *   about 7 in 2D and 6 in 3D in the worst case, the sum face of thin simplices
  *   (`blueprint_headroom_test` fails below 5); a change to the margin
  *   (`EXACT_FILTER_REL_TOL`, `node_band_`) or to the cell tolerances must keep
  *   it above that overshoot. This includes the rejects on the bounding disks:
@@ -230,7 +230,8 @@ template <Coordinate CoordT> struct Mask {
    * not only with the offset. 0 for source and target masks (their node test
    * rounds in the mask's own absolute frame) and for a blueprint not yet
    * scaled. It enters the cell tolerances of parallelotope and simplex
-   * blueprints and the margin of every filter (`exact_filter_margin`).
+   * blueprints, the stored sizes of curved blueprints and the margin of every
+   * filter (`exact_filter_margin`).
    */
   space_t position_scale_ = 0;
 

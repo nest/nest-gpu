@@ -41,7 +41,9 @@
  *
  * The shapes, with their parameters and how the helpers hold them:
  * - A ball (circle, sphere) has one radius. Its bounding disk is the ball,
- *   centered on the anchor, and it has no helpers.
+ *   centered on the anchor, and it has no helpers. A blueprint's squared
+ *   radius, like the sizes of the other curved blueprints, is widened by the
+ *   rounding of positions far from the origin (`scale_mask_to_positions`).
  * - A shell (annulus, spherical shell) is the closed shell
  *   `r_in <= |p - anchor| <= r_out` (`r_in` may be 0, which makes it a ball).
  *   Its bounding disk is the outer ball, centered on the anchor, which lies in
@@ -294,11 +296,14 @@ inline OptDisp<CoordT> coord_in_ball_mask(const CoordT &coord,
  *
  * The outer test has the relative tolerance of every node test
  * (`leq_test<0.>` against `r_out^2`). Only the pairs within the outer radius
- * reach the inner test, which is exact: `!(distance2 < r_in^2)`, with no
- * tolerance, so points on either sphere are in the mask. With `r_in = 0` the
- * inner test always passes. The tile filters only reject with a margin, so
- * they do not reject a node that this test accepts, within the conditions
- * stated in the class comment of `Mask` (`mask.h`).
+ * reach the inner test, `!(distance2 < r_in^2)`, with no tolerance: a
+ * blueprint's stored `r_in^2` is already narrowed by the rounding of the
+ * displacement (`scale_mask_to_positions`), and a source or target mask's
+ * displacement rounds within the relative tolerance, so points on either
+ * sphere are in the mask. With `r_in = 0` the inner test always passes. The
+ * tile filters only reject with a margin, so they do not reject a node that
+ * this test accepts, within the conditions stated in the class comment of
+ * `Mask` (`mask.h`).
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param distance2 squared distance of the node from the anchor
