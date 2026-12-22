@@ -243,10 +243,13 @@ void initialize_tile_vertices_3D(TileVertices<Coord3D> &vertices,
  *   sides `s` by `sqrt(3) s`, `s` the hexagon side) cornered at bottom
  *   vertices 0, 1 and 2, each with two face edges (the face edges of the 2D
  *   hexagon cells) and sharing the height edge, which is the last of the
- *   seven helper vectors. The cells are congruent, so they share the
- *   determinant and their edge lengths; the tolerances are taken from the
- *   bottom corner farthest from the origin, which covers all three cells.
- *   These are the four scalars.
+ *   seven helper vectors. The cells are congruent, so they share their edge
+ *   lengths; the tolerances are taken from the bottom corner farthest from
+ *   the origin, which covers all three cells. With the determinant of the
+ *   first cell these are the four scalars. The point test computes each
+ *   cell's determinant from its own edges: the first cell's would move the
+ *   top and bottom faces of the others by about height / side times the
+ *   rounding of the vertices.
  *
  * @param[out] helper_vectors receives the helper vectors; must be empty
  * @param[out] helper_scalars receives the helper scalars; must be empty

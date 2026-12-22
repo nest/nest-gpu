@@ -334,9 +334,13 @@ constexpr static const space_t EDGE_PRODUCT_REL_TOL =
  * masks, whose edges are stored exactly. Tiles also round their stored
  * vertices, by up to `3.6 u (|corner| + L)` in a sampling of 200,000 boxes (a
  * measured value, not a derived one), which raises the need to about 13 u for
- * triangle cells, 21 u for rectangle cells, 61 u for 3D cells and, for the
- * hexagon's cells, about 21 u by a direct estimate (36 u by a coarser bound
- * that adds the vertex errors of the cell's corner and edges separately).
+ * triangle cells, 21 u for rectangle cells and 61 u for 3D cells. The three
+ * cells of a hexagon share the determinant of the first: its rounding adds
+ * to their own, and a coarse bound then needs about 64 u, while exact
+ * boundary points of 500,000 hexagons (center up to 10^6, side down to 10^-6)
+ * needed at most about 5 u. The cells of a hexagonal prism each use their own
+ * determinant, since a shared one moves the top and bottom faces by about
+ * height / side times the vertex rounding.
  * The numerator errors measured by `cell_tolerance_test` over thin and fair
  * cells are about 0.05 of the tolerance; the test requires less than 0.25.
  *

@@ -91,6 +91,7 @@ tile_disk_cover_test.cpp
 shifted_blueprint_test.cpp
 blueprint_headroom_test.cpp
 thin_tiles3d_test.cpp
+hexagonal_prism_cells_test.cpp
 )
 
 # Tests that may run on more than one MPI process; the others are serial and

@@ -428,7 +428,9 @@ void initialize_tile_helpers_3D(TileHelperVectors<Coord3D> &helper_vectors,
     const std::array<Coord3D, 3> first_cell{
         helper_vectors[0], helper_vectors[1], helper_vectors[6]};
     // One tolerance for the three cells, from the bottom corner farthest from
-    // the origin (see initialize_hexagon_helpers)
+    // the origin (see initialize_hexagon_helpers); the determinant of cell 0
+    // only checks that the prism is not flat, as coord_in_tile_3D computes
+    // each cell's own
     const Coord3D &corner =
         vertices[max_norm2(std::span<const Coord3D, 3>(vertices.data(), 3))];
     const CellEdges<Coord3D> edges(first_cell.data(), 3);
@@ -609,13 +611,22 @@ bool coord_in_tile_3D(const Coord3D &coord,
   case TILE_SHAPE::HEXAGONAL_PRISM:
     assert(7 <= helper_vectors.size());
     assert(3 < helper_scalars.size() && 3 <= vertices.size());
-    for (std::size_t vert = 0; vert < 3; ++vert)
+    // Each cell uses the determinant of its own edges: with cell 0's, the
+    // rounding of the short base edges moves the top and bottom faces of the
+    // other cells by about height / side times the vertex rounding, past the
+    // tolerance of tall prisms
+    for (std::size_t vert = 0; vert < 3; ++vert) {
+      const std::array<Coord3D, 3> cell_edges{helper_vectors[2 * vert],
+                                              helper_vectors[2 * vert + 1],
+                                              helper_vectors[6]};
       if (algebraic_projection_comparison<false>(
-              coord - vertices[vert], helper_vectors[2 * vert],
-              helper_vectors[2 * vert + 1], helper_vectors[6],
-              helper_scalars[0],
+              coord - vertices[vert], cell_edges[0], cell_edges[1],
+              cell_edges[2],
+              cell_determinant<Coord3D>(
+                  CellEdges<Coord3D>(cell_edges.data(), 3)),
               stored_cell_tolerances<Coord3D>(helper_scalars)))
         return true;
+    }
     return false;
 
   default:
