@@ -164,42 +164,70 @@ inline void initialize_mask_helpers(Mask<CoordT> &mask,
     }
   }
   // The node band of parallelotopes and simplices, which every filter margin
-  // adds; a blueprint is scaled again before the per-pair tests
-  scale_mask_to_positions(mask, 0.);
+  // adds; every mask is scaled again before the per-pair tests, and only then
+  // do curved sizes grow
+  scale_mask_to_positions(mask, 0., false);
 }
 
 /**
- * @brief Sizes a blueprint's rounding allowances for the positions it is
- * applied to.
+ * @brief Sizes a mask's rounding allowances for the positions it is applied
+ * to.
  *
- * The node test of a blueprint tests the difference of two node positions
- * minus the anchor, so its rounding grows with the positions' distance from
- * the origin: cell tolerances sized from the anchor alone drop nodes on the
+ * The node test of a blueprint tests the difference of two node positions minus
+ * the anchor, so its rounding grows with the positions' distance from the
+ * origin: cell tolerances sized from the anchor alone drop nodes on the
  * boundary of a small blueprint applied far from the origin. The scale is
  * stored in `position_scale_`, which every filter margin includes
  * (`exact_filter_margin`); parallelotope and simplex blueprints also widen
  * their cell tolerances to the corner norm `position_scale + |anchor|` and set
- * their `node_band_` from it (`cell_acceptance_band`). The curved shapes keep
- * their tolerances: the scale only widens their margins. Mask setup
- * (`initialize_mask_helpers`) runs it with a scale of 0, which leaves the
- * tolerances as computed and sets the band of every mask. Call it once more on
- * the blueprint, before the per-pair tests; the scale holds
- * for the edge-wrap copies (`shift_blueprints`), whose anchor moves by the
- * image displacement that the scale includes.
+ * their `node_band_` from it (`cell_acceptance_band`). A source or target mask
+ * tests a node's position minus its anchor, with a scale of 0. Curved masks
+ * grow by the rounding that the corner norm `S = position_scale + |anchor|`
+ * brings: a ball's squared radius, and a shell's outer one, by
+ * `edge_product_tolerance` of the radius and `S`, about `32 u (r + S) r`
+ * (`u = 2^-53`); a shell's squared inner radius shrinks by as much, to 0 when
+ * the hole is smaller than its allowance, which turns the shell into a ball;
+ * the squared semi-axes and the bounding disk of an ellipse or ellipsoid
+ * stretch by the relative `EDGE_PRODUCT_REL_TOL (a_max + S) / a_min`, since the
+ * quadratic form moves by up to `2 / a_min` times the rounding of the
+ * displacement and of its rotation into the axes' frame. Their filters read
+ * the same stored sizes, so their node band stays 0. A source or target mask
+ * needs this too: the difference of a node and its anchor rounds by up to
+ * about `u` times their norms, and the squared distance and the rotation round
+ * relative to the mask's size and axis ratio, while the inner test of a shell
+ * has no tolerance and the relative tolerance of the other tests does not grow
+ * with the axis ratio. Mask setup (`initialize_mask_helpers`) runs it with a
+ * scale of 0 and `grow_curved` false, which sizes the cell tolerances for the
+ * anchor alone, sets the band of every mask and keeps the curved sizes as
+ * given. Call it once more on each mask before the per-pair tests
+ * (`initialize_mask_parameters`), and not again: the curved sizes grow from
+ * the stored ones. The scale holds for the edge-wrap copies of a blueprint
+ * (`shift_blueprints`), whose anchor moves by the image displacement that the
+ * scale includes.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
- * @param[in,out] mask the blueprint, with its helpers initialized
- * @param position_scale bound on the norms the node test subtracts: twice the
- *        norm of the grid's bounding-box corner farthest from the origin
+ * @param[in,out] mask the mask, with its helpers initialized
+ * @param position_scale bound on the norms the node test subtracts besides
+ *        the anchor: for a blueprint, twice the norm of the grid's
+ *        bounding-box corner farthest from the origin
  *        (`BoundingBox::max_coord_norm`) plus, with edge wrap, the farthest
- *        image displacement (`WrapGeometry::max_image_displacement`)
+ *        image displacement (`WrapGeometry::max_image_displacement`); 0 for a
+ *        source or target mask
+ * @param grow_curved whether curved sizes grow; false only at setup
  *
  * @ingroup masks
  */
 template <Coordinate CoordT>
 inline void scale_mask_to_positions(Mask<CoordT> &mask,
-                                    const space_t position_scale) {
+                                    const space_t position_scale,
+                                    const bool grow_curved = true) {
   mask.position_scale_ = position_scale;
+
+  // (position_scale + |anchor|)^2, exactly |anchor|^2 for a scale of 0
+  const space_t anchor_norm2 = vector_norm2(mask.anchor_);
+  const space_t corner_norm2 =
+      anchor_norm2 +
+      position_scale * (position_scale + 2 * std::sqrt(anchor_norm2));
 
   bool simplex = false;
   std::size_t first_edge = 0;
@@ -214,15 +242,62 @@ inline void scale_mask_to_positions(Mask<CoordT> &mask,
     simplex = true;
     break;
 
+  case MASK_SHAPE::CIRCULAR:
+  case MASK_SHAPE::SPHERICAL:
+  case MASK_SHAPE::ANNULAR:
+  case MASK_SHAPE::SPHERICAL_SHELL: {
+    if (!grow_curved)
+      return;
+    // The squared distance moves by about twice the radius times the
+    // rounding of the displacement, which grows with the corner norm: the
+    // outer sphere grows and the hole shrinks by that much
+    const space_t outer_radius2 = mask.bounding_disk_.radius2_;
+    mask.bounding_disk_.set_radius2(
+        outer_radius2 + edge_product_tolerance(outer_radius2, corner_norm2));
+    if (mask.shape_ == MASK_SHAPE::ANNULAR ||
+        mask.shape_ == MASK_SHAPE::SPHERICAL_SHELL) {
+      assert(1 < mask.helper_scalars_.size());
+      const space_t inner_radius2 = mask.helper_scalars_[0];
+      mask.helper_scalars_[0] =
+          fmax_inline(0., inner_radius2 - edge_product_tolerance(inner_radius2,
+                                                                 corner_norm2));
+      mask.helper_scalars_[1] = std::sqrt(mask.helper_scalars_[0]);
+    }
+    return;
+  }
+
+  case MASK_SHAPE::ELLIPTICAL:
+  case MASK_SHAPE::ELLIPSOIDAL: {
+    if (!grow_curved)
+      return;
+    // The quadratic form moves by up to 2 / (shortest semi-axis) times the
+    // rounding of the displacement, which grows with the corner norm and the
+    // longest semi-axis (the rotation into the axes' frame): every squared
+    // semi-axis and the bounding disk stretch by that relative amount
+    assert(0 < mask.helper_vectors_.size());
+    CoordT &axes2 = mask.helper_vectors_[0];
+    space_t longest2 = 0;
+    space_t shortest2 = 0;
+    if constexpr (CoordT::D == 2) {
+      longest2 = fmax_inline(axes2.x_, axes2.y_);
+      shortest2 = fmin_inline(axes2.x_, axes2.y_);
+    } else {
+      longest2 = fmax_inline(axes2.x_, fmax_inline(axes2.y_, axes2.z_));
+      shortest2 = fmin_inline(axes2.x_, fmin_inline(axes2.y_, axes2.z_));
+    }
+    const space_t stretch =
+        1 + EDGE_PRODUCT_REL_TOL *
+                (std::sqrt(longest2) + std::sqrt(corner_norm2)) /
+                std::sqrt(shortest2);
+    axes2 = axes2 * stretch;
+    mask.bounding_disk_.set_radius2(mask.bounding_disk_.radius2_ * stretch);
+    return;
+  }
+
   default:
     return;
   }
 
-  // (position_scale + |anchor|)^2, exactly |anchor|^2 for a scale of 0
-  const space_t anchor_norm2 = vector_norm2(mask.anchor_);
-  const space_t corner_norm2 =
-      anchor_norm2 +
-      position_scale * (position_scale + 2 * std::sqrt(anchor_norm2));
   const CellEdges<CoordT> edges(mask.helper_vectors_.data() + first_edge,
                                 CoordT::D);
   assert(CoordT::D < mask.helper_scalars_.size());
@@ -453,7 +528,7 @@ inline OptDisp<CoordT> coord_in_mask(const CoordT &a, const CoordT &b,
  * filters grows with the sizes and the coordinates of all of them, so the
  * margin covers it and stays far below real gaps. No pair that the node test
  * accepts is rejected while the node test's band beyond the mask boundary
- * stays below the margin (see `EXACT_FILTER_REL_TOL`, at `sapi_config.h`). It
+ * stays below the margin (see the class comment of `Mask`, `mask.h`). It
  * admits only false positives (about one part in 10^9 of the scale, plus the
  * node band), which the node test then rejects, so connection results do not
  * change.
@@ -465,10 +540,11 @@ inline OptDisp<CoordT> coord_in_mask(const CoordT &a, const CoordT &b,
  *
  * The mask's `node_band_` is added as it is: around needle masks, masks
  * whose edges meet at a small angle and thin simplices, the node test accepts
- * nodes farther out than the relative margin reaches. In 2D the margin exceeds
- * the node test's measured overshoot beyond the mask boundary by a factor of
- * at least 12 at the worst placement; a change to the margin or to the cell
- * tolerances must keep it above that overshoot.
+ * nodes farther out than the relative margin reaches. The margin exceeds the
+ * node test's measured overshoot beyond the mask boundary by a factor of
+ * about 7 in 2D and 6 in 3D in the worst case, the sum face of thin
+ * simplices; a change to the margin or to the cell tolerances must keep it
+ * above that overshoot.
  *
  * @tparam Disks types with `radius2_` and `origin_` members, such as
  *         `CircumscribedRadius`

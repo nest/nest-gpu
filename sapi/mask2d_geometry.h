@@ -39,8 +39,10 @@
  * the 3D ball and shell. A 2D mask stores at most 4 helper vectors and 3
  * helper scalars inline (`MAX_MASK_HELPER_VECTORS`, `MAX_MASK_HELPER_SCALARS`
  * in `sapi_config.h`): the parallelogram needs all 4 vectors (`e0 + e1`,
- * `2 e0`, `2 e1`, `e1 - e0`), the turned ellipse 2 and the triangle 2; the
- * parallelogram, the triangle and the annulus need both scalars. The 3D
+ * `2 e0`, `2 e1`, `e1 - e0` for its half-edges `e0`, `e1`), the turned ellipse
+ * 2 and the triangle 2; the parallelogram and the triangle need all 3 scalars
+ * (the cell determinant and the tolerances of its 2 numerators), the annulus
+ * 2 (the squared inner radius and the inner radius). The 3D
  * counterparts are in `mask3d_geometry.h`. The terms anchor, bounding disk and
  * helpers are defined in `mask.h`.
  *

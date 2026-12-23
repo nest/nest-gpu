@@ -195,6 +195,11 @@ void initialize_helpers_2D(TileHelperVectors<Coord2D> &helper_vectors,
  * grow with the corner's distance from the origin, which differs per cell,
  * so they are taken from the corner farthest from the origin and cover all
  * three. The helper scalars are the determinant and the two tolerances.
+ * Sharing the first cell's determinant adds its rounding to that of each
+ * cell, so a coarse bound needs a factor of about 64 u (`u = 2^-53`), above
+ * the 32 u of `CELL_TOLERANCE_REL_TOL<2>`, while exact boundary points of
+ * 500,000 hexagons (center up to 10^6, side down to 10^-6) needed at most
+ * about 5 u.
  *
  * Hexagon tiles are regular (built from one side length): the tile radius is
  * the side and the sector disks of `split_hexagon` have a squared radius of
@@ -532,7 +537,11 @@ std::vector<split_t> get_possible_sub_tile_branches_2D(const split_t splits,
  * With the ratio `r = expected_total_nodes / (expected_nodes_per_leaf *
  * total_tiles)` the result is `floor(log_4(r))` for a rectangle,
  * `floor(log_2(r))` for a triangle and `floor(log_2(r / 6) + 1)` for a
- * hexagon, never below 0. An invalid shape asserts and returns 0.
+ * hexagon, never below 0. An invalid shape asserts and returns 0. The floor
+ * has no guard against rounding: where the ratio is an exact power, the
+ * logarithm can round below the integer and give one split fewer. That
+ * changes the number of leaves, and with it the split of the work and the
+ * order of the random draws, but not which node pairs the masks admit.
  *
  * @param expected_total_nodes expected number of nodes
  * @param total_tiles number of tiles of the grid

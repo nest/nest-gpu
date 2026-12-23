@@ -268,8 +268,8 @@ constexpr inline bool leq_test(const space_t smaller, const space_t bigger) {
  * `sqrt(max_length2)` long and vertices up to `sqrt(max_coord2)` from the
  * origin. A sum of products of coordinate differences is rounded by a few
  * units of roundoff of the sum of the absolute values of its terms: at most
- * `3 eps + 16 eps^2` of it for a 2D orientation determinant, `eps = 2^-53`
- * being the unit roundoff (half an ulp) of a double (Shewchuk's stage A bound
+ * `3 u + 16 u^2` of it for a 2D orientation determinant, `u = 2^-53` being
+ * the unit roundoff (half an ulp) of a double (Shewchuk's stage A bound
  * as given in M. Bartels, V. Fisikopoulos, M. Weiser, Fast floating-point
  * filters for robust predicates, BIT Numerical Mathematics 63(2), article 31,
  * 2023, example 1, https://doi.org/10.1007/s10543-023-00975-x, CC BY 4.0;

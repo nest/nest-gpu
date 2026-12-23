@@ -866,9 +866,17 @@ template <Coordinate CoordT> struct CircumscribedRadius {
   /**
    * @brief Widens the radius over the rounding of a tile's stored vertices.
    *
-   * Adds `TILE_DISK_REL_TOL * (|origin_| + 3 radius_)` to the radius, so a
-   * node on an exact vertex of a tile far from the origin passes the disk
-   * test of `coord_in_tile`. Called once by the tile constructors.
+   * Adds `TILE_DISK_REL_TOL * (|origin_| + 3 radius_)` to the radius
+   * (`3 radius_` bounds the tile size `L` plus the vertex's distance from the
+   * origin beyond `|origin_|`). The stored vertices are rounded with the
+   * tile's distance from the origin `|B|` and its size (measured: up to
+   * `1.9 u (|B| + L)` beyond the stored radius for a node on an exact vertex,
+   * `u = 2^-53`). The disk test that starts `coord_in_tile` compares squared
+   * distances with a relative tolerance, which does not cover that rounding
+   * far from the origin: without the widening a node on an exact vertex would
+   * fail it, and on the outer boundary of a grid no neighbor would take the
+   * node; with it, the cell test behind the disk decides. Called once by the
+   * tile constructors.
    */
   void widen_over_vertex_rounding();
 
@@ -924,8 +932,8 @@ template <Coordinate CoordT> struct CircumscribedRadius {
    * radius and `margin`. The filters that call it pass `exact_filter_margin`,
    * so the test only admits false positives (which the per-node test then
    * rejects) and does not reject a pair whose shapes touch, within the
-   * conditions of `EXACT_FILTER_REL_TOL` (`sapi_config.h`): the tile filters
-   * are one-sided prefilters and the node test defines the connections.
+   * conditions stated in the class comment of `Mask` (`mask.h`): the tile
+   * filters are one-sided prefilters and the node test defines the connections.
    *
    * @param cr the other disk
    * @param margin absolute widening of the reach

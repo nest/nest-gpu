@@ -692,6 +692,24 @@ inline bool flat_cell(const space_t det, const CellEdges<CoordT> edges) {
  * edge opposite the corner enters no product, so its length does not scale
  * the rounding.
  *
+ * Rounding the displacement and the products moves numerator `i` by at most
+ * `3 u |d| P_i` for the 2D cross product and `6 sqrt(2) u |d| P_i` for the 3D
+ * triple product (`u = 2^-53`, half an epsilon; `P_i` the product of the
+ * other edges' lengths): the triple product's error is a few `u` times its
+ * permanent (the sum of the absolute values of its terms, `(7 u + 56 u^2)`
+ * times it for the orientation determinant in J. R. Shewchuk, Adaptive
+ * precision floating-point arithmetic and fast robust geometric predicates,
+ * Discrete & Computational Geometry 18(3), 305-363, 1997, table 3,
+ * https://doi.org/10.1007/PL00009321, readable, not openly licensed), and the
+ * permanent of three vectors is at most `sqrt(2)` times the product of their
+ * lengths. With the rounding of the stored cell itself, a point of the closed
+ * cell is accepted if `CELL_TOLERANCE_REL_TOL` is at least about 10 u (2D) or
+ * 36 u (3D) for cells whose edges are stored exactly, as those of masks; the
+ * values are 32 u and 128 u. Tile cells, whose stored vertices are rounded,
+ * need more (see `initialize_tile_helpers`). The numerator errors measured by
+ * `cell_tolerance_test` over thin and fair cells are about 0.05 of the
+ * tolerance; the test requires less than 0.25.
+ *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param edges the `D` edge vectors from the corner
  * @param corner_norm2 squared distance from the origin of the corner the edges

@@ -58,7 +58,8 @@
  *   cell is defined in `tile2d_geometry.h` and `tile3d_geometry.h`; one cell
  *   for a rectangle, triangle, box or triangular prism, three for a hexagon or
  *   hexagonal prism) and the determinant and the numerator tolerances shared
- *   by the cells (see `algebraic_projection_comparison` in
+ *   by the cells (the hexagonal prism's point test computes the determinant
+ *   of each cell; see `algebraic_projection_comparison` in
  *   `coordinate_geometry.h`).
  * - A root tile is a tile of the grid. A split replaces a tile by its
  *   sub-tiles, which partition it. Splitting a tile several times builds a
@@ -139,6 +140,15 @@ inline void initialize_tile_vertices(
  * In 2D a rectangle and a triangle use `initialize_helpers_2D` (one cell) and
  * a hexagon `initialize_hexagon_helpers` (three cells); 3D forwards to
  * `initialize_tile_helpers_3D`.
+ *
+ * Unlike a mask's edges, a tile's stored vertices are rounded, by up to
+ * `3.6 u (|corner| + L)` in a sampling of 200,000 boxes (`u = 2^-53`; a
+ * measured value, not a derived one). Added to the rounding that
+ * `cell_tolerances` derives for exactly stored cells, this raises the factor
+ * `CELL_TOLERANCE_REL_TOL` must reach to about 13 u for triangle cells, 21 u
+ * for rectangle cells and 61 u for 3D cells, below the 32 u and 128 u used.
+ * The cells of a hexagon and of a hexagonal prism are covered at
+ * `initialize_hexagon_helpers` and `initialize_tile_helpers_3D`.
  *
  * @tparam CoordT coordinate type, `Coord2D` or `Coord3D`
  * @param[out] helper_vectors edge vectors of the cells, empty on entry
