@@ -1,4 +1,4 @@
-# CMakeLists.txt
+# bin/CMakeLists.txt
 #
 # This file is part of NEST GPU.
 #
@@ -17,5 +17,12 @@
 # You should have received a copy of the GNU General Public License
 # along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>.
 
-install( PROGRAMS ${PROJECT_BINARY_DIR}/bin/nestgpu_vars.sh
+# The script holds the configured prefix: after cmake --install --prefix
+# <other>, set PYTHONPATH to <other>/${PYEXECDIR} instead.
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/nestgpu_vars.sh.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/nestgpu_vars.sh" @ONLY
+)
+
+install( PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/nestgpu_vars.sh
     DESTINATION ${CMAKE_INSTALL_BINDIR} )

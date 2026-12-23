@@ -111,8 +111,11 @@ The following rules of NEST CPU are currently not available in NEST GPU:
 * :ref:`nest:pairwise_poisson`,
 * the third-factor rule :ref:`nest:tripartite_connectivity`.
 
-NEST GPU also has no counterpart to the :ref:`nest:connection_generator` and no
-connection rules for :ref:`nest:spatial_networks`.
+NEST GPU also has no counterpart to the :ref:`nest:connection_generator`.
+Connections that depend on the positions of neurons, including
+``pairwise_bernoulli`` and ``pairwise_poisson`` rules with spatial
+probabilities, are made with the spatial API (see
+:ref:`spatially_structured_networks`).
 
 .. _autapse_multapse:
 
@@ -132,6 +135,8 @@ uniformly with replacement.
 NEST CPU, so this cannot be turned off.
 The mathematical details of the rules below therefore always apply in their
 "with multapses" variant.
+Spatial connections have both switches (see
+:ref:`spatially_structured_networks`).
 
 .. _deterministic_rules:
 

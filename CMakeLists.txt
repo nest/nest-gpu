@@ -17,19 +17,51 @@
 # You should have received a copy of the GNU General Public License
 # along with NEST GPU.  If not, see <http://www.gnu.org/licenses/>
 
-cmake_minimum_required( VERSION 3.17 )
+cmake_minimum_required( VERSION 3.31 )
 
 # add cmake modules: for all `include(...)` first look here
 list( APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake )
 
-project( nestgpu LANGUAGES CUDA CXX C )
-set( NEST_GPU_USER_EMAIL "users@nest-simulator.org" )
+# Function definitions only; nestgpu_process_cuda_arch() runs before project().
+include( ProcessOptions )
 
-include( ColorMessages )
+# The CUDA architectures are processed before project(), which reads
+# CMAKE_CUDA_ARCHITECTURES when it enables CUDA.
+set( with-gpu-arch 80 CACHE STRING "Specify the GPU compute architectures: a list such as '80;90', with optional '-real'/'-virtual' suffixes, or 'native', 'all', 'all-major'. Ignored when CMAKE_CUDA_ARCHITECTURES or CUDAARCHS is given [default=80]." )
+nestgpu_process_cuda_arch()
+
+# The release number lives in the VERSION file (major.minor.patch, numbers
+# only, as project() requires; a pre-release tag goes in with-version-suffix);
+# editing it reconfigures.
+file( STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" nestgpu_version LIMIT_COUNT 1 )
+string( STRIP "${nestgpu_version}" nestgpu_version )
+if ( NOT nestgpu_version MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$" )
+  message( FATAL_ERROR "VERSION must hold major.minor.patch (e.g. 2.0.0), not '${nestgpu_version}'." )
+endif ()
+set_property( DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS VERSION )
+project( nestgpu VERSION ${nestgpu_version} LANGUAGES CUDA CXX )
+set( CMAKE_CXX_STANDARD 20 )
+set( CMAKE_CXX_STANDARD_REQUIRED ON )
+# Standard dialect (-std=c++20): the code needs no GNU extensions, and the
+# library objects are byte-identical to a -std=gnu++20 build.
+set( CMAKE_CXX_EXTENSIONS OFF )
+# No C++20 modules are used; with the Ninja and Visual Studio generators,
+# scanning for them would add a scan step and flags to every C++ compilation.
+set( CMAKE_CXX_SCAN_FOR_MODULES OFF )
+set( CMAKE_CUDA_STANDARD 20 )
+set( CMAKE_CUDA_STANDARD_REQUIRED ON )
+
+# reverse the search order for lib extensions
+set( CMAKE_FIND_LIBRARY_SUFFIXES ".so;.dylib;.a;.lib" )
+
+# 12.0: the first nvcc with C++20, which the CUDA sources are compiled with
+# (CMAKE_CUDA_STANDARD 20). CUB, used by the sorting code, ships with the
+# toolkit since 11.0.
+find_package( CUDAToolkit 12.0 REQUIRED )
 
 # check if the given CMAKE_INSTALL_PREFIX is not empty
 if("${CMAKE_INSTALL_PREFIX}" STREQUAL "")
-  printError("CMAKE_INSTALL_PREFIX cannot be an empty string")
+  message( FATAL_ERROR "CMAKE_INSTALL_PREFIX cannot be an empty string")
 endif()
 
 # handle relative installation prefixes
@@ -37,7 +69,7 @@ if( NOT IS_ABSOLUTE ${CMAKE_INSTALL_PREFIX})
     # convert relative path to absolute path
     get_filename_component(absPath ${CMAKE_INSTALL_PREFIX} ABSOLUTE BASE_DIR ${CMAKE_BINARY_DIR})
     set(CMAKE_INSTALL_PREFIX ${absPath})
-    printInfo("Relative CMAKE_INSTALL_PREFIX has been converted to absolute path ${CMAKE_INSTALL_PREFIX}")
+    message( STATUS "Relative CMAKE_INSTALL_PREFIX has been converted to absolute path ${CMAKE_INSTALL_PREFIX}")
 endif()
 
 ################################################################################
@@ -45,91 +77,73 @@ endif()
 ################################################################################
 
 # select parallelization scheme
-set( with-gpu-arch "80" CACHE STRING "Specify the GPU compute architecture [default=80]." )
-set( with-mpi ON CACHE STRING "Build with MPI parallelization [default=ON]." )
+# with-gpu-arch is declared before project().
+set( with-mpi ON CACHE STRING "Build with MPI parallelization [default=ON]. To use a specific MPI, give its install path." )
+set( with-openmp ON CACHE STRING "Build with OpenMP parallelization [default=ON]. To use a specific OpenMP, give its install path." )
 
 # external libraries
 # libltdl not yet needed but will be useful for NESTML
-set( with-ltdl OFF CACHE STRING "Build with ltdl library [default=OFF]. To set a specific ltdl, give the  install path. NEST GPU uses ltdl for dynamic loading of external user modules." )
-
-# compiler options; explicit compiler flags can be given.
-set( with-optimize ON CACHE STRING "Enable user defined optimizations [default=ON (uses '-O3')]. When OFF, no '-O' flag is passed to the compiler. Separate multiple flags by ';'." )
-set( with-warning ON CACHE STRING "Enable user defined warnings [default=ON (uses '-Wall')]. Separate  multiple flags by ';'." )
-set( with-debug OFF CACHE STRING "Enable user defined debug flags [default=OFF]. When ON, '-g' is used. Separate  multiple flags by ';'." )
-
-# CUDA options
-set( with-cpp-std OFF CACHE STRING "C++ standard to use for compilation [default=OFF]." )
+set( with-ltdl OFF CACHE STRING "Build with ltdl library [default=OFF]. To use a specific ltdl, give its install path. NEST GPU uses ltdl for dynamic loading of external user modules, which needs the shared runtime (not with with-static-runtime)." )
 set( with-libraries OFF CACHE STRING "Link additional libraries [default=OFF]. Give full path. Separate multiple libraries by ';'." )
 set( with-includes OFF CACHE STRING "Add additional include paths [default=OFF]. Give full path without '-I'. Separate multiple include paths by ';'." )
 set( with-defines OFF CACHE STRING "Additional defines, e.g. '-DXYZ=1' [default=OFF]. Separate multiple defines by ';'." )
-set( with-max-rreg-count "55" CACHE STRING "Set a maximum amount of register used when compiling [default=55]. Separate multiple flags by ';'." )
-set( with-ptxas-options OFF CACHE STRING "Options for ptxas compiling [default=OFF]. Separate multiple flags by ';'." )
+
+# compiler options; explicit compiler flags can be given.
+set( with-maxrregcount "55" CACHE STRING "Set the maximum number of registers per thread of CUDA kernels (nvcc --maxrregcount) [default=55]." )
+set( with-ptxas-options OFF CACHE STRING "Options passed to ptxas (nvcc --ptxas-options) [default=OFF]. Separate multiple flags by ';'." )
+# Per language: the C++ lists go to the C++ compiler, the CUDA lists to nvcc as
+# they are (host-compiler flags as one token, -Xcompiler=<flag>: CMake removes
+# repeated options, which can break a separate -Xcompiler <flag> pair).
+set( with-cxx-optimize ON CACHE STRING "C++ optimization flags [default=ON (uses '-O3;-march=native;-mtune=native')]. When OFF, none are passed. Separate multiple flags by ';'." )
+set( with-cuda-optimize ON CACHE STRING "CUDA (nvcc) optimization flags [default=ON (uses '-O3;-Xcompiler=-march=native;-Xcompiler=-mtune=native')]. When OFF, none are passed. Host-compiler flags take '-Xcompiler='. Separate multiple flags by ';'." )
+set( with-cxx-warning ON CACHE STRING "C++ warning flags [default=ON (uses '-Wall'; the SAPI library also gets '-Wextra;-pedantic;-Wconversion;-Wsign-conversion;-Wfloat-conversion', its tests '-Wextra;-pedantic')]. When OFF, none are passed, SAPI's included. Separate multiple flags by ';'." )
+option( with-sapi-werror "Treat warnings in the SAPI library and its tests as errors, for CI: a newer compiler can add warnings [default=OFF]." OFF )
+set( with-cuda-warning ON CACHE STRING "CUDA (nvcc) warning flags [default=ON (uses '-Xcompiler=-Wall')]. When OFF, none are passed. Host-compiler flags take '-Xcompiler='. Separate multiple flags by ';'." )
+set( with-cxx-debug OFF CACHE STRING "C++ debug flags [default=OFF; when ON, uses '-g']. Separate multiple flags by ';'." )
+set( with-cuda-debug OFF CACHE STRING "CUDA (nvcc) debug flags [default=OFF; when ON, uses '-g;-G']. '-G' turns off device optimization and adds no host debug information (that needs '-g'). Separate multiple flags by ';'." )
+option( with-static-runtime "Link the CUDA runtime, cuRAND and the C++ runtime (libstdc++, libgcc) statically; the CUDA driver, MPI, OpenMP and the C library stay shared. libnestgpu.so then exports only its C API (no C++ classes), and with-ltdl cannot be used [default=OFF]." OFF )
 
 # generic build configuration
-set( with-version-suffix OFF CACHE STRING "Set a user defined version suffix [default='']." )
+set( with-version-suffix OFF CACHE STRING "Set a user defined version suffix [default=OFF (no suffix)]." )
+option( with-cpp-tests "Compile the C++ SAPI tests [default=OFF]." OFF )
 
-################################################################################
-##################      Project Directory variables           ##################
-################################################################################
-
-# In general use the CMAKE_INSTALL_<dir> and CMAKE_INSTALL_FULL_<dir> vars from
-# GNUInstallDirs (included after calling nest_process_with_python()), but the
-# CMAKE_INSTALL_DATADIR is usually just CMAKE_INSTALL_DATAROOTDIR
-# and we want it to be CMAKE_INSTALL_DATAROOTDIR/PROJECT_NAME
-set( CMAKE_INSTALL_DATADIR "share/${PROJECT_NAME}" CACHE STRING "Relative directory, where NEST GPU installs its data (share/nest)" )
-
-################################################################################
-##################  Find utility programs (#TODO adapt for later PR)  #########
-################################################################################
-
-# needed for pynest test suite
-#if ( ${with-python} STREQUAL "ON" )
-#  find_program( NOSETESTS NAMES nosetests )
-#endif ()
-
-# needed for target doc and fulldoc
-#find_package( Doxygen )
-#find_program( SED NAMES sed gsed )
+# ON, OFF or an install path: the GUI lists ON and OFF, a path can be typed.
+set_property( CACHE with-mpi with-openmp with-ltdl PROPERTY STRINGS ON OFF )
 
 ################################################################################
 ##################                Load includes               ##################
 ################################################################################
 
-# This include checks the symbols, etc.
-include( CheckIncludesSymbols )
+# Before GNUInstallDirs: it can set CMAKE_INSTALL_PREFIX to the virtual
+# environment.
+include( NestGpuPython )
 
-# These includes publish function names.
-include( ProcessOptions )
+# These includes publish function names (ProcessOptions is included before
+# project()).
 include( ConfigureSummary )
-include( GetTriple )
-
-# get triples arch-vendor-os
-get_host_triple( NEST_HOST_TRIPLE NEST_HOST_ARCH NEST_HOST_VENDOR NEST_HOST_OS )
-get_target_triple( NEST_TARGET_TRIPLE NEST_TARGET_ARCH NEST_TARGET_VENDOR NEST_TARGET_OS )
 
 include( GNUInstallDirs )
 nest_post_process_with_python()
 
 nest_process_with_mpi()
-nestgpu_process_cuda_arch()
+nest_process_with_openmp()
 
 nest_process_with_libltdl()
-
-nest_process_with_std()
+# with-libraries, with-includes, with-defines and with-static-runtime: usage
+# requirements of this target, which the SAPI and CUDA kernel libraries pass
+# on (PUBLIC) to every target that links them, so a define reaches every
+# compilation of their headers and the runtime choice every final link.
+add_library( nestgpu_user_options INTERFACE )
 nest_process_with_libraries()
 nest_process_with_includes()
 nest_process_with_defines()
-nestgpu_process_with_max_rreg_count()
-nestgpu_process_with_ptxas_options()
+# Before the targets: CMAKE_CUDA_RUNTIME_LIBRARY initializes their
+# CUDA_RUNTIME_LIBRARY property.
+nestgpu_process_static_runtime()
 
-# IMPORTANT: Please try to keep these two function calls to be the last functions to call in this Process step.
-#            Adding wrong keywords to the "-Dwith-optmize" flag might cause wrong errors, and therefore to avoid that
-#            the step for processing the optmization phase and the debug phase must be the last steps.
-nestgpu_pre_process_compile_flags()
-nest_process_with_optimize()
-nest_process_with_debug()
-nest_process_with_warning()
-nestgpu_post_process_compile_flags()
+nestgpu_process_with_maxrregcount()
+nestgpu_process_with_ptxas_options()
+nestgpu_process_compiler_flags()
 
 nest_process_version_suffix()
 
@@ -139,127 +153,23 @@ nest_process_version_suffix()
 
 include( VersionInfo )
 get_version_info()
-printInfo("-- NEST GPU version: ${NEST_GPU_VERSION_STRING}")
-
-################################################################################
-##################  Enable Testing Targets  (#TODO adapt for later PR) #########
-################################################################################
-#enable_testing()
-#set( TEST_OPTS "--with-python=${PYTHON}" )
-
-#add_custom_target( installcheck
-#  COMMAND ${CMAKE_COMMAND} -E env
-#    ${CMAKE_INSTALL_FULL_DATADIR}/testsuite/do_tests.sh
-#	--prefix=${CMAKE_INSTALL_PREFIX}
-#	--report-dir="${PROJECT_BINARY_DIR}/reports"
-#	${TEST_OPTS}
-#  WORKING_DIRECTORY "${PROJECT_BINARY_DIR}"
-#  COMMENT "Executing NEST's testsuite..."
-#)
-
-# N.B. to ensure "make install" is always run before "make installcheck", we
-# would ideally like to add:
-#   add_dependencies( installcheck install )
-# However, an issue in CMake at time of writing (May 2020, see
-# https://gitlab.kitware.com/cmake/cmake/-/issues/8438) precludes us from doing
-# so.
+message( STATUS "NEST GPU version: ${PROJECT_VERSION} (${NEST_GPU_VERSION_STRING})")
 
 ################################################################################
 ##################        Define Subdirectories here          ##################
 ################################################################################
 
-#add_subdirectory( doc )
-add_subdirectory( bin )
-add_subdirectory( src )
+# Tests are registered with CTest (testsuite/): ctest in the build directory.
+enable_testing()
 add_subdirectory( libnestutil )
+add_subdirectory( sapi )
+add_subdirectory( src )
+add_subdirectory( nestgpu )
 add_subdirectory( pythonlib )
-
-################################################################################
-##################           Summary of flags                 ##################
-################################################################################
-
-# used in nest-config
-
-# all compiler flags
-if ( NOT CMAKE_BUILD_TYPE OR "${CMAKE_BUILD_TYPE}" STREQUAL "None" )
-  set( ALL_CFLAGS "${CMAKE_C_FLAGS}" )
-  set( ALL_CXXFLAGS "${CMAKE_CXX_FLAGS}" )
-  set( ALL_CUDA_FLAGS "${CMAKE_CUDA_FLAGS}" )
-elseif ( ${CMAKE_BUILD_TYPE} STREQUAL "Debug" )
-  set( ALL_CFLAGS "${CMAKE_C_FLAGS}   ${CMAKE_C_FLAGS_DEBUG}" )
-  set( ALL_CXXFLAGS "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_DEBUG}" )
-  set( ALL_CUDA_FLAGS "${CMAKE_CUDA_FLAGS} ${CMAKE_CUDA_FLAGS_DEBUG}" )
-elseif ( ${CMAKE_BUILD_TYPE} STREQUAL "Release" )
-  set( ALL_CFLAGS "${CMAKE_C_FLAGS}   ${CMAKE_C_FLAGS_RELEASE}" )
-  set( ALL_CXXFLAGS "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_RELEASE}" )
-  set( ALL_CUDA_FLAGS "${CMAKE_CUDA_FLAGS} ${CMAKE_CUDA_FLAGS_RELEASE}" )
-elseif ( ${CMAKE_BUILD_TYPE} STREQUAL "RelWithDebInfo" )
-  set( ALL_CFLAGS "${CMAKE_C_FLAGS}   ${CMAKE_C_FLAGS_RELWITHDEBINFO}" )
-  set( ALL_CXXFLAGS "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_RELWITHDEBINFO}" )
-  set( ALL_CUDA_FLAGS "${CMAKE_CUDA_FLAGS} ${CMAKE_CUDA_FLAGS_RELWITHDEBINFO}" )
-elseif ( ${CMAKE_BUILD_TYPE} STREQUAL "MinSizeRel" )
-  set( ALL_CFLAGS "${CMAKE_C_FLAGS}   ${CMAKE_C_FLAGS_MINSIZEREL}" )
-  set( ALL_CXXFLAGS "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_MINSIZEREL}" )
-  set( ALL_CUDA_FLAGS "${CMAKE_CUDA_FLAGS} ${CMAKE_CUDA_FLAGS_MINSIZEREL}" )
-else ()
-  printError( "Unknown build type: '${CMAKE_BUILD_TYPE}'" )
-endif ()
-if ( with-defines )
-  foreach ( def ${with-defines} )
-    set( ALL_CFLAGS "${def} ${ALL_CFLAGS}" )
-    set( ALL_CXXFLAGS "${def} ${ALL_CXXFLAGS}" )
-    set( ALL_CUDA_FLAGS "${def} ${ALL_CUDA_FLAGS}" )
-  endforeach ()
-endif ()
-
-# libraries required to link extension modules
-set( MODULE_LINK_LIBS
-  "-lnestutil"
-  "-lsrc" # to be renamed to -lnestgpukernel
-  "-lcuda"
-  "-lcudart"
-  "-lcurand"
-  "${MPI_CXX_LIBRARIES}"
-  "${LTDL_LIBRARIES}" )
-
-if ( with-libraries )
-  set( MODULE_LINK_LIBS "${MODULE_LINK_LIBS};${with-libraries}" )
-endif ()
-string( REPLACE ";" " " MODULE_LINK_LIBS "${MODULE_LINK_LIBS}" )
-
-# libraries requied to link NEST
-set( ALL_LIBS
-  # "-lnestgpu"  # main function is inside src folder, in the future we will separate files following NEST structure
-  ${MODULE_LINK_LIBS} )
-
-
-# all includes
-set( ALL_INCLUDES_tmp
-  "${CMAKE_INSTALL_FULL_INCLUDEDIR}/nestgpu"
-  "${CUDAToolkit_LIBRARY_DIR}"
-  "${MPI_CXX_INCLUDE_PATH}"
-  "${LTDL_INCLUDE_DIRS}" )
-set( ALL_INCLUDES "" )
-foreach ( INC ${ALL_INCLUDES_tmp} ${with-includes} )
-  if ( INC AND NOT INC STREQUAL "" )
-    set( ALL_INCLUDES "${ALL_INCLUDES} -I${INC}" )
-  endif ()
-endforeach ()
-set( ALL_INCLUDES "${ALL_INCLUDES}" )
-
-################################################################################
-##################           File generation here             ##################
-################################################################################
-
-configure_file(
-    "${PROJECT_SOURCE_DIR}/libnestutil/config.h.in"
-    "${PROJECT_BINARY_DIR}/libnestutil/config.h" @ONLY
-)
-
-configure_file(
-    "${PROJECT_SOURCE_DIR}/bin/nestgpu_vars.sh.in"
-    "${PROJECT_BINARY_DIR}/bin/nestgpu_vars.sh" @ONLY
-)
+add_subdirectory( bin )
+add_subdirectory( testsuite )
+# Documentation targets (not built by default): doc, sapi_doc.
+add_subdirectory( doc/doxygen )
 
 ################################################################################
 ##################            Install Extra Files             ##################
@@ -268,10 +178,5 @@ configure_file(
 install( FILES LICENSE README.md
     DESTINATION ${CMAKE_INSTALL_DOCDIR}
     )
-
-#TODO adapt for later PR
-#add_custom_target( install-nodoc
-#  COMMAND $(MAKE) NEST_INSTALL_NODOC=true install
-#)
 
 nest_print_config_summary()

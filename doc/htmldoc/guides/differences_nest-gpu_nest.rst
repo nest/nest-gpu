@@ -63,3 +63,11 @@ following example:
    V1=[row[1] for row in data_list] # extract membrane potential of neuron 0
    V2=[row[2] for row in data_list] # extract membrane potential of neuron 1
    V3=[row[3] for row in data_list] # extract membrane potential of neuron 2
+
+Spatially structured networks
+-----------------------------
+
+Spatial networks are built with NEST GPU's own spatial API, which places
+neurons in a grid of tiles distributed among the MPI processes, instead of
+NEST's spatial layers. See :ref:`spatially_structured_networks`, which also
+lists the differences from NEST's spatial module.
