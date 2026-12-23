@@ -973,8 +973,9 @@ neurons on or very close to a border:
   neurons exactly on their border, the inner border of an annulus or shell
   included, are kept wherever they are placed, also for thin turned ellipses
   and ellipsoids (tested to an axis ratio of 100000), and neurons within about
-  ``2e-15`` times the distance of their center from the origin count as
-  inside (times the axis ratio for an ellipse or ellipsoid).
+  ``2e-15 * (r + d)`` of the border count as inside, with ``r`` the radius (the
+  longest semi-axis of an ellipse or ellipsoid) and ``d`` the distance of the
+  center from the origin (times the axis ratio for an ellipse or ellipsoid).
 * **Edge wrapping far from the origin.** With ``edge_wrap``, the test that
   checks whether a mask fits the period allows for the rounding of coordinates
   only while the grid lies within about ``2**22`` (about four million) periods

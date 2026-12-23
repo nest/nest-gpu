@@ -377,9 +377,9 @@ are the exact inputs of the test.
   sizes grow with the positions they subtract: a blueprint's with the grid's
   extent, a source or target mask's with the norm of its anchor. In exchange,
   nodes up to about 16 u (r + S) beyond the border of a ball or shell count
-  as inside, about 4e-15 G for a blueprint and 2e-15 times the distance of
-  the anchor from the origin for a source or target mask. Approximately
-  proportional to the axis ratio for an ellipse or ellipsoid.
+  as inside, about 4e-15 G for a blueprint and 2e-15 (r + |anchor|) for a
+  source or target mask. Approximately proportional to the axis ratio for an
+  ellipse or ellipsoid.
 - **Polygonal and polyhedral blueprints.** They are closed at any distance
   because their T_i follow the grid's extent. In exchange, the band beyond each
   face grows with the largest position norm G: about 1.4e-14 G in 2D and
@@ -411,7 +411,7 @@ them when a test is added, a constant changes or a new shape arrives.
    library keeps its flags, so this covers the node tests compiled in the
    test unit, the inline templates): a check that passes only by how one build
    rounds rests on no bound. Tests that failed this way get a second CTest
-   build at `-O0` (`unoptimized_tests` in `testsuite/sapi/CMakeLists.txt`);
+   build at `-O0` (`unoptimized_tests` in `testsuite/sapi/CMakeLists.txt`).
    Test the full suite with the library also at `-O0` with
    `-Dwith-cxx-optimize=-O0`.
 2. **Use an independent oracle.**
